@@ -240,6 +240,11 @@ class RecordingService : Service() {
         tickerJob = serviceScope.launch {
             while (isActive) {
                 delay(1_000)
+                if (!RecordingController.canStart(this@RecordingService)) {
+                    Log.w(TAG, "Location permission lost; finalizing current trip")
+                    stopRecordingAndFinalize()
+                    return@launch
+                }
                 updateNotification()
                 tickerTicks++
                 if (tickerTicks % CHECKPOINT_EVERY_SECONDS == 0) {

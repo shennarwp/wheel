@@ -1,7 +1,5 @@
 package com.shennarwp.wheel.ui.screens
 
-import android.Manifest
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.data.WheelRepository
+import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.ui.components.TrackMap
 import com.shennarwp.wheel.ui.formatDuration
@@ -60,24 +59,18 @@ fun RecordingScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
-        if (RecordingController.canStart(context)) {
+        if (WheelPermissions.hasForegroundLocation(context)) {
             RecordingController.start(context.applicationContext, pendingSource)
         }
     }
 
     fun requestStart(source: TriggerSource) {
         pendingSource = source
-        if (RecordingController.canStart(context)) {
+        val missing = WheelPermissions.missingForegroundPermissions(context)
+        if (missing.isEmpty()) {
             RecordingController.start(context.applicationContext, source)
         } else {
-            val permissions = buildList {
-                add(Manifest.permission.ACCESS_FINE_LOCATION)
-                add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    add(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
-            permissionLauncher.launch(permissions.toTypedArray())
+            permissionLauncher.launch(missing.toTypedArray())
         }
     }
 

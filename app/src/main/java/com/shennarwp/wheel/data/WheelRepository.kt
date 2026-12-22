@@ -44,6 +44,27 @@ class WheelRepository(
         store.saveSettings(settings)
     }
 
+    suspend fun saveTrip(trip: Trip): Trip = withContext(Dispatchers.IO) {
+        store.saveTrip(trip)
+    }
+
+    suspend fun saveVehicles(vehicles: List<Vehicle>) = withContext(Dispatchers.IO) {
+        store.saveVehicles(vehicles)
+    }
+
+    suspend fun deleteVehicle(vehicleId: String) = withContext(Dispatchers.IO) {
+        store.saveVehicles(store.loadVehicles().filterNot { it.id == vehicleId })
+        val settings = store.loadSettings()
+        if (settings.defaultVehicleId == vehicleId) {
+            store.saveSettings(settings.copy(defaultVehicleId = null))
+        }
+    }
+
+    suspend fun setDefaultVehicle(vehicleId: String?) = withContext(Dispatchers.IO) {
+        val settings = store.loadSettings()
+        store.saveSettings(settings.copy(defaultVehicleId = vehicleId))
+    }
+
     fun tripStore(): TripStore = store
 
     fun recordingCheckpointStore(): RecordingCheckpointStore = checkpoints

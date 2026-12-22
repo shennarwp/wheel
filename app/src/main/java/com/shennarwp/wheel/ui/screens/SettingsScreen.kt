@@ -228,6 +228,7 @@ fun SettingsScreen(repository: WheelRepository) {
         }
 
         val current = settings
+        PermissionsSection()
         if (current == null) {
             Text("Loading…")
         } else {
@@ -275,7 +276,7 @@ fun SettingsScreen(repository: WheelRepository) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "Battery help and additional trigger options will be wired in the next milestone.",
+                "Trigger rules and additional trigger options will be wired in the next milestone.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

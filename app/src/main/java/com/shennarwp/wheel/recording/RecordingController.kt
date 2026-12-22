@@ -1,12 +1,11 @@
 package com.shennarwp.wheel.recording
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.TriggerSource
+import com.shennarwp.wheel.permissions.WheelPermissions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,11 +26,7 @@ object RecordingController {
     private val _status = MutableStateFlow(RecordingStatus())
     val status: StateFlow<RecordingStatus> = _status.asStateFlow()
 
-    fun canStart(context: Context): Boolean {
-        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
-        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
-        return fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED
-    }
+    fun canStart(context: Context): Boolean = WheelPermissions.hasForegroundLocation(context)
 
     fun start(context: Context, source: TriggerSource): Boolean {
         val current = _status.value

@@ -1,6 +1,7 @@
 package com.shennarwp.wheel.ui
 
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.core.model.Vehicle
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -32,3 +33,14 @@ fun formatTripStart(trip: Trip): String {
         .atOffset(ZoneOffset.ofTotalSeconds(trip.startUtcOffsetMinutes * 60))
     return tripDateFormatter.format(local)
 }
+
+fun formatVehicleName(vehicle: Vehicle): String =
+    vehicle.nickname.ifBlank {
+        listOf(vehicle.make, vehicle.model)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .ifBlank { vehicle.id }
+    }
+
+fun formatOdometerKm(value: Double): String =
+    if (value == value.toLong().toDouble()) value.toLong().toString() else String.format(Locale.ROOT, "%.1f", value)
