@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:shortcutId="start_recording"
+        android:shortcutLongLabel="@string/shortcut_start"
+        android:shortcutShortLabel="@string/shortcut_start">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetClass="com.shennarwp.wheel.MainActivity"
+            android:targetPackage="com.shennarwp.wheel">
+            <extra
+                android:name="wheel.action"
+                android:value="start" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:shortcutId="stop_recording"
+        android:shortcutLongLabel="@string/shortcut_stop"
+        android:shortcutShortLabel="@string/shortcut_stop">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetClass="com.shennarwp.wheel.MainActivity"
+            android:targetPackage="com.shennarwp.wheel">
+            <extra
+                android:name="wheel.action"
+                android:value="stop" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>
