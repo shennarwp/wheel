@@ -285,11 +285,7 @@ fun SettingsScreen(repository: WheelRepository) {
                 title = "Map provider",
                 body = current.mapProvider.name,
             )
-            SettingsCard(
-                title = "Over-speed analysis",
-                body = "Post-trip comparison against offline OSM maxspeed (Geofabrik Germany extract); " +
-                    "roads without a maxspeed tag are skipped.",
-            )
+            MaxspeedSection(repository)
             TriggersSection(
                 triggers = current.triggers,
                 onUpdate = { updatedTriggers ->

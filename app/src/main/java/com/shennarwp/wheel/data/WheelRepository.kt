@@ -17,21 +17,29 @@ import com.shennarwp.wheel.core.storage.GpxImportResult
 import com.shennarwp.wheel.core.storage.RecordingCheckpointStore
 import com.shennarwp.wheel.core.storage.TripStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.Locale
 
 class WheelRepository(
     rootDir: File,
     mapsApiKey: String = BuildConfig.MAPS_API_KEY,
-    private val roadSpeedIndexProvider: () -> RoadSpeedIndex? = { null },
 ) {
     private val store = TripStore(rootDir)
     private val checkpoints = RecordingCheckpointStore(rootDir)
-    private val roadSpeedIndex: RoadSpeedIndex? by lazy {
-        runCatching { roadSpeedIndexProvider() }
-            .onFailure { Log.w(TAG, "Could not load offline maxspeed index", it) }
-            .getOrNull()
-    }
+    private val maxspeedIndexFile = File(rootDir, "maxspeed/wheel_maxspeed_de.idx.gz")
+    private val indexMutex = Mutex()
+    private var cachedIndex: RoadSpeedIndex? = null
+    private var indexLoaded = false
     private val enricher: TripEnricher? = if (mapsApiKey.isNotBlank()) {
         TripEnricher(
             routingProvider = GoogleRoutesProvider(mapsApiKey),
@@ -83,9 +91,151 @@ class WheelRepository(
         return analyzeOverspeed(enriched)
     }
 
+    fun hasMaxspeedIndex(): Boolean = maxspeedIndexFile.exists() && maxspeedIndexFile.length() > 0L
+
+    fun maxspeedIndexBytes(): Long = if (maxspeedIndexFile.exists()) maxspeedIndexFile.length() else 0L
+
+    private suspend fun roadSpeedIndex(): RoadSpeedIndex? {
+        if (!hasMaxspeedIndex()) return null
+        return indexMutex.withLock {
+            if (!indexLoaded) {
+                cachedIndex = withContext(Dispatchers.IO) {
+                    runCatching { RoadSpeedIndex.load(maxspeedIndexFile) }
+                        .onFailure { Log.w(TAG, "Could not load offline maxspeed index", it) }
+                        .getOrNull()
+                }
+                indexLoaded = true
+            }
+            cachedIndex
+        }
+    }
+
+    private suspend fun invalidateIndexCache() {
+        indexMutex.withLock {
+            cachedIndex = null
+            indexLoaded = false
+        }
+    }
+
+    suspend fun downloadMaxspeedIndex(onProgress: (Float?) -> Unit = {}): Long = withContext(Dispatchers.IO) {
+        val directory = maxspeedIndexFile.parentFile ?: throw IOException("Invalid maxspeed directory")
+        directory.mkdirs()
+        val tempFile = File(directory, "${maxspeedIndexFile.name}.part")
+        tempFile.delete()
+        val digest = MessageDigest.getInstance("SHA-256")
+
+        var redirects = 0
+        var currentUrl = MAXSPEED_INDEX_URL
+        var connection: HttpURLConnection? = null
+        while (connection == null) {
+            if (redirects++ >= 6) throw IOException("Too many redirects while downloading maxspeed data")
+            val candidate = URI(currentUrl).toURL().openConnection() as HttpURLConnection
+            candidate.instanceFollowRedirects = false
+            candidate.connectTimeout = 20_000
+            candidate.readTimeout = 60_000
+            candidate.setRequestProperty("Accept", "application/octet-stream")
+            candidate.setRequestProperty("User-Agent", "Wheel-Android")
+            val status = candidate.responseCode
+            if (status in 300..399) {
+                val location = candidate.getHeaderField("Location")
+                candidate.disconnect()
+                if (location.isNullOrBlank()) {
+                    throw IOException("Maxspeed download redirect missing Location header")
+                }
+                currentUrl = URI(currentUrl).resolve(location).toString()
+            } else {
+                if (status !in 200..299) {
+                    candidate.disconnect()
+                    throw IOException("Maxspeed download failed: HTTP $status")
+                }
+                connection = candidate
+            }
+        }
+
+        try {
+            val activeConnection = connection
+            val totalBytes = activeConnection.contentLengthLong
+            activeConnection.inputStream.use { input ->
+                tempFile.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var downloaded = 0L
+                    var lastReported = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        digest.update(buffer, 0, read)
+                        downloaded += read
+                        if (downloaded - lastReported >= 256 * 1024 ||
+                            (totalBytes > 0 && downloaded >= totalBytes)
+                        ) {
+                            lastReported = downloaded
+                            onProgress(
+                                if (totalBytes > 0) {
+                                    (downloaded.toDouble() / totalBytes).toFloat()
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+                    if (totalBytes > 0 && downloaded != totalBytes) {
+                        throw IOException("Incomplete maxspeed download ($downloaded of $totalBytes bytes)")
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            tempFile.delete()
+            throw error
+        } finally {
+            connection.disconnect()
+        }
+
+        val actualHash = digest.digest().joinToString("") { byte ->
+            String.format(Locale.ROOT, "%02x", byte)
+        }
+        if (!actualHash.equals(MAXSPEED_INDEX_SHA256, ignoreCase = true)) {
+            tempFile.delete()
+            throw IOException("Maxspeed data checksum mismatch (got $actualHash)")
+        }
+        try {
+            Files.move(
+                tempFile.toPath(),
+                maxspeedIndexFile.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(tempFile.toPath(), maxspeedIndexFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+        invalidateIndexCache()
+        onProgress(1f)
+        maxspeedIndexFile.length()
+    }
+
+    suspend fun deleteMaxspeedIndex() = withContext(Dispatchers.IO) {
+        maxspeedIndexFile.delete()
+        maxspeedIndexFile.parentFile?.let { dir ->
+            File(dir, "${maxspeedIndexFile.name}.part").delete()
+        }
+        invalidateIndexCache()
+    }
+
+    suspend fun analyzePendingOverspeed() {
+        if (!hasMaxspeedIndex()) return
+        val trips = listTrips()
+        for (trip in trips) {
+            if (trip.allPoints.isEmpty() || trip.overspeed != null) continue
+            val updated = analyzeOverspeed(trip)
+            if (updated != trip) {
+                withContext(Dispatchers.IO) { store.saveTrip(updated) }
+            }
+        }
+    }
+
     private suspend fun analyzeOverspeed(trip: Trip): Trip {
         if (trip.segments.isEmpty() || trip.overspeed != null) return trip
-        val index = roadSpeedIndex ?: return trip
+        val index = roadSpeedIndex() ?: return trip
         return withContext(Dispatchers.Default) {
             trip.copy(overspeed = OverspeedAnalyzer.analyze(trip.segments, index))
         }
@@ -122,5 +272,9 @@ class WheelRepository(
 
     private companion object {
         const val TAG = "WheelRepository"
+        const val MAXSPEED_INDEX_URL =
+            "https://github.com/shennarwp/wheel/releases/download/maxspeed-de-v1/wheel_maxspeed_de.idx.gz"
+        const val MAXSPEED_INDEX_SHA256 =
+            "e9d2b557a28924aa91ff0072f3b7fd7017d7115b3964be751399950c99ef7707"
     }
 }
