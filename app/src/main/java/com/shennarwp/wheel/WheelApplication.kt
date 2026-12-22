@@ -3,6 +3,7 @@ package com.shennarwp.wheel
 import android.app.Application
 import android.util.Log
 import com.shennarwp.wheel.data.WheelRepository
+import com.shennarwp.wheel.triggers.AndroidAutoMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,6 +19,7 @@ class WheelApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         repository = WheelRepository(File(filesDir, "wheel"))
+        AndroidAutoMonitor.start(this)
         appScope.launch {
             try {
                 repository.enrichPendingTrips()

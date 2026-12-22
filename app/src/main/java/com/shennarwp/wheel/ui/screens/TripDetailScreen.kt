@@ -34,13 +34,17 @@ import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.WheelRepository
+import com.shennarwp.wheel.ui.components.LineChart
 import com.shennarwp.wheel.ui.components.TrackMap
+import com.shennarwp.wheel.ui.components.elevationChartSeries
+import com.shennarwp.wheel.ui.components.speedChartSeries
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatSpeed
 import com.shennarwp.wheel.ui.formatTripStart
 import com.shennarwp.wheel.ui.formatVehicleName
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @Composable
 fun TripDetailScreen(
@@ -143,6 +147,33 @@ fun TripDetailScreen(
                 DetailRow("Segments", "${stats.segmentCount} · ${stats.pointCount} points")
             }
         }
+        Text("Speed", style = MaterialTheme.typography.titleMedium)
+        Card(Modifier.fillMaxWidth()) {
+            val speedSeries = remember(current.segments, current.startUtcMs) {
+                speedChartSeries(current.segments, current.startUtcMs)
+            }
+            LineChart(
+                series = speedSeries,
+                formatter = { formatSpeed(it) },
+                fixedMinY = 0.0,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+            )
+        }
+        Text("Elevation", style = MaterialTheme.typography.titleMedium)
+        Card(Modifier.fillMaxWidth()) {
+            val elevationSeries = remember(current.segments, current.startUtcMs) {
+                elevationChartSeries(current.segments, current.startUtcMs)
+            }
+            LineChart(
+                series = elevationSeries,
+                formatter = { String.format(Locale.ROOT, "%.0f m", it) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+            )
+        }
         Text("Time in speed buckets", style = MaterialTheme.typography.titleMedium)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -170,7 +201,7 @@ fun TripDetailScreen(
         }
         HorizontalDivider()
         Text(
-            "Speed/elevation charts, replay, and post-trip over-speed analysis come in later milestones.",
+            "Replay and post-trip over-speed analysis come in later milestones.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

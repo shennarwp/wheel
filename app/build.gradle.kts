@@ -66,6 +66,8 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.google.maps.compose)
     implementation(libs.google.play.services.maps)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.car.app)
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

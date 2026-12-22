@@ -22,6 +22,7 @@ data class TriggerSettings(
     val androidAutoEnabled: Boolean = false,
     val autoStopDelaySeconds: Int = 30,
     val stationaryStopSeconds: Int? = null,
+    val discardWindowSeconds: Int = 30,
 )
 
 @Serializable

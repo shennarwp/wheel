@@ -44,8 +44,12 @@ fun PermissionsSection() {
     val foregroundGranted = remember(refreshKey) { WheelPermissions.hasForegroundLocation(context) }
     val backgroundGranted = remember(refreshKey) { WheelPermissions.hasBackgroundLocation(context) }
     val notificationGranted = remember(refreshKey) { WheelPermissions.hasNotificationPermission(context) }
+    val bluetoothGranted = remember(refreshKey) { WheelPermissions.hasBluetoothPermissions(context) }
     val batteryExempt = remember(refreshKey) { WheelPermissions.isIgnoringBatteryOptimizations(context) }
-    val missingPermissions = remember(refreshKey) { WheelPermissions.missingForegroundPermissions(context) }
+    val missingPermissions = remember(refreshKey) {
+        WheelPermissions.missingForegroundPermissions(context) +
+            WheelPermissions.missingBluetoothPermissions(context)
+    }
 
     val multipleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -62,6 +66,7 @@ fun PermissionsSection() {
             Text("Permissions & battery", style = MaterialTheme.typography.titleSmall)
             PermissionLine("Location", foregroundGranted)
             PermissionLine("Notifications", notificationGranted)
+            PermissionLine("Bluetooth (car trigger)", bluetoothGranted)
             if (missingPermissions.isNotEmpty()) {
                 OutlinedButton(
                     onClick = { multipleLauncher.launch(missingPermissions.toTypedArray()) },

@@ -13,7 +13,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val action = intent?.getStringExtra(EXTRA_ACTION)
+        val actionFromExtra = intent?.getStringExtra(EXTRA_ACTION)
+        val actionFromLink = if (intent?.data?.scheme == "wheel") {
+            when (intent.data?.path?.trim('/')) {
+                "start" -> ACTION_START
+                "stop" -> ACTION_STOP
+                else -> null
+            }
+        } else {
+            null
+        }
+        val action = actionFromExtra ?: actionFromLink
         if (action == ACTION_STOP) {
             RecordingController.stop(this)
         }

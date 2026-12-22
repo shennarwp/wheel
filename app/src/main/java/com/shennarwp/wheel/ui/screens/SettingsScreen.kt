@@ -15,6 +15,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.GpsSensitivity
+import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.storage.BackupImportMode
 import com.shennarwp.wheel.data.SafFiles
 import com.shennarwp.wheel.data.WheelRepository
@@ -46,6 +48,7 @@ fun SettingsScreen(repository: WheelRepository) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var pendingBackupUri by remember { mutableStateOf<Uri?>(null) }
+    var showThresholdEditor by remember { mutableStateOf(false) }
 
     LaunchedEffect(repository) {
         settings = repository.loadSettings()
@@ -256,6 +259,24 @@ fun SettingsScreen(repository: WheelRepository) {
                     String.format(Locale.ROOT, "%.0f", it)
                 } + " km/h",
             )
+            OutlinedButton(
+                onClick = { showThresholdEditor = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Edit speed thresholds")
+            }
+            if (showThresholdEditor) {
+                ThresholdsDialog(
+                    thresholds = current.speedThresholds.thresholdsKmh,
+                    onDismiss = { showThresholdEditor = false },
+                    onSave = { edges ->
+                        val updated = current.copy(speedThresholds = SpeedThresholds(edges))
+                        settings = updated
+                        showThresholdEditor = false
+                        scope.launch { repository.saveSettings(updated) }
+                    },
+                )
+            }
             SettingsCard(
                 title = "Default vehicle",
                 body = current.defaultVehicleId ?: "Not set",
@@ -264,19 +285,16 @@ fun SettingsScreen(repository: WheelRepository) {
                 title = "Map provider",
                 body = current.mapProvider.name,
             )
-            SettingsCard(
-                title = "Triggers",
-                body = "Car Bluetooth ${onOff(current.triggers.carBluetoothEnabled)} · " +
-                    "Android Auto ${onOff(current.triggers.androidAutoEnabled)} · " +
-                    "auto-stop delay ${current.triggers.autoStopDelaySeconds} s",
+            TriggersSection(
+                triggers = current.triggers,
+                onUpdate = { updatedTriggers ->
+                    val updatedSettings = current.copy(triggers = updatedTriggers)
+                    settings = updatedSettings
+                    scope.launch { repository.saveSettings(updatedSettings) }
+                },
             )
             Text(
                 "Routing and reverse geocoding send trip start/end coordinates to Google Maps Platform.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                "Trigger rules and additional trigger options will be wired in the next milestone.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -294,4 +312,69 @@ private fun SettingsCard(title: String, body: String) {
     }
 }
 
-private fun onOff(value: Boolean): String = if (value) "on" else "off"
+@Composable
+private fun ThresholdsDialog(
+    thresholds: List<Double>,
+    onDismiss: () -> Unit,
+    onSave: (List<Double>) -> Unit,
+) {
+    var text by remember(thresholds) {
+        mutableStateOf(
+            thresholds.joinToString(", ") {
+                if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString()
+            },
+        )
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Speed thresholds") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Enter ascending km/h boundaries (e.g. 30, 50, 80, 120).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("Thresholds (km/h)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val tokens = text.split(',', ';', ' ', '\t', '\n')
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                    val parsed = tokens.map { it.toDoubleOrNull() }
+                    if (parsed.isEmpty() || parsed.any { it == null || it <= 0.0 }) {
+                        error = "Enter comma-separated positive speeds"
+                        return@TextButton
+                    }
+                    val edges = parsed.filterNotNull().distinct().sorted()
+                    if (edges.size > 8) {
+                        error = "Maximum 8 thresholds"
+                        return@TextButton
+                    }
+                    onSave(edges)
+                },
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}

@@ -1,7 +1,7 @@
 package com.shennarwp.wheel.core.provider
 
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 
 data class HttpRequest(
     val url: String,
@@ -21,7 +21,7 @@ fun interface HttpTransport {
 
 object UrlConnectionHttpTransport : HttpTransport {
     override fun execute(request: HttpRequest): HttpResponse {
-        val connection = URL(request.url).openConnection() as HttpURLConnection
+        val connection = URI(request.url).toURL().openConnection() as HttpURLConnection
         try {
             connection.requestMethod = request.method
             connection.connectTimeout = 10_000

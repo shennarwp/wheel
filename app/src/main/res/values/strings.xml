@@ -2,4 +2,5 @@
     <string name="app_name">Wheel</string>
     <string name="shortcut_start">Start recording</string>
     <string name="shortcut_stop">Stop recording</string>
+    <string name="widget_description">Start or stop Wheel recording</string>
 </resources>

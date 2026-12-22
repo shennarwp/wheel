@@ -2,6 +2,7 @@ package com.shennarwp.wheel.recording
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.TriggerSource
@@ -36,8 +37,13 @@ object RecordingController {
         val intent = Intent(appContext, RecordingService::class.java)
             .setAction(RecordingService.ACTION_START)
             .putExtra(RecordingService.EXTRA_SOURCE, source.name)
-        ContextCompat.startForegroundService(appContext, intent)
-        return true
+        return try {
+            ContextCompat.startForegroundService(appContext, intent)
+            true
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not start recording service", error)
+            false
+        }
     }
 
     fun stop(context: Context) {
@@ -103,4 +109,6 @@ object RecordingController {
     internal fun onStopped() {
         _status.value = RecordingStatus()
     }
+
+    private const val TAG = "RecordingController"
 }

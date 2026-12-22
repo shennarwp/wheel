@@ -55,6 +55,10 @@ class RecordingService : Service() {
     private var finalizing = false
     private var tickerTicks = 0
     private var fixesSinceCheckpoint = 0
+    private var stationaryStopSeconds: Int? = null
+    private var discardWindowSeconds = 0
+    private var sessionAutoStarted = false
+    private var stationaryTicks = 0
 
     private val repository by lazy {
         (application as WheelApplication).repository
@@ -108,6 +112,13 @@ class RecordingService : Service() {
             ACTION_STOP -> {
                 if (!finalizing) {
                     stopRecordingAndFinalize()
+                }
+                return START_NOT_STICKY
+            }
+
+            ACTION_DISCARD -> {
+                if (!finalizing) {
+                    discardRecording()
                 }
                 return START_NOT_STICKY
             }
@@ -179,6 +190,11 @@ class RecordingService : Service() {
         }
         val newEngine = RecordingEngine(active, settings.gpsFilter.toConfig())
         engine = newEngine
+        stationaryStopSeconds = settings.triggers.stationaryStopSeconds
+        discardWindowSeconds = settings.triggers.discardWindowSeconds
+        sessionAutoStarted = active.triggerSource == TriggerSource.CAR_BLUETOOTH ||
+            active.triggerSource == TriggerSource.ANDROID_AUTO
+        stationaryTicks = 0
         RecordingController.onStarted(active.triggerSource, active.startUtcMs)
         RecordingController.onLiveSpeed(newEngine.liveSpeedKmh ?: 0.0)
         RecordingController.onLiveTrack(newEngine.acceptedTrack)
@@ -244,6 +260,20 @@ class RecordingService : Service() {
                     Log.w(TAG, "Location permission lost; finalizing current trip")
                     stopRecordingAndFinalize()
                     return@launch
+                }
+                val stationaryLimit = stationaryStopSeconds
+                val currentEngine = engine
+                if (stationaryLimit != null && stationaryLimit > 0 && currentEngine != null &&
+                    currentEngine.fixCount > 0 && RecordingController.status.value.liveSpeedKmh < STATIONARY_SPEED_KMH
+                ) {
+                    stationaryTicks++
+                    if (stationaryTicks >= stationaryLimit) {
+                        Log.i(TAG, "Stationary auto-stop triggered")
+                        stopRecordingAndFinalize()
+                        return@launch
+                    }
+                } else {
+                    stationaryTicks = 0
                 }
                 updateNotification()
                 tickerTicks++
@@ -319,6 +349,21 @@ class RecordingService : Service() {
         stopSelf()
     }
 
+    private fun discardRecording() {
+        if (finalizing) return
+        finalizing = true
+        stopLocationUpdates()
+        tickerJob?.cancel()
+        tickerJob = null
+        engine = null
+        try {
+            checkpointStore.clear()
+        } catch (_: Exception) {
+        }
+        RecordingController.onStopped()
+        finishService()
+    }
+
     @SuppressLint("MissingPermission")
     private fun updateNotification() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -379,7 +424,7 @@ class RecordingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle(title)
             .setContentText(text)
@@ -388,7 +433,19 @@ class RecordingService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openPendingIntent)
             .addAction(0, "Stop", stopPendingIntent)
-            .build()
+        val showDiscard = !status.isFinalizing && sessionAutoStarted &&
+            discardWindowSeconds > 0 && elapsedSeconds <= discardWindowSeconds
+        if (showDiscard) {
+            val discardIntent = Intent(this, RecordingService::class.java).setAction(ACTION_DISCARD)
+            val discardPendingIntent = PendingIntent.getService(
+                this,
+                3,
+                discardIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, "Discard", discardPendingIntent)
+        }
+        return builder.build()
     }
 
     private fun formatElapsed(totalSeconds: Long): String {
@@ -405,6 +462,7 @@ class RecordingService : Service() {
     companion object {
         const val ACTION_START = "com.shennarwp.wheel.recording.START"
         const val ACTION_STOP = "com.shennarwp.wheel.recording.STOP"
+        const val ACTION_DISCARD = "com.shennarwp.wheel.recording.DISCARD"
         const val EXTRA_SOURCE = "source"
         private const val TAG = "RecordingService"
         private const val CHANNEL_ID = "wheel_recording"
@@ -412,6 +470,7 @@ class RecordingService : Service() {
         private const val LOCATION_INTERVAL_MS = 1_000L
         private const val CHECKPOINT_EVERY_FIXES = 10
         private const val CHECKPOINT_EVERY_SECONDS = 10
+        private const val STATIONARY_SPEED_KMH = 1.0
     }
 }
 
