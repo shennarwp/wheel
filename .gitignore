@@ -7,3 +7,9 @@ local.properties
 .kotlin/
 .DS_Store
 .commandcode/
+keystore/
+*.jks
+*.keystore
+
+__pycache__/
+*.pyc

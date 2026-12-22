@@ -6,6 +6,7 @@ import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripAnomalies
 import com.shennarwp.wheel.core.model.TripGap
+import com.shennarwp.wheel.core.model.TripOverspeed
 import com.shennarwp.wheel.core.model.TripStats
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -47,6 +48,7 @@ private data class TripSidecarDto(
     val countries: List<String> = emptyList(),
     val stats: TripStats? = null,
     val anomalies: AnomaliesDto = AnomaliesDto(),
+    val overspeed: TripOverspeed? = null,
     val rawPoints: List<TrackPoint>? = null,
     val trackHash: String? = null,
 )
@@ -82,6 +84,7 @@ object SidecarCodec {
                 maxImpliedRejectedKmh = trip.anomalies.maxImpliedRejectedKmh,
                 mockRejected = trip.anomalies.mockRejected,
             ),
+            overspeed = trip.overspeed,
             rawPoints = trip.rawPoints,
             trackHash = trip.trackHash,
         )
@@ -130,6 +133,7 @@ object SidecarCodec {
                 maxImpliedRejectedKmh = dto.anomalies.maxImpliedRejectedKmh,
                 mockRejected = dto.anomalies.mockRejected,
             ),
+            overspeed = dto.overspeed,
             rawPoints = dto.rawPoints,
             trackHash = dto.trackHash,
             schemaVersion = dto.schemaVersion,

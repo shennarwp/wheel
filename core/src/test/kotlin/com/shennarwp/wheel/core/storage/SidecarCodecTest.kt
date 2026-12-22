@@ -6,6 +6,7 @@ import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripAnomalies
 import com.shennarwp.wheel.core.model.TripGap
+import com.shennarwp.wheel.core.model.TripOverspeed
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.TriggerSource
 import org.junit.Test
@@ -53,6 +54,13 @@ class SidecarCodecTest {
                 maxImpliedRejectedKmh = 420.0,
                 mockRejected = 1,
             ),
+            overspeed = TripOverspeed(
+                overLimitSeconds = 12.5,
+                overLimitDistanceMeters = 340.0,
+                maxOverageKmh = 18.0,
+                analyzedSeconds = 100.0,
+                analyzedDistanceMeters = 1800.0,
+            ),
             rawPoints = listOf(point(1_786_701_600.0, provider = null)),
             trackHash = "abc123",
         )
@@ -83,6 +91,7 @@ class SidecarCodecTest {
         assertEquals(trip.countries, decoded.countries)
         assertEquals(trip.stats, decoded.stats)
         assertEquals(trip.anomalies, decoded.anomalies)
+        assertEquals(trip.overspeed, decoded.overspeed)
         assertEquals(trip.rawPoints, decoded.rawPoints)
         assertEquals(trip.trackHash, decoded.trackHash)
         assertEquals(trip.schemaVersion, decoded.schemaVersion)

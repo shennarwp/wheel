@@ -378,9 +378,31 @@ fun TripDetailScreen(
                 }
             }
         }
+        current.overspeed?.let { overspeed ->
+            Text("Over-speed (OSM maxspeed)", style = MaterialTheme.typography.titleMedium)
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DetailRow("Time over limit", formatDuration(overspeed.overLimitSeconds))
+                    DetailRow("Distance over limit", formatDistance(overspeed.overLimitDistanceMeters))
+                    DetailRow("Max overage", formatSpeed(overspeed.maxOverageKmh))
+                    DetailRow(
+                        "Matched roads",
+                        "${formatDistance(overspeed.analyzedDistanceMeters)} · " +
+                            formatDuration(overspeed.analyzedSeconds),
+                    )
+                    if (overspeed.analyzedSeconds <= 0.0) {
+                        Text(
+                            "No tagged OSM maxspeed roads matched this trip.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
         HorizontalDivider()
         Text(
-            "Post-trip over-speed analysis comes in a later milestone.",
+            "Single-trip share and offline DEM come in later milestones.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

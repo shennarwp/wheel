@@ -28,6 +28,7 @@ data class Trip(
     val countries: List<String> = emptyList(),
     val stats: TripStats? = null,
     val anomalies: TripAnomalies = TripAnomalies(),
+    val overspeed: TripOverspeed? = null,
     val rawPoints: List<TrackPoint>? = null,
     val trackHash: String? = null,
     val schemaVersion: Int = com.shennarwp.wheel.core.WheelFormat.SCHEMA_VERSION,

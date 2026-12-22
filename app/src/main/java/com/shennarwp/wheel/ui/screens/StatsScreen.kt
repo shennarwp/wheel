@@ -27,6 +27,7 @@ import com.shennarwp.wheel.ui.components.BarHistogram
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatSignedDuration
+import com.shennarwp.wheel.ui.formatSpeed
 import com.shennarwp.wheel.ui.formatVehicleName
 import java.time.Instant
 import java.time.ZoneOffset
@@ -172,6 +173,20 @@ fun StatsScreen(repository: WheelRepository) {
                         "—"
                     },
                 )
+            }
+        }
+
+        val overspeedTrips = trips.filter { (it.overspeed?.analyzedSeconds ?: 0.0) > 0.0 }
+        val overspeedSeconds = trips.sumOf { it.overspeed?.overLimitSeconds ?: 0.0 }
+        val overspeedDistance = trips.sumOf { it.overspeed?.overLimitDistanceMeters ?: 0.0 }
+        val maxOverage = trips.mapNotNull { it.overspeed?.maxOverageKmh }.maxOrNull() ?: 0.0
+        Text("Over-speed (OSM maxspeed)", style = MaterialTheme.typography.titleMedium)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatRow("Analyzed trips", overspeedTrips.size.toString())
+                StatRow("Time over limit", formatDuration(overspeedSeconds))
+                StatRow("Distance over limit", formatDistance(overspeedDistance))
+                StatRow("Max overage", formatSpeed(maxOverage))
             }
         }
 

@@ -13,6 +13,14 @@ val localProperties = Properties().apply {
 }
 val mapsApiKey: String = localProperties.getProperty("MAPS_API_KEY", "")
 val escapedMapsApiKey = mapsApiKey.replace("\\", "\\\\").replace("\"", "\\\"")
+val releaseStoreFile = localProperties.getProperty("WHEEL_RELEASE_STORE_FILE")
+val releaseStorePassword = localProperties.getProperty("WHEEL_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = localProperties.getProperty("WHEEL_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = localProperties.getProperty("WHEEL_RELEASE_KEY_PASSWORD")
+val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.shennarwp.wheel"
@@ -29,9 +37,23 @@ android {
         buildConfigField("String", "MAPS_API_KEY", "\"$escapedMapsApiKey\"")
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
