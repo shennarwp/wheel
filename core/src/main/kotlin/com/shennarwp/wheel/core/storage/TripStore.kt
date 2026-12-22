@@ -370,7 +370,7 @@ class TripStore(
 
     private fun writeBytes(file: File, bytes: ByteArray) {
         file.parentFile?.mkdirs()
-        val temp = File(file.parentFile, "${file.name}.tmp")
+        val temp = File(file.parentFile, "${file.name}.${System.nanoTime()}.tmp")
         temp.writeBytes(bytes)
         try {
             Files.move(

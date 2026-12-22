@@ -1,7 +1,6 @@
 package com.shennarwp.wheel.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,9 +20,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.shennarwp.wheel.core.model.AppSettings
+import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.data.WheelRepository
+import com.shennarwp.wheel.ui.components.TrackMap
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatSpeed
@@ -37,6 +39,9 @@ fun TripDetailScreen(
 ) {
     val trip by produceState<Trip?>(initialValue = null, repository, tripId) {
         value = repository.loadTrip(tripId)
+    }
+    val settings by produceState<AppSettings?>(initialValue = null, repository) {
+        value = runCatching { repository.loadSettings() }.getOrNull()
     }
 
     Column(
@@ -66,15 +71,13 @@ fun TripDetailScreen(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(160.dp),
+                .height(240.dp),
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    "Speed-colored polyline map placeholder",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            TrackMap(
+                segments = current.segments,
+                thresholds = settings?.speedThresholds ?: SpeedThresholds(),
+                modifier = Modifier.fillMaxSize(),
+            )
         }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

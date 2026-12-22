@@ -100,6 +100,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
             }
             composable(Routes.RECORD) {
                 RecordingScreen(
+                    repository = repository,
                     autoStart = initialAction == "start",
                     onOpenDashboard = {
                         navController.navigate(Routes.DASHBOARD) {

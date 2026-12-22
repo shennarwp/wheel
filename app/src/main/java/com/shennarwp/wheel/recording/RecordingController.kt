@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.TriggerSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +18,7 @@ data class RecordingStatus(
     val startedAtUtcMs: Long? = null,
     val triggerSource: TriggerSource? = null,
     val liveSpeedKmh: Double = 0.0,
+    val liveSegments: List<TrackSegment> = emptyList(),
     val lastSavedTripId: String? = null,
     val lastError: String? = null,
 )
@@ -73,6 +75,16 @@ object RecordingController {
         _status.update { current ->
             if (current.isRecording && !current.isFinalizing) {
                 current.copy(liveSpeedKmh = speedKmh)
+            } else {
+                current
+            }
+        }
+    }
+
+    internal fun onLiveTrack(segments: List<TrackSegment>) {
+        _status.update { current ->
+            if (current.isRecording && !current.isFinalizing) {
+                current.copy(liveSegments = segments)
             } else {
                 current
             }

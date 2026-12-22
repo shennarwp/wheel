@@ -1,16 +1,22 @@
 package com.shennarwp.wheel.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,19 +25,160 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.GpsSensitivity
+import com.shennarwp.wheel.core.storage.BackupImportMode
+import com.shennarwp.wheel.data.SafFiles
 import com.shennarwp.wheel.data.WheelRepository
 import kotlinx.coroutines.launch
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
 fun SettingsScreen(repository: WheelRepository) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf<AppSettings?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var pendingBackupUri by remember { mutableStateOf<Uri?>(null) }
+
     LaunchedEffect(repository) {
         settings = repository.loadSettings()
+    }
+
+    fun exportBackup(uri: Uri) {
+        scope.launch {
+            busy = true
+            message = null
+            val tempRoot = File(context.cacheDir, "wheel-export-${System.nanoTime()}").apply { mkdirs() }
+            try {
+                val zipFile = File(tempRoot, "wheel-backup.zip")
+                val result = repository.exportBackup(zipFile)
+                SafFiles.writeFileToUri(context, uri, zipFile)
+                val counts = result.manifest.counts
+                message = "Backup exported: ${counts.trips} trip(s), ${counts.vehicles} vehicle(s)"
+            } catch (error: Exception) {
+                message = "Backup export failed: ${error.message}"
+            } finally {
+                busy = false
+                tempRoot.deleteRecursively()
+            }
+        }
+    }
+
+    fun importBackup(uri: Uri, mode: BackupImportMode) {
+        scope.launch {
+            busy = true
+            message = null
+            val tempRoot = File(context.cacheDir, "wheel-restore-${System.nanoTime()}").apply { mkdirs() }
+            try {
+                val zipFile = SafFiles.copyToTempFile(context, uri, tempRoot)
+                val result = repository.importBackup(zipFile, mode)
+                message = when (mode) {
+                    BackupImportMode.MERGE -> "Backup merged: ${result.importedTrips.size} trip(s) imported, " +
+                        "${result.skippedTripIds.size} skipped, ${result.vehiclesAdded} vehicle(s) added"
+
+                    BackupImportMode.REPLACE -> "Backup restored: ${result.importedTrips.size} trip(s), " +
+                        "${result.vehiclesAdded} vehicle(s)"
+                }
+                settings = repository.loadSettings()
+            } catch (error: Exception) {
+                message = "Backup restore failed: ${error.message}"
+            } finally {
+                busy = false
+                tempRoot.deleteRecursively()
+            }
+        }
+    }
+
+    fun importGpx(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        scope.launch {
+            busy = true
+            message = null
+            val tempRoot = File(context.cacheDir, "wheel-gpx-import-${System.nanoTime()}").apply { mkdirs() }
+            try {
+                val files = uris.map { uri -> SafFiles.copyToTempFile(context, uri, tempRoot) }
+                val result = repository.importGpxFiles(files)
+                message = buildString {
+                    append("Imported ${result.imported.size} trip(s)")
+                    if (result.duplicateCount > 0) {
+                        append(", skipped ${result.duplicateCount} duplicate(s)")
+                    }
+                    if (result.errors.isNotEmpty()) {
+                        append(", ${result.errors.size} error(s): ${result.errors.first()}")
+                    }
+                }
+            } catch (error: Exception) {
+                message = "GPX import failed: ${error.message}"
+            } finally {
+                busy = false
+                tempRoot.deleteRecursively()
+            }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) exportBackup(uri)
+    }
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) pendingBackupUri = uri
+    }
+    val gpxImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        importGpx(uris)
+    }
+    val suggestedBackupName = remember {
+        val stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm", Locale.ROOT).format(LocalDateTime.now())
+        "wheel-backup-$stamp.zip"
+    }
+
+    pendingBackupUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingBackupUri = null },
+            title = { Text("Restore backup") },
+            text = {
+                Text(
+                    "Merge keeps current data and skips trip IDs already present. " +
+                        "Replace deletes all current trips, vehicles, and settings before importing the backup.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingBackupUri = null
+                        importBackup(uri, BackupImportMode.MERGE)
+                    },
+                ) {
+                    Text("Merge")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = {
+                            pendingBackupUri = null
+                            importBackup(uri, BackupImportMode.REPLACE)
+                        },
+                    ) {
+                        Text("Replace")
+                    }
+                    TextButton(onClick = { pendingBackupUri = null }) {
+                        Text("Cancel")
+                    }
+                }
+            },
+        )
     }
 
     Column(
@@ -42,6 +189,44 @@ fun SettingsScreen(repository: WheelRepository) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
+
+        SettingsCard(
+            title = "Backup, restore & GPX import",
+            body = "Backup ZIP contains trips, vehicles and settings. GPX import accepts one or more .gpx " +
+                "files or a ZIP of GPX files; duplicates are skipped.",
+        )
+        OutlinedButton(
+            onClick = { exportLauncher.launch(suggestedBackupName) },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Export backup (ZIP)")
+        }
+        OutlinedButton(
+            onClick = { backupImportLauncher.launch(arrayOf("*/*")) },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Restore backup (ZIP)")
+        }
+        OutlinedButton(
+            onClick = { gpxImportLauncher.launch(arrayOf("*/*")) },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Import GPX files (single, multiple, or ZIP)")
+        }
+        if (busy) {
+            Text("Working…", style = MaterialTheme.typography.bodySmall)
+        }
+        message?.let { text ->
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+
         val current = settings
         if (current == null) {
             Text("Loading…")
@@ -85,7 +270,12 @@ fun SettingsScreen(repository: WheelRepository) {
                     "auto-stop delay ${current.triggers.autoStopDelaySeconds} s",
             )
             Text(
-                "Backup/restore, GPX import, battery help, and Maps API key configuration will be wired in the next milestone.",
+                "Routing and reverse geocoding send trip start/end coordinates to Google Maps Platform.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Battery help and additional trigger options will be wired in the next milestone.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

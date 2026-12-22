@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import com.shennarwp.wheel.MainActivity
 import com.shennarwp.wheel.R
 import com.shennarwp.wheel.WheelApplication
+import com.shennarwp.wheel.core.filter.GateDecision
 import com.shennarwp.wheel.core.model.ActiveRecording
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.TrackPoint
@@ -55,11 +56,14 @@ class RecordingService : Service() {
     private var tickerTicks = 0
     private var fixesSinceCheckpoint = 0
 
+    private val repository by lazy {
+        (application as WheelApplication).repository
+    }
     private val checkpointStore by lazy {
-        (application as WheelApplication).repository.recordingCheckpointStore()
+        repository.recordingCheckpointStore()
     }
     private val tripStore by lazy {
-        (application as WheelApplication).repository.tripStore()
+        repository.tripStore()
     }
 
     private val locationListener = object : LocationListener {
@@ -177,6 +181,7 @@ class RecordingService : Service() {
         engine = newEngine
         RecordingController.onStarted(active.triggerSource, active.startUtcMs)
         RecordingController.onLiveSpeed(newEngine.liveSpeedKmh ?: 0.0)
+        RecordingController.onLiveTrack(newEngine.acceptedTrack)
         startTicker()
         if (!startLocationUpdates()) {
             stopRecordingAndFinalize()
@@ -218,8 +223,11 @@ class RecordingService : Service() {
         val current = engine ?: return
         if (finalizing) return
         val point = location.toTrackPoint()
-        current.addFix(point)
+        val decision = current.addFix(point)
         RecordingController.onLiveSpeed(current.liveSpeedKmh ?: 0.0)
+        if (decision is GateDecision.Accepted || decision is GateDecision.Relocation) {
+            RecordingController.onLiveTrack(current.acceptedTrack)
+        }
         fixesSinceCheckpoint++
         if (fixesSinceCheckpoint >= CHECKPOINT_EVERY_FIXES) {
             fixesSinceCheckpoint = 0
@@ -274,12 +282,13 @@ class RecordingService : Service() {
         ioScope.launch {
             val outcome = runCatching {
                 val settings = tripStore.loadSettings()
-                val trip = TripFinalizer.finalize(
+                val finalized = TripFinalizer.finalize(
                     recording = snapshot,
                     config = settings.gpsFilter.toConfig(),
                     thresholds = settings.speedThresholds,
                 )
-                val saved = tripStore.saveTrip(trip)
+                val enriched = repository.enrichTrip(finalized)
+                val saved = tripStore.saveTrip(enriched)
                 checkpointStore.clear()
                 saved.id
             }

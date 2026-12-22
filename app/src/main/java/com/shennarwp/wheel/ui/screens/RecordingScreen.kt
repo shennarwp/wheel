@@ -5,17 +5,19 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,14 +33,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TriggerSource
+import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.recording.RecordingController
+import com.shennarwp.wheel.ui.components.TrackMap
 import com.shennarwp.wheel.ui.formatDuration
 import kotlinx.coroutines.delay
 import java.util.Locale
 
 @Composable
 fun RecordingScreen(
+    repository: WheelRepository,
     autoStart: Boolean,
     onOpenDashboard: () -> Unit,
 ) {
@@ -46,6 +52,10 @@ fun RecordingScreen(
     val status by RecordingController.status.collectAsStateWithLifecycle()
     var pendingAutoStart by rememberSaveable { mutableStateOf(autoStart) }
     var pendingSource by remember { mutableStateOf(TriggerSource.APP_SHORTCUT) }
+    var showMap by rememberSaveable { mutableStateOf(false) }
+    val thresholds by produceState(initialValue = SpeedThresholds(), repository) {
+        value = runCatching { repository.loadSettings().speedThresholds }.getOrDefault(SpeedThresholds())
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -95,9 +105,13 @@ fun RecordingScreen(
         }
     }
 
+    val latestPoint = status.liveSegments.lastOrNull()?.points?.lastOrNull()
+    val headingText = latestPoint?.bearingDegrees?.let { String.format(Locale.ROOT, "%.0f°", it) } ?: "—"
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -109,7 +123,7 @@ fun RecordingScreen(
             style = MaterialTheme.typography.displayLarge,
         )
         Text("km/h", style = MaterialTheme.typography.titleMedium)
-        Text("Heading: —", style = MaterialTheme.typography.bodyMedium)
+        Text("Heading: $headingText", style = MaterialTheme.typography.bodyMedium)
         Text("Elapsed ${formatDuration(elapsedSeconds.toDouble())}", style = MaterialTheme.typography.bodyMedium)
         Text(
             "Trigger: ${status.triggerSource?.name?.replace('_', ' ') ?: "—"}",
@@ -117,16 +131,22 @@ fun RecordingScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(140.dp),
+        OutlinedButton(
+            onClick = { showMap = !showMap },
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    "Live map placeholder — Google Maps provider",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(if (showMap) "Hide map" else "Show map")
+        }
+        if (showMap) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(240.dp),
+            ) {
+                TrackMap(
+                    segments = status.liveSegments,
+                    thresholds = thresholds,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }
