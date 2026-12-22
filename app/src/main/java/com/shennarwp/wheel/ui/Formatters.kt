@@ -44,3 +44,21 @@ fun formatVehicleName(vehicle: Vehicle): String =
 
 fun formatOdometerKm(value: Double): String =
     if (value == value.toLong().toDouble()) value.toLong().toString() else String.format(Locale.ROOT, "%.1f", value)
+
+fun formatSignedDuration(seconds: Double): String {
+    val sign = if (seconds >= 0.0) "+" else "-"
+    return sign + formatDuration(kotlin.math.abs(seconds))
+}
+
+private val unsafeFileNameChars = Regex("[^A-Za-z0-9._-]+")
+
+fun formatGpxFileName(trip: Trip): String {
+    val base = trip.title.trim()
+        .replace(unsafeFileNameChars, "-")
+        .trim('-', '.')
+        .take(40)
+        .takeIf { it.isNotEmpty() }
+        ?: "wheel-trip"
+    val stamp = formatTripStart(trip).replace(':', '-').replace(' ', '_')
+    return "$base-$stamp.gpx"
+}

@@ -1,0 +1,83 @@
+package com.shennarwp.wheel.ui.components
+
+import com.shennarwp.wheel.core.model.TrackPoint
+import com.shennarwp.wheel.core.model.Trip
+
+data class ReplayPoint(
+    val point: TrackPoint,
+    val segmentIndex: Int,
+    val replaySeconds: Double,
+    val realSeconds: Double,
+)
+
+data class ReplayFrame(
+    val lat: Double,
+    val lng: Double,
+    val realSeconds: Double,
+    val speedKmh: Double?,
+)
+
+fun buildReplayTimeline(trip: Trip): List<ReplayPoint> {
+    val timeline = mutableListOf<ReplayPoint>()
+    val startUtcMs = trip.startUtcMs
+    var segmentIndex = 0
+    var accumulatedReplay = 0.0
+    for (segment in trip.segments) {
+        val points = segment.points
+        if (points.isEmpty()) continue
+        var previousReal: Double? = null
+        for (point in points) {
+            val real = ((point.timestampMs - startUtcMs) / 1000.0).coerceAtLeast(0.0)
+            val delta = if (previousReal != null) (real - previousReal).coerceAtLeast(0.0) else 0.0
+            val replay = accumulatedReplay + delta
+            timeline.add(
+                ReplayPoint(
+                    point = point,
+                    segmentIndex = segmentIndex,
+                    replaySeconds = replay,
+                    realSeconds = real,
+                ),
+            )
+            accumulatedReplay = replay
+            previousReal = real
+        }
+        segmentIndex++
+    }
+    return timeline
+}
+
+fun replayFrameAt(timeline: List<ReplayPoint>, replaySeconds: Double): ReplayFrame? {
+    if (timeline.isEmpty()) return null
+    val target = replaySeconds.coerceAtLeast(0.0)
+    var low = 0
+    var high = timeline.size
+    while (low < high) {
+        val middle = (low + high) / 2
+        if (timeline[middle].replaySeconds <= target) {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    val index = (low - 1).coerceAtLeast(0)
+    val a = timeline[index]
+    val b = timeline.getOrNull(index + 1)
+    if (b == null || b.segmentIndex != a.segmentIndex || b.replaySeconds <= a.replaySeconds) {
+        return ReplayFrame(
+            lat = a.point.lat,
+            lng = a.point.lng,
+            realSeconds = a.realSeconds,
+            speedKmh = speedKmh(a.point),
+        )
+    }
+    val fraction = ((target - a.replaySeconds) / (b.replaySeconds - a.replaySeconds)).coerceIn(0.0, 1.0)
+    return ReplayFrame(
+        lat = a.point.lat + (b.point.lat - a.point.lat) * fraction,
+        lng = a.point.lng + (b.point.lng - a.point.lng) * fraction,
+        realSeconds = a.realSeconds + (b.realSeconds - a.realSeconds) * fraction,
+        speedKmh = speedKmh(b.point) ?: speedKmh(a.point),
+    )
+}
+
+private fun speedKmh(point: TrackPoint): Double? =
+    point.speedMetersPerSecond?.takeIf { it >= 0f }?.toDouble()?.times(3.6)

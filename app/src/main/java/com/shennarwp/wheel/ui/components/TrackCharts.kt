@@ -35,6 +35,7 @@ fun LineChart(
     modifier: Modifier = Modifier,
     chartHeight: Dp = 140.dp,
     fixedMinY: Double? = null,
+    cursorX: Double? = null,
 ) {
     val allPoints = series.flatten()
     if (allPoints.isEmpty()) {
@@ -58,6 +59,7 @@ fun LineChart(
     val maxY = if (rawMaxY - minY < 1e-6) minY + 1.0 else rawMaxY
     val lineColor = MaterialTheme.colorScheme.primary
     val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val cursorColor = MaterialTheme.colorScheme.error
 
     Column(modifier = modifier) {
         Row(
@@ -111,6 +113,15 @@ fun LineChart(
                         cap = StrokeCap.Round,
                         join = StrokeJoin.Round,
                     ),
+                )
+            }
+            if (cursorX != null && cursorX in minX..maxX) {
+                val x = left + ((cursorX - minX) / (maxX - minX)).toFloat() * chartWidth
+                drawLine(
+                    color = cursorColor,
+                    start = Offset(x, top),
+                    end = Offset(x, bottom),
+                    strokeWidth = 1.5.dp.toPx(),
                 )
             }
         }

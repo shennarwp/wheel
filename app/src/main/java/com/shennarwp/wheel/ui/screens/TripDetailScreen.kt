@@ -1,5 +1,8 @@
 package com.shennarwp.wheel.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,40 +14,59 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.google.android.gms.maps.model.LatLng
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.storage.GpxCodec
+import com.shennarwp.wheel.data.SafFiles
 import com.shennarwp.wheel.data.WheelRepository
+import com.shennarwp.wheel.ui.components.HorizontalBarHistogram
 import com.shennarwp.wheel.ui.components.LineChart
 import com.shennarwp.wheel.ui.components.TrackMap
+import com.shennarwp.wheel.ui.components.buildReplayTimeline
 import com.shennarwp.wheel.ui.components.elevationChartSeries
+import com.shennarwp.wheel.ui.components.replayFrameAt
 import com.shennarwp.wheel.ui.components.speedChartSeries
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
+import com.shennarwp.wheel.ui.formatGpxFileName
+import com.shennarwp.wheel.ui.formatSignedDuration
 import com.shennarwp.wheel.ui.formatSpeed
 import com.shennarwp.wheel.ui.formatTripStart
 import com.shennarwp.wheel.ui.formatVehicleName
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.max
 
 @Composable
 fun TripDetailScreen(
@@ -52,10 +74,12 @@ fun TripDetailScreen(
     tripId: String,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var reloadKey by remember { mutableStateOf(0) }
     var showEdit by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var tripForExport by remember { mutableStateOf<Trip?>(null) }
     val trip by produceState<Trip?>(initialValue = null, repository, tripId, reloadKey) {
         value = repository.loadTrip(tripId)
     }
@@ -64,6 +88,48 @@ fun TripDetailScreen(
     }
     val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository) {
         value = runCatching { repository.listVehicles() }.getOrDefault(emptyList())
+    }
+
+    val replayTimeline = remember(trip) { trip?.let { buildReplayTimeline(it) } ?: emptyList() }
+    var replaySeconds by remember(trip?.id) { mutableStateOf(0.0) }
+    var replayPlaying by remember(trip?.id) { mutableStateOf(false) }
+    var replaySpeed by rememberSaveable { mutableStateOf(1f) }
+    val totalReplaySeconds = replayTimeline.lastOrNull()?.replaySeconds ?: 0.0
+    val replayFrame = remember(replayTimeline, replaySeconds) {
+        replayFrameAt(replayTimeline, replaySeconds)
+    }
+    val showReplayCursor = replayPlaying || replaySeconds > 0.0
+    val chartCursor = if (showReplayCursor) replayFrame?.realSeconds else null
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/gpx+xml"),
+    ) { uri ->
+        if (uri != null) {
+            val tripToExport = tripForExport
+            tripForExport = null
+            if (tripToExport != null) {
+                scope.launch {
+                    runCatching {
+                        SafFiles.writeTextToUri(context, uri, GpxCodec.write(tripToExport))
+                    }.onSuccess {
+                        message = "GPX exported"
+                    }.onFailure { error ->
+                        message = "GPX export failed: ${error.message}"
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(replayPlaying, replaySpeed, totalReplaySeconds) {
+        if (!replayPlaying) return@LaunchedEffect
+        while (replayPlaying && replaySeconds < totalReplaySeconds) {
+            delay(50)
+            replaySeconds = (replaySeconds + 0.05 * replaySpeed).coerceAtMost(totalReplaySeconds)
+        }
+        if (replaySeconds >= totalReplaySeconds) {
+            replayPlaying = false
+        }
     }
 
     Column(
@@ -97,6 +163,7 @@ fun TripDetailScreen(
             return@Column
         }
         val stats = current.stats ?: TripStats()
+        val thresholds = settings?.speedThresholds ?: SpeedThresholds()
 
         Text(formatTripStart(current), style = MaterialTheme.typography.bodySmall)
         if (current.notes.isNotBlank()) {
@@ -109,6 +176,16 @@ fun TripDetailScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    tripForExport = current
+                    exportLauncher.launch(formatGpxFileName(current))
+                },
+            ) {
+                Text("Export GPX")
+            }
+        }
         message?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
@@ -119,9 +196,94 @@ fun TripDetailScreen(
         ) {
             TrackMap(
                 segments = current.segments,
-                thresholds = settings?.speedThresholds ?: SpeedThresholds(),
+                thresholds = thresholds,
+                highlightPosition = if (showReplayCursor) {
+                    replayFrame?.let { LatLng(it.lat, it.lng) }
+                } else {
+                    null
+                },
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Replay", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "${formatDuration(replaySeconds)} / ${formatDuration(totalReplaySeconds)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = {
+                            if (totalReplaySeconds <= 0.0) return@Button
+                            if (!replayPlaying && replaySeconds >= totalReplaySeconds) {
+                                replaySeconds = 0.0
+                            }
+                            replayPlaying = !replayPlaying
+                        },
+                        enabled = totalReplaySeconds > 0.0,
+                    ) {
+                        Text(if (replayPlaying) "Pause" else "Play")
+                    }
+                    if (replayFrame?.speedKmh != null && showReplayCursor) {
+                        Text(
+                            formatSpeed(replayFrame.speedKmh),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                val sliderRange = 0f..max(totalReplaySeconds.toFloat(), 0.001f)
+                val sliderState = key(totalReplaySeconds) {
+                    rememberSliderState(
+                        replaySeconds.toFloat().coerceIn(sliderRange.start, sliderRange.endInclusive),
+                        0,
+                        sliderRange,
+                    )
+                }
+                LaunchedEffect(replaySeconds) {
+                    val target = replaySeconds.toFloat().coerceIn(sliderRange.start, sliderRange.endInclusive)
+                    if (sliderState.value != target) {
+                        sliderState.value = target
+                    }
+                }
+                Slider(
+                    state = sliderState,
+                    onValueChange = { value ->
+                        replayPlaying = false
+                        replaySeconds = value.toDouble().coerceAtMost(totalReplaySeconds)
+                    },
+                    enabled = totalReplaySeconds > 0.0,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(1f, 2f, 4f, 8f, 16f).forEach { multiplier ->
+                        FilterChip(
+                            selected = replaySpeed == multiplier,
+                            onClick = { replaySpeed = multiplier },
+                            label = { Text("${multiplier.toInt()}×") },
+                        )
+                    }
+                }
+            }
         }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -133,11 +295,24 @@ fun TripDetailScreen(
                     "Elevation",
                     "+${stats.elevationGainMeters.toInt()} / -${stats.elevationLossMeters.toInt()} m",
                 )
+                val etaSeconds = current.etaSeconds
                 DetailRow(
                     "ETA",
-                    current.etaSeconds?.let { formatDuration(it.toDouble()) + " (${current.etaSource ?: "routing"})" }
+                    etaSeconds?.let { formatDuration(it.toDouble()) + " (${current.etaSource ?: "routing"})" }
                         ?: "Not computed",
                 )
+                if (etaSeconds != null) {
+                    val delta = stats.durationSeconds - etaSeconds.toDouble()
+                    val percent = if (etaSeconds > 0) delta / etaSeconds * 100.0 else null
+                    DetailRow(
+                        "Actual vs ETA",
+                        if (percent != null) {
+                            "${formatSignedDuration(delta)} (${String.format(Locale.ROOT, "%+.0f%%", percent)})"
+                        } else {
+                            formatSignedDuration(delta)
+                        },
+                    )
+                }
                 DetailRow("Start address", current.startAddress ?: "—")
                 DetailRow("End address", current.endAddress ?: "—")
                 val vehicleLabel = vehicles.firstOrNull { it.id == current.vehicleId }
@@ -156,6 +331,7 @@ fun TripDetailScreen(
                 series = speedSeries,
                 formatter = { formatSpeed(it) },
                 fixedMinY = 0.0,
+                cursorX = chartCursor,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(12.dp),
@@ -169,6 +345,7 @@ fun TripDetailScreen(
             LineChart(
                 series = elevationSeries,
                 formatter = { String.format(Locale.ROOT, "%.0f m", it) },
+                cursorX = chartCursor,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(12.dp),
@@ -176,14 +353,16 @@ fun TripDetailScreen(
         }
         Text("Time in speed buckets", style = MaterialTheme.typography.titleMedium)
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val buckets = stats.timeInSpeedBuckets
-                val seconds = buckets.seconds
-                for (index in seconds.indices) {
-                    val label = if (index < seconds.size) buckets.labelFor(index) else "Bucket $index"
-                    DetailRow(label, formatDuration(seconds[index]))
-                }
-            }
+            val buckets = stats.timeInSpeedBuckets
+            HorizontalBarHistogram(
+                entries = buckets.seconds.mapIndexed { index, seconds ->
+                    buckets.labelFor(index) to seconds
+                },
+                formatter = { formatDuration(it) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+            )
         }
         val anomalies = current.anomalies
         if (anomalies.droppedOutliers > 0 || anomalies.gaps.isNotEmpty() || anomalies.mockRejected > 0) {
@@ -201,7 +380,7 @@ fun TripDetailScreen(
         }
         HorizontalDivider()
         Text(
-            "Replay and post-trip over-speed analysis come in later milestones.",
+            "Post-trip over-speed analysis comes in a later milestone.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

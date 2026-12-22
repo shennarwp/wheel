@@ -34,6 +34,12 @@ object SafFiles {
         }
     }
 
+    fun writeTextToUri(context: Context, uri: Uri, text: String) {
+        val output = context.contentResolver.openOutputStream(uri)
+            ?: throw IOException("Cannot open destination file")
+        output.use { sink -> sink.write(text.toByteArray(Charsets.UTF_8)) }
+    }
+
     private fun displayName(context: Context, uri: Uri): String? = try {
         context.contentResolver.query(
             uri,

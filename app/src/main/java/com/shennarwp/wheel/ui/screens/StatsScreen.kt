@@ -9,11 +9,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.core.model.Trip
@@ -22,20 +26,27 @@ import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BarHistogram
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
+import com.shennarwp.wheel.ui.formatSignedDuration
 import com.shennarwp.wheel.ui.formatVehicleName
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Locale
-import kotlin.math.abs
 
 @Composable
 fun StatsScreen(repository: WheelRepository) {
-    val trips by produceState(initialValue = emptyList<Trip>(), repository) {
+    val allTrips by produceState(initialValue = emptyList<Trip>(), repository) {
         value = repository.listTrips()
     }
     val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository) {
         value = repository.listVehicles()
     }
+    var periodKey by rememberSaveable { mutableStateOf("all") }
+    val cutoffMs = when (periodKey) {
+        "30d" -> System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+        "1y" -> System.currentTimeMillis() - 365L * 24 * 60 * 60 * 1000
+        else -> Long.MIN_VALUE
+    }
+    val trips = allTrips.filter { it.startUtcMs >= cutoffMs }
 
     val stats = trips.mapNotNull { it.stats }
     val totalDistance = stats.sumOf { it.distanceMeters }
@@ -92,6 +103,18 @@ fun StatsScreen(repository: WheelRepository) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Stats", style = MaterialTheme.typography.headlineMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf("30d" to "30 days", "1y" to "1 year", "all" to "All time").forEach { (key, label) ->
+                FilterChip(
+                    selected = periodKey == key,
+                    onClick = { periodKey = key },
+                    label = { Text(label) },
+                )
+            }
+        }
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -196,9 +219,4 @@ private fun median(values: List<Double>): Double {
     } else {
         (sorted[middle - 1] + sorted[middle]) / 2.0
     }
-}
-
-private fun formatSignedDuration(seconds: Double): String {
-    val sign = if (seconds >= 0.0) "+" else "-"
-    return sign + formatDuration(abs(seconds))
 }

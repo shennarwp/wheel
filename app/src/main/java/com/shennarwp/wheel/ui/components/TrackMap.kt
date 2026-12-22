@@ -29,6 +29,7 @@ fun TrackMap(
     segments: List<TrackSegment>,
     thresholds: SpeedThresholds,
     modifier: Modifier = Modifier,
+    highlightPosition: LatLng? = null,
 ) {
     val allPoints = remember(segments) { segments.flatMap { it.points } }
     if (allPoints.isEmpty()) {
@@ -64,6 +65,7 @@ fun TrackMap(
     }
     val startMarkerState = rememberUpdatedMarkerState(position = startLatLng)
     val endMarkerState = rememberUpdatedMarkerState(position = endLatLng)
+    val highlightMarkerState = rememberUpdatedMarkerState(position = highlightPosition ?: startLatLng)
 
     GoogleMap(
         modifier = modifier,
@@ -74,6 +76,9 @@ fun TrackMap(
         }
         Marker(state = startMarkerState, title = "Start")
         Marker(state = endMarkerState, title = "End")
+        if (highlightPosition != null) {
+            Marker(state = highlightMarkerState, title = "Replay")
+        }
     }
 }
 
