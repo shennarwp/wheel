@@ -98,6 +98,24 @@ class FuelioImporterTest {
     }
 
     @Test
+    fun reimportingBackupKeepsTheHigherOdometer() {
+        val backup = File(temp.root, "backup.fuelio.zip")
+        writeClaimBackup(backup)
+        val store = newStore()
+        store.importFuelioBackup(backup)
+
+        store.advanceOdometer("veh-guid-1", 55_000.0)
+        val afterDriving = store.importFuelioBackup(backup)
+        assertEquals(0, afterDriving.vehiclesUpdated)
+        assertEquals(12400.0, store.loadVehicles().single().odometerKm!!, 1e-6)
+
+        store.saveVehicles(store.loadVehicles().map { it.copy(odometerKm = 12000.0) })
+        val withOlderReading = store.importFuelioBackup(backup)
+        assertEquals(1, withOlderReading.vehiclesUpdated)
+        assertEquals(12345.0, store.loadVehicles().single().odometerKm!!, 1e-6)
+    }
+
+    @Test
     fun rejectsInvalidZipGracefully() {
         val bad = File(temp.root, "not-a-zip.zip").apply { writeText("nope") }
         val store = newStore()

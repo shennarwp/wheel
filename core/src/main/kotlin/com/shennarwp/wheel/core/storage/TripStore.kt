@@ -368,8 +368,13 @@ class TripStore(
             for (vehicle in parsed.vehicles) {
                 val index = existingVehicles.indexOfFirst { it.id == vehicle.id }
                 if (index >= 0) {
-                    if (existingVehicles[index] != vehicle) {
-                        existingVehicles[index] = vehicle
+                    val existing = existingVehicles[index]
+                    // Recorded trips may have advanced the odometer past the backup's reading.
+                    val merged = vehicle.copy(
+                        odometerKm = listOfNotNull(existing.odometerKm, vehicle.odometerKm).maxOrNull(),
+                    )
+                    if (existing != merged) {
+                        existingVehicles[index] = merged
                         vehiclesUpdated++
                     }
                 } else {
