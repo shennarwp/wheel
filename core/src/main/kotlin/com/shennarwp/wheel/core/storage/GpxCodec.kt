@@ -1,6 +1,7 @@
 package com.shennarwp.wheel.core.storage
 
 import com.shennarwp.wheel.core.WheelFormat
+import com.shennarwp.wheel.core.filter.PointMath
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
@@ -12,13 +13,18 @@ import java.io.InputStream
 import java.io.StringReader
 import java.util.Locale
 import javax.xml.parsers.SAXParserFactory
+import kotlin.math.roundToLong
 
 data class ParsedGpx(
     val name: String?,
     val segments: List<TrackSegment>,
+    /** Whether the points had to be left out because neither they nor the file say when they were recorded. */
+    val lacksTimes: Boolean = false,
 )
 
 object GpxCodec {
+    private const val NO_TIME = Long.MIN_VALUE
+
     fun write(trip: Trip): String = write(trip.segments, trip.title, trip.startUtcMs)
 
     fun write(
@@ -104,6 +110,7 @@ object GpxCodec {
         private var currentSegment: MutableList<TrackPoint>? = null
         private var metadataName: String? = null
         private var trackName: String? = null
+        private var fileTime: Long? = null
         private val segments = mutableListOf<TrackSegment>()
         private val text = StringBuilder()
 
@@ -163,8 +170,10 @@ object GpxCodec {
                 "ele" -> if (inPoint && !inExtensions) {
                     ele = value.toDoubleOrNull()
                 }
-                "time" -> if (inPoint && !inExtensions) {
-                    time = TimeFormat.parseUtcOrNull(value)
+                "time" -> if (inPoint) {
+                    if (!inExtensions) time = TimeFormat.parseUtcOrNull(value)
+                } else if (fileTime == null) {
+                    fileTime = TimeFormat.parseUtcOrNull(value)
                 }
                 "extensions" -> if (inPoint) {
                     extensionDepth--
@@ -199,14 +208,13 @@ object GpxCodec {
                     if (inPoint) {
                         val pointLat = lat
                         val pointLon = lon
-                        val pointTime = time
-                        if (pointLat != null && pointLon != null && pointTime != null &&
+                        if (pointLat != null && pointLon != null &&
                             !pointLat.isNaN() && !pointLon.isNaN() &&
                             pointLat in -90.0..90.0 && pointLon in -180.0..180.0
                         ) {
                             currentSegment?.add(
                                 TrackPoint(
-                                    timestampMs = pointTime,
+                                    timestampMs = time ?: NO_TIME,
                                     lat = pointLat,
                                     lng = pointLon,
                                     eleMeters = ele,
@@ -240,7 +248,18 @@ object GpxCodec {
         fun result(): ParsedGpx? {
             if (!rootValid) return null
             val name = (trackName ?: metadataName)?.takeIf { it.isNotBlank() }
-            return ParsedGpx(name, segments.toList())
+            val points = segments.flatMap { it.points }
+            val start = fileTime
+            return when {
+                points.isEmpty() -> ParsedGpx(name, emptyList())
+                points.any { it.timestampMs != NO_TIME } -> ParsedGpx(
+                    name,
+                    segments.map { segment -> TrackSegment(segment.points.filter { it.timestampMs != NO_TIME }) }
+                        .filter { it.points.isNotEmpty() },
+                )
+                start != null && points.any { it.speedMetersPerSecond != null } -> ParsedGpx(name, timesFromSpeeds(segments, start))
+                else -> ParsedGpx(name, emptyList(), lacksTimes = true)
+            }
         }
 
         private fun elementName(localName: String?, qName: String?): String =
@@ -248,6 +267,28 @@ object GpxCodec {
 
         private fun pointAttribute(attributes: Attributes?, name: String): Double? =
             attributes?.getValue(name)?.trim()?.toDoubleOrNull()
+    }
+
+    /**
+     * Some apps only write when a trip started and the speed at each point. The way to the next point at that speed
+     * then gives the time between them, in whole seconds because such noisy speeds don't allow more.
+     */
+    private fun timesFromSpeeds(segments: List<TrackSegment>, startMs: Long): List<TrackSegment> {
+        var previous: TrackPoint? = null
+        return segments.map { segment ->
+            TrackSegment(
+                segment.points.map { point ->
+                    val timeMs = previous?.let { it.timestampMs + secondsBetween(it, point) * 1_000 } ?: startMs
+                    point.copy(timestampMs = timeMs).also { previous = it }
+                },
+            )
+        }
+    }
+
+    private fun secondsBetween(from: TrackPoint, to: TrackPoint): Long {
+        // Close to standstill, the speed says little about the time.
+        val speed = maxOf(from.speedMetersPerSecond ?: 0f, to.speedMetersPerSecond ?: 0f, 1f)
+        return (PointMath.distanceMeters(from, to) / speed).roundToLong().coerceAtLeast(1)
     }
 
     private fun appendPoint(builder: StringBuilder, point: TrackPoint) {

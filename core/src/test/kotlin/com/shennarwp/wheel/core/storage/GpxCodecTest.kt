@@ -131,4 +131,42 @@ class GpxCodecTest {
         """.trimIndent()
         assertFailsWith<WheelFormatException> { GpxCodec.parse(xxe) }
     }
+
+    @Test
+    fun rebuildsTimesFromSpeedsWhenOnlyTheFileHasATime() {
+        // 0.0001° of latitude is about 11.1 m.
+        val parsed = GpxCodec.parse(
+            speedOnlyGpx("<time>2026-03-24T15:07:02Z</time>", 49.0 to 11.1, 49.0001 to 11.1, 49.0002 to 0.0, 49.0002 to 0.0, 49.0012 to 11.1),
+        )
+
+        val start = TimeFormat.parseUtcOrNull("2026-03-24T15:07:02Z")!!
+        // One second a point, also while standing. The last one follows a gap of 111 m.
+        assertEquals(listOf(0L, 1L, 2L, 3L, 13L), parsed.segments.single().points.map { (it.timestampMs - start) / 1_000 })
+        assertEquals(11.1f, parsed.segments.single().points.first().speedMetersPerSecond)
+        assertEquals(false, parsed.lacksTimes)
+    }
+
+    @Test
+    fun leavesOutPointsWithoutTimesWhenTheyCannotBeRebuilt() {
+        val withoutStart = GpxCodec.parse(speedOnlyGpx("", 49.0 to 11.1, 49.0001 to 11.1))
+        assertTrue(withoutStart.segments.isEmpty())
+        assertTrue(withoutStart.lacksTimes)
+
+        // Real times are never mixed with rebuilt ones.
+        val partlyTimed = GpxCodec.parse(
+            """<gpx><metadata><time>2026-03-24T15:00:00Z</time></metadata><trk><trkseg>
+            <trkpt lat="49.0" lon="7.0"><time>2026-03-24T15:07:02Z</time></trkpt>
+            <trkpt lat="49.1" lon="7.0"><extensions><speed>5</speed></extensions></trkpt>
+            </trkseg></trk></gpx>""",
+        )
+        assertEquals(49.0, partlyTimed.segments.single().points.single().lat)
+    }
+
+    private fun speedOnlyGpx(time: String, vararg points: Pair<Double, Double>) =
+        """<gpx xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2">
+        <metadata><name>24. March 2026</name>$time</metadata><trk><trkseg>""" +
+            points.joinToString("") { (lat, speed) ->
+                "<trkpt lat=\"$lat\" lon=\"7.0\"><extensions><gpxtpx:TrackPointExtension>" +
+                    "<gpxtpx:speed>$speed</gpxtpx:speed></gpxtpx:TrackPointExtension></extensions></trkpt>"
+            } + "</trkseg></trk></gpx>"
 }

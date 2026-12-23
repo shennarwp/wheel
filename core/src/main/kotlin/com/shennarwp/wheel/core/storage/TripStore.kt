@@ -526,7 +526,8 @@ class TripStore(
                 val segments = candidate.parsed.segments.filter { it.points.isNotEmpty() }
                 val points: List<TrackPoint> = segments.flatMap { it.points }
                 if (segments.isEmpty() || points.isEmpty()) {
-                    errors.add("${candidate.title}: no track points")
+                    val reason = if (candidate.parsed.lacksTimes) "the points have no times" else "no track points"
+                    errors.add("${candidate.title}: $reason")
                     continue
                 }
                 val startUtcMs = points.first().timestampMs
