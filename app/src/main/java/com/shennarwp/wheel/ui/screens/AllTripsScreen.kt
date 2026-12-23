@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -56,6 +57,8 @@ import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.rowBackground
+import com.shennarwp.wheel.ui.formatCount
+import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.formatTripMonth
 import com.shennarwp.wheel.ui.formatVehicleName
@@ -173,7 +176,11 @@ internal fun AllTripsContent(
         ) {
             months.forEach { (month, monthTrips) ->
                 item(key = month, span = { GridItemSpan(maxLineSpan) }) {
-                    SectionTitle(month, Modifier.padding(top = 6.dp, bottom = 2.dp))
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp), Arrangement.spacedBy(12.dp)) {
+                        SectionTitle(month, Modifier.weight(1f).alignByBaseline())
+                        val distance = formatDistance(monthTrips.sumOf { it.stats?.distanceMeters ?: 0.0 })
+                        Caption("${formatCount(monthTrips.size, "trip")}, $distance", Modifier.alignByBaseline())
+                    }
                 }
                 itemsIndexed(monthTrips, key = { _, trip -> trip.id }) { index, trip ->
                     SwipeKeys(onEdit = { onEdit(trip) }, onDelete = { deleting = trip }) { rowModifier ->
