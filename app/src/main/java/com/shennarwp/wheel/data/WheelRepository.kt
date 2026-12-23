@@ -4,6 +4,7 @@ import android.util.Log
 import com.shennarwp.wheel.BuildConfig
 import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.AppSettings
+import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.overspeed.OverspeedAnalyzer
@@ -19,11 +20,14 @@ import com.shennarwp.wheel.core.storage.FuelioImportResult
 import com.shennarwp.wheel.core.storage.GpxImportResult
 import com.shennarwp.wheel.core.storage.RecordingCheckpointStore
 import com.shennarwp.wheel.core.storage.TripStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -47,6 +51,8 @@ class WheelRepository(
     private val store = TripStore(rootDir, database)
     private val checkpoints = RecordingCheckpointStore(rootDir, database)
     private val maxspeedIndexFile = File(rootDir, "maxspeed/wheel_maxspeed_de.idx.gz")
+    private val settingsDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val settingsScope = CoroutineScope(SupervisorJob() + settingsDispatcher)
     private val indexMutex = Mutex()
     private var cachedIndex: RoadSpeedIndex? = null
     private var indexLoaded = false
@@ -55,9 +61,11 @@ class WheelRepository(
     @Volatile
     private var cachedSummaries: List<Trip>? = null
     private val tripCache = ConcurrentHashMap<String, Trip>()
+    private val routePreviews = ConcurrentHashMap<String, List<TrackSegment>>()
     private fun notifyDataChanged() {
         cachedSummaries = null
         tripCache.clear()
+        routePreviews.clear()
         _dataVersion.update { it + 1 }
     }
     private val countryDetector: CountryDetector? by lazy {
@@ -85,12 +93,41 @@ class WheelRepository(
         tripCache[id] ?: store.loadTrip(id)?.also { tripCache[id] = it }
     }
 
+    /** The shape of a route for lists, whose trip summaries carry no points. */
+    suspend fun loadRoutePreview(id: String): List<TrackSegment> = withContext(Dispatchers.IO) {
+        routePreviews[id] ?: store.loadRoutePreview(id).also { routePreviews[id] = it }
+    }
+
     suspend fun listVehicles(): List<Vehicle> = withContext(Dispatchers.IO) { store.loadVehicles() }
 
-    suspend fun loadSettings(): AppSettings = withContext(Dispatchers.IO) { store.loadSettings() }
+    suspend fun loadSettings(): AppSettings = withContext(settingsDispatcher) { store.loadSettings() }
 
-    suspend fun saveSettings(settings: AppSettings) = withContext(Dispatchers.IO) {
-        store.saveSettings(settings)
+    /**
+     * Saves in call order without waiting, and finishes even if the calling screen closes. A later
+     * [loadSettings] sees the result.
+     */
+    fun saveSettings(settings: AppSettings) {
+        settingsScope.launch {
+            runCatching { store.saveSettings(settings) }
+                .onSuccess { notifyDataChanged() }
+                .onFailure { Log.e(TAG, "Could not save settings", it) }
+        }
+    }
+
+    suspend fun advanceOdometer(vehicleId: String, distanceMeters: Double) = withContext(Dispatchers.IO) {
+        store.advanceOdometer(vehicleId, distanceMeters)
+        notifyDataChanged()
+    }
+
+    suspend fun vehiclePhoto(vehicleId: String): File? = withContext(Dispatchers.IO) { store.vehiclePhoto(vehicleId) }
+
+    suspend fun saveVehiclePhoto(vehicleId: String, jpeg: ByteArray) = withContext(Dispatchers.IO) {
+        store.saveVehiclePhoto(vehicleId, jpeg)
+        notifyDataChanged()
+    }
+
+    suspend fun deleteVehiclePhoto(vehicleId: String) = withContext(Dispatchers.IO) {
+        store.deleteVehiclePhoto(vehicleId)
         notifyDataChanged()
     }
 
@@ -108,8 +145,9 @@ class WheelRepository(
         notifyDataChanged()
     }
 
-    suspend fun deleteVehicle(vehicleId: String) = withContext(Dispatchers.IO) {
+    suspend fun deleteVehicle(vehicleId: String) = withContext(settingsDispatcher) {
         store.saveVehicles(store.loadVehicles().filterNot { it.id == vehicleId })
+        store.deleteVehiclePhoto(vehicleId)
         val settings = store.loadSettings()
         if (settings.defaultVehicleId == vehicleId) {
             store.saveSettings(settings.copy(defaultVehicleId = null))
@@ -117,7 +155,7 @@ class WheelRepository(
         notifyDataChanged()
     }
 
-    suspend fun setDefaultVehicle(vehicleId: String?) = withContext(Dispatchers.IO) {
+    suspend fun setDefaultVehicle(vehicleId: String?) = withContext(settingsDispatcher) {
         val settings = store.loadSettings()
         store.saveSettings(settings.copy(defaultVehicleId = vehicleId))
         notifyDataChanged()

@@ -1,0 +1,214 @@
+package com.shennarwp.wheel.ui.screens
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.shennarwp.wheel.core.storage.BackupImportMode
+import com.shennarwp.wheel.core.storage.FuelioImportResult
+import com.shennarwp.wheel.core.storage.GpxImportResult
+import com.shennarwp.wheel.data.SafFiles
+import com.shennarwp.wheel.data.WheelRepository
+import com.shennarwp.wheel.ui.components.BackHeader
+import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.KeyTone
+import com.shennarwp.wheel.ui.components.KeyTray
+import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.SectionTitle
+import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.components.WheelSheet
+import com.shennarwp.wheel.ui.formatCount
+import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelIcons
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+fun BackupScreen(repository: WheelRepository, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var restoreUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+
+    /** Runs one job with its own temporary folder and reports the text it returns. */
+    fun run(progress: String, failure: String, job: suspend (File) -> String) {
+        scope.launch {
+            busy = true
+            message = progress
+            val directory = File(context.cacheDir, "wheel-transfer-${System.nanoTime()}").apply { mkdirs() }
+            message = try {
+                job(directory)
+            } catch (error: Exception) {
+                "$failure: ${error.message}"
+            } finally {
+                busy = false
+                directory.deleteRecursively()
+            }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) {
+            run("Exporting", "Could not export the backup") { directory ->
+                val zip = File(directory, "wheel-backup.zip")
+                val counts = repository.exportBackup(zip).manifest.counts
+                withContext(Dispatchers.IO) { SafFiles.writeFileToUri(context, uri, zip) }
+                "Exported ${formatCount(counts.trips, "trip")} and ${formatCount(counts.vehicles, "vehicle")}."
+            }
+        }
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) restoreUri = uri
+    }
+    val gpxLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            run("Importing", "Could not import the files") { directory ->
+                importSummary(repository.importGpxFiles(uris.map { copy(context, it, directory) }))
+            }
+        }
+    }
+    val fuelioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            run("Importing", "Could not import the Fuelio backup") { directory ->
+                fuelioSummary(repository.importFuelioBackup(copy(context, uri, directory)))
+            }
+        }
+    }
+
+    BackupContent(
+        busy = busy,
+        message = message,
+        onExport = {
+            val stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm", Locale.ROOT).format(LocalDateTime.now())
+            exportLauncher.launch("wheel-backup-$stamp.zip")
+        },
+        onRestore = { restoreLauncher.launch(arrayOf("*/*")) },
+        onImportGpx = { gpxLauncher.launch(arrayOf("*/*")) },
+        onImportFuelio = { fuelioLauncher.launch(arrayOf("*/*")) },
+        onBack = onBack,
+    )
+
+    restoreUri?.let { uri ->
+        fun restore(mode: BackupImportMode) {
+            restoreUri = null
+            run("Restoring", "Could not restore the backup") { directory ->
+                val result = repository.importBackup(copy(context, uri, directory), mode)
+                val trips = formatCount(result.importedTrips.size, "trip")
+                val vehicles = formatCount(result.vehiclesAdded, "vehicle")
+                val skipped = result.skippedTripIds.size
+                "Restored $trips and $vehicles." + if (skipped > 0) " Skipped $skipped you already have." else ""
+            }
+        }
+        RestoreSheet(
+            onMerge = { restore(BackupImportMode.MERGE) },
+            onReplace = { restore(BackupImportMode.REPLACE) },
+            onDismiss = { restoreUri = null },
+        )
+    }
+}
+
+private suspend fun copy(context: Context, uri: Uri, directory: File): File = withContext(Dispatchers.IO) {
+    SafFiles.copyToTempFile(context, uri, directory)
+}
+
+private fun fuelioSummary(result: FuelioImportResult): String = buildString {
+    append("Imported ${formatCount(result.importedTrips.size, "trip")}.")
+    append(" Added ${formatCount(result.vehiclesAdded, "vehicle")}")
+    append(if (result.vehiclesUpdated > 0) ", updated ${result.vehiclesUpdated}." else ".")
+    if (result.duplicateCount > 0) append(" Skipped ${result.duplicateCount} you already have.")
+    if (result.warnings.isNotEmpty()) {
+        append(" ${formatCount(result.warnings.size, "warning")}: ${result.warnings.first()}")
+    }
+}
+
+private fun importSummary(result: GpxImportResult): String = buildString {
+    append("Imported ${formatCount(result.imported.size, "trip")}.")
+    if (result.duplicateCount > 0) append(" Skipped ${result.duplicateCount} you already have.")
+    if (result.errors.isNotEmpty()) {
+        append(" ${formatCount(result.errors.size, "file")} could not be read: ${result.errors.first()}")
+    }
+}
+
+@Composable
+internal fun BackupContent(
+    busy: Boolean,
+    message: String?,
+    onExport: () -> Unit,
+    onRestore: () -> Unit,
+    onImportGpx: () -> Unit,
+    onImportFuelio: () -> Unit,
+    onBack: () -> Unit,
+) {
+    WheelPage(header = { BackHeader("Backup and import", onBack) }) {
+        message?.let { Caption(it, Modifier.padding(top = 16.dp), WheelColors.Ink) }
+        SectionTitle("Backup", Modifier.padding(top = 18.dp))
+        Caption("One ZIP file with your trips, vehicles and settings.", Modifier.padding(top = 4.dp, bottom = 12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            KeyTray(Modifier.fillMaxWidth()) {
+                LabelKey(
+                    "Export backup",
+                    onExport,
+                    Modifier.weight(1f),
+                    WheelIcons.Upload,
+                    KeyTone.Primary,
+                    enabled = !busy,
+                )
+            }
+            KeyTray(Modifier.fillMaxWidth()) {
+                LabelKey("Restore backup", onRestore, Modifier.weight(1f), WheelIcons.Download, enabled = !busy)
+            }
+        }
+        SectionTitle("Import from other apps", Modifier.padding(top = 26.dp))
+        LinkRow("GPX files", "One or more files, or a ZIP", onImportGpx, enabled = !busy)
+        LinkRow("Fuelio backup", "Vehicles and trip tracks", onImportFuelio, divider = false, enabled = !busy)
+        Caption(
+            "Trips you already have are skipped. Fuel and cost logs from Fuelio are not imported.",
+            Modifier.padding(top = 12.dp),
+        )
+    }
+}
+
+@Composable
+private fun RestoreSheet(onMerge: () -> Unit, onReplace: () -> Unit, onDismiss: () -> Unit) {
+    WheelSheet("Restore backup", onDismiss) {
+        Caption("Merge adds what is missing and keeps everything you have now.")
+        Caption(
+            "Replace first deletes all trips, vehicles and settings on this phone. This can’t be undone.",
+            Modifier.padding(top = 6.dp),
+        )
+        Spacer(Modifier.height(18.dp))
+        KeyTray(Modifier.fillMaxWidth()) {
+            LabelKey("Replace all", onReplace, Modifier.weight(1f), tone = KeyTone.Danger)
+            LabelKey("Merge", onMerge, Modifier.weight(1f), tone = KeyTone.Primary)
+        }
+        Spacer(Modifier.height(12.dp))
+        KeyTray(Modifier.fillMaxWidth()) {
+            LabelKey("Cancel", onDismiss, Modifier.weight(1f), height = 52.dp)
+        }
+    }
+}

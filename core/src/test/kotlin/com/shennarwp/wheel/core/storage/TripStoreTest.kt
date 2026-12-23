@@ -5,6 +5,7 @@ import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.GpsFilterSettings
 import com.shennarwp.wheel.core.model.GpsSensitivity
 import com.shennarwp.wheel.core.model.SpeedThresholds
+import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TriggerSource
@@ -428,5 +429,62 @@ class TripStoreTest {
                 zip.closeEntry()
             }
         }
+    }
+
+    @Test
+    fun vehiclePhotosTravelWithBackups() {
+        val source = newStore("photo-source")
+        source.saveVehicles(listOf(Vehicle(id = "car-1"), Vehicle(id = "car-2")))
+        source.saveVehiclePhoto("car-1", byteArrayOf(1, 2, 3))
+        val zip = File(temp.root, "photos.zip")
+        source.exportBackup(zip)
+
+        for (mode in BackupImportMode.entries) {
+            val target = newStore("photo-target-$mode")
+            target.saveVehiclePhoto("old-car", byteArrayOf(9))
+            target.importBackup(zip, mode)
+            assertEquals(listOf<Byte>(1, 2, 3), target.vehiclePhoto("car-1")?.readBytes()?.toList())
+            assertNull(target.vehiclePhoto("car-2"))
+            assertEquals(mode == BackupImportMode.MERGE, target.vehiclePhoto("old-car") != null)
+        }
+
+        source.deleteVehiclePhoto("car-1")
+        assertNull(source.vehiclePhoto("car-1"))
+    }
+
+    @Test
+    fun vehiclePhotoRejectsUnsafeIds() {
+        val store = newStore("photo-unsafe")
+        assertFailsWith<WheelFormatException> { store.saveVehiclePhoto("../settings", byteArrayOf(1)) }
+        assertNull(store.vehiclePhoto("../settings"))
+    }
+
+    @Test
+    fun advanceOdometerOnlyTouchesVehiclesWithAReading() {
+        val store = newStore("odometer")
+        store.saveVehicles(listOf(Vehicle(id = "a", odometerKm = 100.0), Vehicle(id = "b")))
+        store.advanceOdometer("a", 11_400.0)
+        store.advanceOdometer("b", 11_400.0)
+        assertEquals(listOf(111.4, null), store.loadVehicles().map { it.odometerKm })
+    }
+
+    @Test
+    fun routePreviewIsThinnedButKeepsTheEnds() {
+        val store = newStore("preview")
+        val points = List(1_000) { TrackPoint(timestampMs = 1_700_000_000_000L + it * 1_000L, lat = 49.0 + it * 1e-4, lng = 7.0) }
+        store.saveTrip(
+            Trip(
+                id = "long",
+                triggerSource = TriggerSource.MANUAL,
+                startUtcMs = points.first().timestampMs,
+                startUtcOffsetMinutes = 0,
+                segments = listOf(TrackSegment(points)),
+            ),
+        )
+        val preview = store.loadRoutePreview("long").single().points
+        assertTrue(preview.size in 50..70)
+        assertEquals(points.first().lat, preview.first().lat)
+        assertEquals(points.last().lat, preview.last().lat)
+        assertEquals(emptyList(), store.loadRoutePreview("missing"))
     }
 }

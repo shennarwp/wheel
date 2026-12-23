@@ -2,22 +2,20 @@ package com.shennarwp.wheel.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,159 +27,337 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.shennarwp.wheel.core.geo.Geodesic
 import com.shennarwp.wheel.core.model.SpeedThresholds
+import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.recording.RecordingController
-import com.shennarwp.wheel.ui.components.TrackMap
+import com.shennarwp.wheel.recording.RecordingStatus
+import com.shennarwp.wheel.ui.components.BackKey
+import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.CompactSpeedometer
+import com.shennarwp.wheel.ui.components.DistanceDrums
+import com.shennarwp.wheel.ui.components.DrumSize
+import com.shennarwp.wheel.ui.components.ElapsedDial
+import com.shennarwp.wheel.ui.components.ElevationDial
+import com.shennarwp.wheel.ui.components.KeyTone
+import com.shennarwp.wheel.ui.components.KeyTray
+import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.Lamp
+import com.shennarwp.wheel.ui.components.LampStrip
+import com.shennarwp.wheel.ui.components.LampTone
+import com.shennarwp.wheel.ui.components.LargeKeyText
+import com.shennarwp.wheel.ui.components.LiveMap
+import com.shennarwp.wheel.ui.components.SmallKeyText
+import com.shennarwp.wheel.ui.components.Speedometer
+import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.formatDuration
+import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelIcons
+import com.shennarwp.wheel.ui.theme.WheelType
 import kotlinx.coroutines.delay
-import java.util.Locale
+import kotlin.math.roundToInt
+
+private const val GPS_TIMEOUT_MS = 10_000L
+
+/** Seconds since the recording started, updated every second. */
+@Composable
+internal fun rememberElapsedSeconds(status: RecordingStatus): Long {
+    val startedAt = status.startedAtUtcMs
+    fun elapsed() = if (startedAt == null) 0L else ((System.currentTimeMillis() - startedAt) / 1_000L).coerceAtLeast(0L)
+    val seconds by produceState(initialValue = elapsed(), startedAt) {
+        while (startedAt != null) {
+            value = elapsed()
+            delay(1_000)
+        }
+        value = 0L
+    }
+    return seconds
+}
+
+/** What the vehicle and settings contribute to the dials. */
+internal data class DialSetup(
+    val thresholds: SpeedThresholds = SpeedThresholds(),
+    val odometerKm: Double? = null,
+)
 
 @Composable
 fun RecordingScreen(
     repository: WheelRepository,
-    autoStart: Boolean,
-    onOpenDashboard: () -> Unit,
+    startSource: TriggerSource?,
+    onSaved: (String) -> Unit,
+    onClosed: () -> Unit,
 ) {
     val context = LocalContext.current
     val status by RecordingController.status.collectAsStateWithLifecycle()
-    var pendingAutoStart by rememberSaveable { mutableStateOf(autoStart) }
-    var pendingSource by remember { mutableStateOf(TriggerSource.APP_SHORTCUT) }
-    var showMap by rememberSaveable { mutableStateOf(false) }
-    val thresholds by produceState(initialValue = SpeedThresholds(), repository) {
-        value = runCatching { repository.loadSettings().speedThresholds }.getOrDefault(SpeedThresholds())
+    var pendingStart by rememberSaveable { mutableStateOf(startSource != null) }
+    var requestedSource by rememberSaveable { mutableStateOf(startSource ?: TriggerSource.MANUAL) }
+    var permissionDenied by rememberSaveable { mutableStateOf(false) }
+    var wasRecording by rememberSaveable { mutableStateOf(false) }
+
+    val setup by produceState(DialSetup(), repository, status.vehicleId) {
+        value = runCatching {
+            DialSetup(
+                thresholds = repository.loadSettings().speedThresholds,
+                odometerKm = repository.listVehicles().firstOrNull { it.id == status.vehicleId }?.odometerKm,
+            )
+        }.getOrDefault(DialSetup())
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
-        if (WheelPermissions.hasForegroundLocation(context)) {
-            RecordingController.start(context.applicationContext, pendingSource)
-        }
+        permissionDenied = !WheelPermissions.hasForegroundLocation(context)
+        if (!permissionDenied) RecordingController.start(context.applicationContext, requestedSource)
     }
 
     fun requestStart(source: TriggerSource) {
-        pendingSource = source
+        requestedSource = source
         val missing = WheelPermissions.missingForegroundPermissions(context)
         if (missing.isEmpty()) {
+            permissionDenied = false
             RecordingController.start(context.applicationContext, source)
         } else {
             permissionLauncher.launch(missing.toTypedArray())
         }
     }
 
-    LaunchedEffect(pendingAutoStart) {
-        if (pendingAutoStart) {
-            pendingAutoStart = false
-            requestStart(TriggerSource.APP_SHORTCUT)
+    LaunchedEffect(Unit) {
+        if (pendingStart) {
+            pendingStart = false
+            requestStart(requestedSource)
         }
     }
 
-    val elapsedSeconds by produceState(
-        initialValue = 0L,
-        status.isRecording,
-        status.startedAtUtcMs,
-    ) {
-        while (true) {
-            val current = RecordingController.status.value
-            val started = current.startedAtUtcMs
-            if (!current.isRecording || started == null) {
-                value = 0L
-                break
-            }
-            value = ((System.currentTimeMillis() - started) / 1_000L).coerceAtLeast(0L)
-            delay(1_000)
+    LaunchedEffect(status.isRecording, status.lastSavedTripId, status.lastError) {
+        val savedTripId = status.lastSavedTripId
+        when {
+            status.isRecording -> wasRecording = true
+            !wasRecording -> Unit
+            savedTripId != null -> onSaved(savedTripId)
+            status.lastError == null -> onClosed()
         }
     }
 
-    val latestPoint = status.liveSegments.lastOrNull()?.points?.lastOrNull()
-    val headingText = latestPoint?.bearingDegrees?.let { String.format(Locale.ROOT, "%.0f°", it) } ?: "—"
+    RecordingContent(
+        status = status,
+        setup = setup,
+        message = when {
+            status.lastError != null -> status.lastError
+            permissionDenied -> "Allow location access to record trips."
+            else -> null
+        },
+        onStart = { requestStart(TriggerSource.MANUAL) },
+        onStop = { RecordingController.stop(context) },
+        onBack = onClosed,
+    )
+}
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("Recording", style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(16.dp))
-        Text(
-            String.format(Locale.ROOT, "%.0f", status.liveSpeedKmh),
-            style = MaterialTheme.typography.displayLarge,
-        )
-        Text("km/h", style = MaterialTheme.typography.titleMedium)
-        Text("Heading: $headingText", style = MaterialTheme.typography.bodyMedium)
-        Text("Elapsed ${formatDuration(elapsedSeconds.toDouble())}", style = MaterialTheme.typography.bodyMedium)
-        Text(
-            "Trigger: ${status.triggerSource?.name?.replace('_', ' ') ?: "—"}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = { showMap = !showMap },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(if (showMap) "Hide map" else "Show map")
-        }
-        if (showMap) {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(240.dp),
-            ) {
-                TrackMap(
+@Composable
+internal fun RecordingContent(
+    status: RecordingStatus,
+    setup: DialSetup,
+    message: String?,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var showMap by rememberSaveable { mutableStateOf(false) }
+    val elapsed = rememberElapsedSeconds(status)
+    val hasGps = status.lastFixAtUtcMs?.let {
+        // Reads the clock again on every elapsed tick.
+        elapsed >= 0 && System.currentTimeMillis() - it < GPS_TIMEOUT_MS
+    } ?: false
+    val distance = remember(status.liveSegments) { trackMeters(status.liveSegments) }
+
+    Box(Modifier.fillMaxSize().background(WheelColors.Background)) {
+        if (showMap && status.isRecording) {
+            Column(Modifier.fillMaxSize()) {
+                LiveMap(
                     segments = status.liveSegments,
-                    thresholds = thresholds,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    keysModifier = Modifier.padding(end = 20.dp, bottom = 40.dp),
+                )
+                HorizontalDivider(color = WheelColors.WellBorder)
+                MapReadout(status, distance, elapsed)
+                Footer(status, showMap, { showMap = !showMap }, onStart, onStop)
+            }
+            Box(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp)) {
+                StatusLamps(status, hasGps)
+            }
+        } else {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+                ) {
+                    if (status.isRecording) StatusLamps(status, hasGps) else BackKey(onBack)
+                    message?.let { Caption(it, Modifier.padding(top = 12.dp), WheelColors.RedInk) }
+                    Speedometer(
+                        speedKmh = if (hasGps) status.liveSpeedKmh else 0.0,
+                        tripMeters = distance,
+                        odometerKm = setup.odometerKm?.plus(distance / 1_000.0),
+                        thresholdsKmh = setup.thresholds.thresholdsKmh,
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    )
+                    SmallDials(status, hasGps, elapsed)
+                }
+                Footer(status, showMap, { showMap = !showMap }, onStart, onStop)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusLamps(status: RecordingStatus, hasGps: Boolean) {
+    LampStrip {
+        Lamp(if (status.isFinalizing) "Saving" else "Recording", null, LampTone.Red, 1.25f)
+        Lamp(if (hasGps) "GPS" else "No GPS", WheelIcons.Gps, if (hasGps) LampTone.Green else LampTone.Amber, 1f)
+        val (label, icon) = when (status.triggerSource) {
+            TriggerSource.CAR_BLUETOOTH -> "Bluetooth" to WheelIcons.Bluetooth
+            TriggerSource.ANDROID_AUTO -> "Android Auto" to WheelIcons.Navigation
+            TriggerSource.QUICK_SETTINGS_TILE -> "Tile" to WheelIcons.Settings
+            TriggerSource.APP_SHORTCUT -> "Shortcut" to WheelIcons.Play
+            TriggerSource.WIDGET -> "Widget" to WheelIcons.Home
+            TriggerSource.AUTOMATION_INTENT -> "Automation" to WheelIcons.Settings
+            else -> "Manual" to WheelIcons.Play
+        }
+        Lamp(label, icon, LampTone.Off, 1.25f)
+    }
+}
+
+@Composable
+private fun SmallDials(status: RecordingStatus, hasGps: Boolean, elapsed: Long) {
+    val accuracy = status.accuracyMeters.takeIf { hasGps }
+    val elevation = status.elevationMeters.takeIf { hasGps }
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            ElevationDial(elevation, accuracy, Modifier.fillMaxWidth())
+            DialCaption(
+                when {
+                    !status.isRecording -> "–"
+                    !hasGps -> "No signal"
+                    elevation == null -> "–"
+                    else -> "${elevation.roundToInt()} m"
+                },
+                when {
+                    !status.isRecording -> "Elevation"
+                    !hasGps -> "Waiting for GPS"
+                    accuracy == null -> "Elevation"
+                    else -> "Elevation, GPS ±${accuracy.roundToInt()} m"
+                },
+            )
+        }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            ElapsedDial(elapsed, Modifier.fillMaxWidth())
+            DialCaption(formatDuration(elapsed.toDouble()), "Elapsed")
+        }
+    }
+}
+
+@Composable
+private fun DialCaption(value: String, label: String) {
+    Column(
+        Modifier.padding(top = 8.dp).semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(value, style = WheelType.Section.copy(fontSize = 18.sp))
+        Text(label, style = WheelType.Caption, color = WheelColors.Muted, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun MapReadout(status: RecordingStatus, distance: Double, elapsed: Long) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompactSpeedometer(status.liveSpeedKmh, Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    status.liveSpeedKmh.roundToInt().toString(),
+                    style = WheelType.PageTitle.copy(fontSize = 64.sp, lineHeight = 64.sp),
+                    modifier = Modifier.alignByBaseline(),
+                )
+                Text("km/h", modifier = Modifier.alignByBaseline())
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Caption("Trip, km")
+                DistanceDrums(distance, digits = 4, size = DrumSize.Small)
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Caption("Elapsed")
+                Text(formatDuration(elapsed.toDouble()), style = WheelType.Section.copy(fontSize = 18.sp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Footer(
+    status: RecordingStatus,
+    showMap: Boolean,
+    onToggleMap: () -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+) {
+    Box(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp)) {
+        KeyTray(Modifier.fillMaxWidth()) {
+            if (status.isRecording) {
+                StackedKey(
+                    label = if (showMap) "Show dials" else "Show map",
+                    icon = if (showMap) WheelIcons.Dial else WheelIcons.Map,
+                    onClick = onToggleMap,
+                    modifier = Modifier.weight(1f),
+                    height = 64.dp,
+                    iconSize = 26.dp,
+                    gap = 4.dp,
+                    textStyle = SmallKeyText,
+                )
+                LabelKey(
+                    label = if (status.isFinalizing) "Saving trip" else "Stop trip",
+                    onClick = onStop,
+                    modifier = Modifier.weight(2.05f),
+                    icon = WheelIcons.Stop,
+                    tone = KeyTone.Danger,
+                    height = 64.dp,
+                    textStyle = LargeKeyText,
+                    enabled = !status.isFinalizing,
+                )
+            } else {
+                LabelKey(
+                    label = "Start trip",
+                    onClick = onStart,
+                    modifier = Modifier.weight(1f),
+                    icon = WheelIcons.Play,
+                    tone = KeyTone.Primary,
+                    height = 64.dp,
+                    textStyle = LargeKeyText,
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
-        when {
-            status.isFinalizing -> {
-                Button(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Saving trip…")
-                }
-            }
-
-            status.isRecording -> {
-                Button(
-                    onClick = { RecordingController.stop(context) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                ) {
-                    Text("Stop recording")
-                }
-            }
-
-            else -> {
-                Button(
-                    onClick = { requestStart(TriggerSource.MANUAL) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Start recording")
-                }
-            }
-        }
-        status.lastSavedTripId?.let {
-            Text("Trip saved", color = MaterialTheme.colorScheme.primary)
-        }
-        status.lastError?.let {
-            Text("Save failed: $it", color = MaterialTheme.colorScheme.error)
-        }
-        TextButton(onClick = onOpenDashboard) {
-            Text("Open dashboard")
-        }
     }
+}
+
+private fun trackMeters(segments: List<TrackSegment>): Double = segments.sumOf { segment ->
+    segment.points.zipWithNext { from, to -> Geodesic.distanceMeters(from.geoPoint, to.geoPoint) }.sum()
 }

@@ -17,6 +17,10 @@ data class RecordingStatus(
     val isFinalizing: Boolean = false,
     val startedAtUtcMs: Long? = null,
     val triggerSource: TriggerSource? = null,
+    val vehicleId: String? = null,
+    val lastFixAtUtcMs: Long? = null,
+    val accuracyMeters: Double? = null,
+    val elevationMeters: Double? = null,
     val liveSpeedKmh: Double = 0.0,
     val liveSegments: List<TrackSegment> = emptyList(),
     val lastSavedTripId: String? = null,
@@ -58,7 +62,7 @@ object RecordingController {
         }
     }
 
-    internal fun onStarted(source: TriggerSource, startUtcMs: Long) {
+    internal fun onStarted(source: TriggerSource, startUtcMs: Long, vehicleId: String?) {
         _status.update { current ->
             if (current.isRecording && !current.isFinalizing) {
                 current
@@ -67,7 +71,22 @@ object RecordingController {
                     isRecording = true,
                     startedAtUtcMs = startUtcMs,
                     triggerSource = source,
+                    vehicleId = vehicleId,
                 )
+            }
+        }
+    }
+
+    internal fun onFix(accuracyMeters: Double?, elevationMeters: Double?) {
+        _status.update { current ->
+            if (current.isRecording && !current.isFinalizing) {
+                current.copy(
+                    lastFixAtUtcMs = System.currentTimeMillis(),
+                    accuracyMeters = accuracyMeters,
+                    elevationMeters = elevationMeters,
+                )
+            } else {
+                current
             }
         }
     }

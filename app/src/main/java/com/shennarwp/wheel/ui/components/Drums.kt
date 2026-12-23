@@ -1,0 +1,246 @@
+package com.shennarwp.wheel.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.shennarwp.wheel.ui.theme.WheelColors
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToLong
+
+/** Cell sizes of the odometer drums used across the app. */
+enum class DrumSize(val cellWidth: Dp, val cellHeight: Dp, val textSize: Float) {
+    Small(17.dp, 25.dp, 18f),
+    Medium(22.dp, 34.dp, 24f),
+    Large(28.dp, 42.dp, 30f),
+    Huge(56.dp, 74.dp, 54f),
+}
+
+/** Kilometres with one decimal; the white drum shows the tenths. */
+@Composable
+fun DistanceDrums(meters: Double, digits: Int, size: DrumSize, modifier: Modifier = Modifier) {
+    val tenths = (meters / 100.0).roundToLong().coerceAtLeast(0L)
+    Drums(
+        text = tenths.toString().padStart(digits, '0'),
+        lastIsTenths = true,
+        size = size,
+        description = String.format(Locale.ROOT, "%.1f km", tenths / 10.0),
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun CountDrums(count: Long, size: DrumSize, description: String, modifier: Modifier = Modifier, digits: Int = 1) {
+    Drums(count.coerceAtLeast(0L).toString().padStart(digits, '0'), false, size, description, modifier)
+}
+
+@Composable
+private fun Drums(text: String, lastIsTenths: Boolean, size: DrumSize, description: String, modifier: Modifier) {
+    val measurer = rememberTextMeasurer()
+    val width = (size.cellWidth + 1.5.dp) * text.length + 1.dp
+    Canvas(
+        modifier
+            .size(width, size.cellHeight + 2.dp)
+            .clearAndSetSemantics { contentDescription = description },
+    ) {
+        // Shrinks the drums where the full width does not fit.
+        val instrument = InstrumentScope(this, measurer, this.size.width / width.value)
+        instrument.drums(text, lastIsTenths, 1f, 1f, size.cellWidth.value, size.cellHeight.value, size.textSize)
+    }
+}
+
+internal fun InstrumentScope.drums(
+    text: String,
+    lastIsTenths: Boolean,
+    left: Float,
+    top: Float,
+    cellWidth: Float = DrumSize.Small.cellWidth.value,
+    cellHeight: Float = DrumSize.Small.cellHeight.value,
+    textSize: Float = DrumSize.Small.textSize,
+) {
+    text.forEachIndexed { index, digit ->
+        val x = left + index * (cellWidth + 1.5f)
+        val light = lastIsTenths && index == text.lastIndex
+        val topLeft = Offset(x * unit, top * unit)
+        val cell = Size(cellWidth * unit, cellHeight * unit)
+        val radius = CornerRadius(1.5f * unit)
+        draw.drawRoundRect(if (light) WheelColors.Ink else Color.Black, topLeft, cell, radius)
+        draw.drawRoundRect(
+            if (light) WheelColors.Ink else WheelColors.DrumBorder,
+            topLeft,
+            cell,
+            radius,
+            style = Stroke(1f * unit),
+        )
+        label(
+            text = digit.toString(),
+            x = x + cellWidth / 2f,
+            baseline = top + cellHeight / 2f + textSize * 0.36f,
+            size = textSize,
+            bold = true,
+            color = if (light) WheelColors.Background else WheelColors.Ink,
+        )
+    }
+}
+
+/**
+ * A knurled thumbwheel. Drag it, or tap its upper or lower part, to move one step. [previous] and [next] are
+ * the neighbouring values, null at either end of the range.
+ */
+@Composable
+fun Thumbwheel(
+    description: String,
+    previous: String?,
+    current: String,
+    next: String?,
+    onStep: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp = 80.dp,
+    height: Dp = 92.dp,
+    textSize: Float = 24f,
+    sideTextSize: Float = 16f,
+) {
+    val measurer: TextMeasurer = rememberTextMeasurer()
+    val haptics = LocalHapticFeedback.current
+    val currentPrevious by rememberUpdatedState(previous)
+    val currentNext by rememberUpdatedState(next)
+    val currentOnStep by rememberUpdatedState(onStep)
+
+    fun step(direction: Int) {
+        if ((if (direction > 0) currentNext else currentPrevious) == null) return
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        currentOnStep(direction)
+    }
+
+    Canvas(
+        modifier
+            .size(width, height)
+            .pointerInput(Unit) {
+                val stepPx = 26.dp.toPx()
+                var travelled = 0f
+                detectVerticalDragGestures(onDragStart = { travelled = 0f }) { change, amount ->
+                    change.consume()
+                    travelled += amount
+                    while (travelled <= -stepPx) {
+                        travelled += stepPx
+                        step(1)
+                    }
+                    while (travelled >= stepPx) {
+                        travelled -= stepPx
+                        step(-1)
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures { step(if (it.y < this.size.height / 2f) -1 else 1) }
+            }
+            .clearAndSetSemantics {
+                contentDescription = description
+                stateDescription = current
+                role = Role.ValuePicker
+                onClick(label = "Next value") {
+                    step(1)
+                    true
+                }
+                customActions = listOf(
+                    CustomAccessibilityAction("Next value") {
+                        step(1)
+                        true
+                    },
+                    CustomAccessibilityAction("Previous value") {
+                        step(-1)
+                        true
+                    },
+                )
+            },
+    ) {
+        InstrumentScope(this, measurer, 1.dp.toPx())
+            .thumbwheel(size.width / 1.dp.toPx(), height.value, previous, current, next, textSize, sideTextSize)
+    }
+}
+
+private fun InstrumentScope.thumbwheel(
+    width: Float,
+    height: Float,
+    previous: String?,
+    current: String,
+    next: String?,
+    textSize: Float,
+    sideTextSize: Float,
+) {
+    val frame = CornerRadius(12f * unit)
+    val frameSize = Size((width - 1f) * unit, (height - 1f) * unit)
+    val frameOffset = Offset(0.5f * unit, 0.5f * unit)
+    draw.drawRoundRect(WheelColors.Well, frameOffset, frameSize, frame)
+    draw.drawRoundRect(WheelColors.WellBorder, frameOffset, frameSize, frame, style = Stroke(1f * unit))
+
+    val faceTop = Offset(5f * unit, 5f * unit)
+    val faceSize = Size((width - 10f) * unit, (height - 10f) * unit)
+    val faceRadius = CornerRadius(6f * unit)
+    draw.drawRoundRect(Color(0xFF1F2325), faceTop, faceSize, faceRadius)
+
+    val radius = (height - 10f) / 2f
+    val middle = height / 2f
+    val ridges = (height / 4.6f).toInt()
+    draw.clipRect(faceTop.x, faceTop.y, faceTop.x + faceSize.width, faceTop.y + faceSize.height) {
+        for (index in 1 until ridges) {
+            val y = (middle - cos(PI * index / ridges).toFloat() * radius) * unit
+            for (x in listOf(5f, width - 13f)) {
+                drawLine(Color(0xFF5A6063), Offset(x * unit, y), Offset((x + 8f) * unit, y), 1.6f * unit)
+            }
+        }
+    }
+
+    val windowHeight = textSize * 1.45f
+    draw.drawRect(
+        WheelColors.Ink,
+        Offset(14f * unit, (middle - windowHeight / 2f) * unit),
+        Size((width - 28f) * unit, windowHeight * unit),
+    )
+    val fitted = fitTextSize(current, textSize, width - 32f)
+    label(current, width / 2f, middle + fitted * 0.36f, fitted, bold = true, color = WheelColors.Background)
+    draw.drawRoundRect(
+        Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.85f),
+            0.32f to Color.Transparent,
+            0.68f to Color.Transparent,
+            1f to Color.Black.copy(alpha = 0.85f),
+            startY = faceTop.y,
+            endY = faceTop.y + faceSize.height,
+        ),
+        faceTop,
+        faceSize,
+        faceRadius,
+    )
+    val edge = 5f + ((height - windowHeight) / 2f - 5f) / 2f
+    previous?.let { label(it, width / 2f, edge + sideTextSize * 0.36f, sideTextSize, color = WheelColors.WheelInk) }
+    next?.let { label(it, width / 2f, height - edge + sideTextSize * 0.36f, sideTextSize, color = WheelColors.WheelInk) }
+}

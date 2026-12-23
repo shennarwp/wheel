@@ -195,7 +195,7 @@ class RecordingService : Service() {
         sessionAutoStarted = active.triggerSource == TriggerSource.CAR_BLUETOOTH ||
             active.triggerSource == TriggerSource.ANDROID_AUTO
         stationaryTicks = 0
-        RecordingController.onStarted(active.triggerSource, active.startUtcMs)
+        RecordingController.onStarted(active.triggerSource, active.startUtcMs, active.vehicleId)
         RecordingController.onLiveSpeed(newEngine.liveSpeedKmh ?: 0.0)
         RecordingController.onLiveTrack(newEngine.acceptedTrack)
         startTicker()
@@ -240,6 +240,7 @@ class RecordingService : Service() {
         if (finalizing) return
         val point = location.toTrackPoint()
         val decision = current.addFix(point)
+        RecordingController.onFix(point.accuracyMeters?.toDouble(), point.eleMeters)
         RecordingController.onLiveSpeed(current.liveSpeedKmh ?: 0.0)
         if (decision is GateDecision.Accepted || decision is GateDecision.Relocation) {
             RecordingController.onLiveTrack(current.acceptedTrack)
@@ -325,6 +326,11 @@ class RecordingService : Service() {
                 val enriched = repository.enrichTrip(finalized)
                 val saved = repository.saveTrip(enriched)
                 checkpointStore.clear()
+                // After the checkpoint is gone, so a trip that is finalized twice only counts once.
+                saved.vehicleId?.let { vehicleId ->
+                    runCatching { repository.advanceOdometer(vehicleId, saved.stats?.distanceMeters ?: 0.0) }
+                        .onFailure { Log.w(TAG, "Could not update the vehicle odometer", it) }
+                }
                 saved.id
             }
             withContext(Dispatchers.Main.immediate) {
@@ -441,7 +447,7 @@ class RecordingService : Service() {
         )
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_wheel_mono)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

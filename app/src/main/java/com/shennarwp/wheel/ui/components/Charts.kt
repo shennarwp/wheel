@@ -1,0 +1,359 @@
+package com.shennarwp.wheel.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.shennarwp.wheel.core.geo.Geodesic
+import com.shennarwp.wheel.core.model.SpeedBucketHistogram
+import com.shennarwp.wheel.core.model.TrackSegment
+import com.shennarwp.wheel.ui.formatDuration
+import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelType
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+data class ChartPoint(
+    val x: Double,
+    val y: Double,
+)
+
+/** Smallest 1, 2 or 5 times a power of ten that splits [range] into at most [maxSteps] steps. */
+private fun niceStep(range: Double, maxSteps: Int): Double {
+    val raw = range / maxSteps
+    if (raw <= 1.0) return 1.0
+    val magnitude = 10.0.pow(floor(log10(raw)))
+    return listOf(1.0, 2.0, 5.0, 10.0).map { it * magnitude }.first { it >= raw }
+}
+
+/** A line over trip time in seconds, with a ruler of minutes below it. */
+@Composable
+fun TimeChart(
+    series: List<List<ChartPoint>>,
+    description: String,
+    modifier: Modifier = Modifier,
+    fixedMinY: Double? = null,
+    cursorX: Double? = null,
+) {
+    val points = series.flatten()
+    if (points.isEmpty()) {
+        Caption("No data", modifier)
+        return
+    }
+    val rawMin = fixedMinY ?: points.minOf { it.y }
+    val rawMax = points.maxOf { it.y }
+    val step = niceStep((rawMax - rawMin).coerceAtLeast(4.0), 4)
+    val minY = floor(rawMin / step) * step
+    val maxY = (ceil(rawMax / step) * step).coerceAtLeast(minY + step)
+    val maxX = points.maxOf { it.x }.coerceAtLeast(60.0)
+    val minutes = maxX / 60.0
+    val majorMinutes = listOf(1, 5, 10, 15, 30, 60, 120, 240).firstOrNull { minutes / it <= 4.5 } ?: 480
+
+    Instrument(350f, description, modifier.fillMaxWidth(), aspectRatio = 350f / 142f) {
+        fun x(seconds: Double) = 36f + 308f * (seconds / maxX).toFloat()
+        fun y(value: Double) = 116f - 106f * ((value - minY) / (maxY - minY)).toFloat()
+
+        for (index in 0..((maxY - minY) / step).roundToInt()) {
+            val value = minY + index * step
+            draw.drawLine(WheelColors.Divider, Offset(36f * unit, y(value) * unit), Offset(344f * unit, y(value) * unit), unit)
+            label(value.roundToInt().toString(), 28f, y(value) + 5f, 13f, color = WheelColors.Muted, align = 1f)
+        }
+        val ticksPerMajor = if (majorMinutes == 1) 4 else 5
+        val tickSeconds = majorMinutes * 60.0 / ticksPerMajor
+        for (index in 0..(maxX / tickSeconds).toInt()) {
+            val major = index % ticksPerMajor == 0
+            val tickX = x(index * tickSeconds)
+            draw.drawLine(
+                WheelColors.Ink,
+                Offset(tickX * unit, 116f * unit),
+                Offset(tickX * unit, (if (major) 125f else 121f) * unit),
+                (if (major) 2.5f else 1f) * unit,
+            )
+            if (major && tickX < 326f) {
+                val text = if (index == 0) "0" else "${index / ticksPerMajor * majorMinutes} min"
+                label(text, tickX, 140f, 13f, color = WheelColors.Muted)
+            }
+        }
+        for (line in series) {
+            if (line.size < 2) continue
+            val path = Path()
+            line.forEachIndexed { index, point ->
+                val px = x(point.x) * unit
+                val py = y(point.y) * unit
+                if (index == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            draw.drawPath(path, WheelColors.Amber, style = Stroke(2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        if (cursorX != null && cursorX in 0.0..maxX) {
+            draw.drawLine(WheelColors.Ink, Offset(x(cursorX) * unit, 10f * unit), Offset(x(cursorX) * unit, 116f * unit), 1.5f * unit)
+        }
+    }
+}
+
+/** Difference from the ETA in minutes for each trip in order. Below the bright zero line is faster than the ETA. */
+@Composable
+fun EtaTrendChart(minutes: List<Double>, modifier: Modifier = Modifier) {
+    if (minutes.size < 2) return
+    val rawMin = minutes.min().coerceAtMost(0.0)
+    val rawMax = minutes.max().coerceAtLeast(0.0)
+    val step = niceStep((rawMax - rawMin).coerceAtLeast(4.0), 4)
+    val minY = floor(rawMin / step) * step
+    val maxY = (ceil(rawMax / step) * step).coerceAtLeast(minY + step)
+    val description = "Difference from the ETA over ${minutes.size} trips. Latest ${minutes.last().roundToInt()} minutes"
+
+    Instrument(350f, description, modifier.fillMaxWidth(), aspectRatio = 350f / 126f) {
+        fun x(index: Int) = 36f + 308f * index / minutes.lastIndex
+        fun y(value: Double) = 116f - 106f * ((value - minY) / (maxY - minY)).toFloat()
+
+        for (index in 0..((maxY - minY) / step).roundToInt()) {
+            val value = minY + index * step
+            val color = if (value.roundToInt() == 0) WheelColors.Ink else WheelColors.Divider
+            draw.drawLine(color, Offset(36f * unit, y(value) * unit), Offset(344f * unit, y(value) * unit), unit)
+            label(value.roundToInt().toString(), 28f, y(value) + 5f, 13f, color = WheelColors.Muted, align = 1f)
+        }
+        val path = Path()
+        minutes.forEachIndexed { index, value ->
+            if (index == 0) path.moveTo(x(index) * unit, y(value) * unit) else path.lineTo(x(index) * unit, y(value) * unit)
+        }
+        draw.drawPath(path, WheelColors.Amber, style = Stroke(2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+fun speedChartSeries(
+    segments: List<TrackSegment>,
+    startUtcMs: Long,
+): List<List<ChartPoint>> = segments.mapNotNull { segment ->
+    val points = segment.points
+    if (points.size < 2) return@mapNotNull null
+    points.mapIndexed { index, point ->
+        val x = ((point.timestampMs - startUtcMs) / 1000.0).coerceAtLeast(0.0)
+        val speedKmh = point.speedMetersPerSecond?.takeIf { it >= 0f }?.toDouble()?.times(3.6)
+            ?: if (index > 0) {
+                val from = points[index - 1]
+                val dtSeconds = (point.timestampMs - from.timestampMs) / 1000.0
+                if (dtSeconds > 0.0) {
+                    Geodesic.distanceMeters(from.geoPoint, point.geoPoint) / dtSeconds * 3.6
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            }
+        ChartPoint(x, speedKmh)
+    }
+}
+
+fun elevationChartSeries(
+    segments: List<TrackSegment>,
+    startUtcMs: Long,
+): List<List<ChartPoint>> = segments.mapNotNull { segment ->
+    val points = segment.points.mapNotNull { point ->
+        val elevation = point.eleMeters ?: return@mapNotNull null
+        val x = ((point.timestampMs - startUtcMs) / 1000.0).coerceAtLeast(0.0)
+        ChartPoint(x, elevation)
+    }
+    points.takeIf { it.size >= 2 }
+}
+
+/** Time spent in each speed range. The longest one is amber. */
+@Composable
+fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier) {
+    val max = histogram.seconds.maxOrNull() ?: 0.0
+    val busiest = if (max > 0.0) histogram.seconds.indexOf(max) else -1
+    Column(modifier) {
+        histogram.seconds.forEachIndexed { index, seconds ->
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp).semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    bucketLabel(histogram.thresholdsKmh, index),
+                    style = WheelType.Row,
+                    color = WheelColors.Muted,
+                    maxLines = 1,
+                    modifier = Modifier.widthIn(min = 64.dp),
+                )
+                Box(Modifier.weight(1f).height(12.dp).background(WheelColors.Track)) {
+                    val fraction = if (max > 0.0) (seconds / max).toFloat() else 0f
+                    Box(
+                        Modifier
+                            .fillMaxWidth(fraction)
+                            .height(12.dp)
+                            .background(if (index == busiest) WheelColors.Amber else WheelColors.Ink),
+                    )
+                }
+                Text(
+                    formatDuration(seconds),
+                    style = WheelType.RowBold,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(min = 46.dp),
+                )
+            }
+        }
+    }
+}
+
+private fun bucketLabel(thresholds: List<Double>, index: Int): String {
+    fun text(value: Double) = if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
+    return when {
+        thresholds.isEmpty() -> "All"
+        index == 0 -> "Under ${text(thresholds.first())}"
+        index >= thresholds.size -> "Over ${text(thresholds.last())}"
+        else -> "${text(thresholds[index - 1])}–${text(thresholds[index])}"
+    }
+}
+
+private val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+@Composable
+fun WeekdayChart(tripsByWeekday: List<Int>, modifier: Modifier = Modifier) {
+    val max = tripsByWeekday.max()
+    val busiest = if (max > 0) tripsByWeekday.indexOf(max) else -1
+    val description = if (max > 0) "Trips by weekday. ${weekdays[busiest]} leads with $max" else "Trips by weekday. No trips"
+    Instrument(350f, description, modifier.fillMaxWidth(), aspectRatio = 350f / 150f) {
+        val top = max.coerceAtLeast(4)
+        fun y(count: Int) = 118f - 105.6f * count / top
+        val step = niceStep(top.toDouble(), 3).toInt()
+        for (value in 0..top step step) {
+            draw.drawLine(WheelColors.Divider, Offset(26f * unit, y(value) * unit), Offset(350f * unit, y(value) * unit), unit)
+            label(value.toString(), 18f, y(value) + 5f, 13f, color = WheelColors.Muted, align = 1f)
+        }
+        tripsByWeekday.forEachIndexed { index, count ->
+            val center = 50f + index * 46f
+            val leads = index == busiest
+            draw.drawRect(
+                if (leads) WheelColors.Amber else WheelColors.Ink,
+                Offset((center - 6f) * unit, y(count) * unit),
+                Size(12f * unit, (118f - y(count)) * unit),
+            )
+            label(weekdays[index], center, 140f, 14f, bold = leads, color = if (leads) WheelColors.Ink else WheelColors.Muted)
+            if (leads) label(count.toString(), center + 12f, y(count) + 12f, 15f, bold = true, align = 0f)
+        }
+    }
+}
+
+private val heatLevels = listOf(
+    WheelColors.Track,
+    Color(0xFF3E2A10),
+    Color(0xFF654112),
+    Color(0xFF8B5915),
+    Color(0xFFD8881A),
+    WheelColors.Amber,
+)
+
+/** Trips by weekday (rows, Monday first) and start hour (columns). */
+@Composable
+fun WeekdayHourGrid(trips: List<List<Int>>, modifier: Modifier = Modifier) {
+    val max = trips.maxOf { it.max() }
+    Instrument(350f, "Trips by weekday and start hour", modifier.fillMaxWidth(), aspectRatio = 350f / 154f) {
+        trips.forEachIndexed { day, hours ->
+            label(weekdays[day], 0f, 12f + day * 18f, 13f, color = WheelColors.Muted, align = 0f)
+            hours.forEachIndexed { hour, count ->
+                val level = if (count == 0) 0 else ceil(count * 5.0 / max).toInt()
+                draw.drawRoundRect(
+                    heatLevels[level],
+                    Offset((38f + hour * 13f) * unit, day * 18f * unit),
+                    Size(11f * unit, 15f * unit),
+                    CornerRadius(1.5f * unit),
+                )
+            }
+        }
+        for (hour in 0 until 24 step 3) {
+            val x = 43.5f + hour * 13f
+            val major = hour % 6 == 0
+            draw.drawLine(
+                WheelColors.Ink,
+                Offset(x * unit, 127f * unit),
+                Offset(x * unit, (if (major) 134f else 131f) * unit),
+                (if (major) 2.5f else 1f) * unit,
+            )
+            if (major) label(hour.toString(), x, 150f, 13f, color = WheelColors.Muted)
+        }
+    }
+}
+
+/** Replay position on a ruler. Tap or drag to seek. */
+@Composable
+fun ReplayRuler(seconds: Double, totalSeconds: Double, onSeek: (Double) -> Unit, modifier: Modifier = Modifier) {
+    val currentOnSeek by rememberUpdatedState(onSeek)
+    val total by rememberUpdatedState(totalSeconds)
+    val fraction = if (totalSeconds > 0.0) (seconds / totalSeconds).toFloat().coerceIn(0f, 1f) else 0f
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .pointerInput(Unit) {
+                val inset = 4.dp.toPx()
+                fun seek(x: Float) = currentOnSeek(((x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f) * total)
+                detectTapGestures { seek(it.x) }
+            }
+            .pointerInput(Unit) {
+                val inset = 4.dp.toPx()
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    currentOnSeek(((change.position.x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f) * total)
+                }
+            }
+            .semantics {
+                contentDescription = "Replay position ${formatDuration(seconds)} of ${formatDuration(totalSeconds)}"
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                setProgress { target ->
+                    currentOnSeek(target.coerceIn(0f, 1f) * total)
+                    true
+                }
+            },
+    ) {
+        val inset = 4.dp.toPx()
+        val span = size.width - 2 * inset
+        for (index in 0..38) {
+            val major = index % 10 == 0
+            val x = inset + span * index / 38f
+            drawLine(
+                if (major) WheelColors.Ink else WheelColors.Muted,
+                Offset(x, (if (major) 12.dp else 18.dp).toPx()),
+                Offset(x, 28.dp.toPx()),
+                (if (major) 2.5.dp else 1.2.dp).toPx(),
+            )
+        }
+        drawRect(
+            WheelColors.Amber,
+            Offset(inset + span * fraction - 2.dp.toPx(), 2.dp.toPx()),
+            Size(4.dp.toPx(), 30.dp.toPx()),
+        )
+    }
+}

@@ -1,8 +1,10 @@
 package com.shennarwp.wheel
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.shennarwp.wheel.recording.RecordingController
@@ -12,7 +14,8 @@ import com.shennarwp.wheel.ui.theme.WheelTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val barStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         val actionFromExtra = intent?.getStringExtra(EXTRA_ACTION)
         val actionFromLink = if (intent?.data?.scheme == "wheel") {
             when (intent.data?.path?.trim('/')) {

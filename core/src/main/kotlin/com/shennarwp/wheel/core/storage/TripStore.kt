@@ -19,6 +19,8 @@ import kotlinx.serialization.encodeToString
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.TimeZone
 import java.util.UUID
 import java.util.zip.ZipEntry
@@ -65,6 +67,7 @@ class TripStore(
     private val db: SqliteConnection,
     private val offsetProvider: (Long) -> Int = { TimeZone.getDefault().getOffset(it) / 60_000 },
 ) {
+    private val photosDir = File(rootDir, "vehicle-photos")
     private val legacyTripsDir = File(rootDir, "trips")
     private val legacyVehiclesFile = File(rootDir, "vehicles.json")
     private val legacySettingsFile = File(rootDir, "settings.json")
@@ -134,6 +137,28 @@ class TripStore(
         }
     }
 
+    /** A thinned out route of about [maxPoints] points, enough to draw its shape in a list. */
+    fun loadRoutePreview(id: String, maxPoints: Int = 60): List<TrackSegment> {
+        validateTripId(id)
+        val count = db.query("SELECT COUNT(*) AS c FROM trip_points WHERE trip_id = ?", listOf(id))
+            .firstOrNull()?.long("c") ?: 0L
+        val stride = (count / maxPoints).coerceAtLeast(1L)
+        val rows = db.query(
+            """
+            SELECT * FROM trip_points AS p
+            WHERE trip_id = ? AND (
+                point_index % $stride = 0 OR point_index = (
+                    SELECT MAX(point_index) FROM trip_points
+                    WHERE trip_id = p.trip_id AND segment_index = p.segment_index
+                )
+            )
+            ORDER BY segment_index ASC, point_index ASC
+            """.trimIndent(),
+            listOf(id),
+        )
+        return segmentsFromRows(rows)
+    }
+
     fun loadVehicles(): List<Vehicle> = loadVehiclesInternal()
 
     fun saveVehicles(vehicles: List<Vehicle>) {
@@ -141,6 +166,43 @@ class TripStore(
             replaceVehiclesInternal(vehicles)
             writeManifestInternal()
         }
+    }
+
+    /** Adds a finished trip to the odometer of a vehicle that has a reading. */
+    fun advanceOdometer(vehicleId: String, distanceMeters: Double) {
+        if (distanceMeters <= 0.0) return
+        db.transaction {
+            db.prepare(
+                "UPDATE vehicles SET odometer_km = odometer_km + ? WHERE id = ? AND odometer_km IS NOT NULL",
+            ).use { st ->
+                st.bind(1, distanceMeters / 1_000.0)
+                st.bind(2, vehicleId)
+                st.executeUpdate()
+            }
+        }
+    }
+
+    /** The stored JPEG of a vehicle, or null when it has none. */
+    fun vehiclePhoto(vehicleId: String): File? = photoFile(vehicleId)?.takeIf { it.isFile }
+
+    fun saveVehiclePhoto(vehicleId: String, jpeg: ByteArray) {
+        val file = photoFile(vehicleId) ?: throw WheelFormatException("Invalid vehicle id: $vehicleId")
+        writePhoto(file, jpeg)
+    }
+
+    fun deleteVehiclePhoto(vehicleId: String) {
+        photoFile(vehicleId)?.delete()
+    }
+
+    private fun photoFile(vehicleId: String): File? =
+        if (isSafeId(vehicleId)) File(photosDir, "$vehicleId.jpg") else null
+
+    /** Writes next to the target first, so an interrupted write never leaves half a photo. */
+    private fun writePhoto(file: File, jpeg: ByteArray) {
+        photosDir.mkdirs()
+        val temp = File(photosDir, "${file.name}.tmp")
+        temp.writeBytes(jpeg)
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 
     fun loadSettings(): AppSettings = loadSettingsInternal()
@@ -168,6 +230,9 @@ class TripStore(
             for (trip in trips) {
                 putEntry(zip, "trips/${trip.id}.gpx", GpxCodec.write(trip).toByteArray(Charsets.UTF_8))
                 putEntry(zip, "trips/${trip.id}.json", SidecarCodec.encode(trip).toByteArray(Charsets.UTF_8))
+            }
+            for (vehicle in vehicles) {
+                vehiclePhoto(vehicle.id)?.let { putEntry(zip, "vehicle-photos/${it.name}", it.readBytes()) }
             }
             putEntry(zip, "vehicles.json", JsonCodec.encodeVehicles(vehicles).toByteArray(Charsets.UTF_8))
             putEntry(zip, "settings.json", JsonCodec.encodeSettings(settings).toByteArray(Charsets.UTF_8))
@@ -211,10 +276,29 @@ class TripStore(
             importedTrips.add(sidecarTrip.copy(id = id, segments = parsed.segments))
         }
 
+        val photos = importedVehicles.mapNotNull { vehicle ->
+            entries["vehicle-photos/${vehicle.id}.jpg"]?.let { vehicle.id to it }
+        }.toMap()
+
+        // Photos live outside the database, so they only change once its transaction has succeeded.
         return when (mode) {
-            BackupImportMode.MERGE -> importBackupMerge(importedTrips, importedVehicles, importedSettings)
-            BackupImportMode.REPLACE -> importBackupReplace(importedTrips, importedVehicles, importedSettings)
+            BackupImportMode.MERGE -> {
+                val existingIds = loadVehicles().map { it.id }.toSet()
+                importBackupMerge(importedTrips, importedVehicles, importedSettings).also {
+                    writeImportedPhotos(photos - existingIds)
+                }
+            }
+
+            BackupImportMode.REPLACE ->
+                importBackupReplace(importedTrips, importedVehicles, importedSettings).also {
+                    photosDir.listFiles()?.forEach { it.delete() }
+                    writeImportedPhotos(photos)
+                }
         }
+    }
+
+    private fun writeImportedPhotos(photos: Map<String, ByteArray>) {
+        photos.forEach { (vehicleId, jpeg) -> photoFile(vehicleId)?.let { writePhoto(it, jpeg) } }
     }
 
     fun importGpxFiles(
@@ -514,7 +598,10 @@ class TripStore(
             "SELECT * FROM trip_points WHERE trip_id = ? ORDER BY segment_index ASC, point_index ASC",
             listOf(tripId),
         )
-        if (rows.isEmpty()) return emptyList()
+        return segmentsFromRows(rows)
+    }
+
+    private fun segmentsFromRows(rows: List<Map<String, Any?>>): List<TrackSegment> {
         val bySegment = LinkedHashMap<Int, MutableList<TrackPoint>>()
         for (row in rows) {
             val segmentIndex = row.int("segment_index")
@@ -817,15 +904,15 @@ class TripStore(
     }
 
     private fun validateTripId(id: String) {
-        if (id.length > 128 || !TRIP_ID_PATTERN.matches(id)) {
-            throw WheelFormatException("Invalid trip id: $id")
-        }
+        if (!isSafeId(id)) throw WheelFormatException("Invalid trip id: $id")
     }
+
+    private fun isSafeId(id: String): Boolean = id.length <= 128 && SAFE_ID_PATTERN.matches(id)
 
     private companion object {
         const val LEGACY_MIGRATION_KEY = "legacy_files_migrated"
         const val MANIFEST_KEY = "manifest"
-        val TRIP_ID_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9._-]*$")
+        val SAFE_ID_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9._-]*$")
         val TRIP_SIDECAR_PATTERN = Regex("^trips/([^/]+)\\.json$")
     }
 }

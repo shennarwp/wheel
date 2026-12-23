@@ -1,166 +1,127 @@
 package com.shennarwp.wheel.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.shennarwp.wheel.R
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.data.WheelRepository
-import com.shennarwp.wheel.permissions.WheelPermissions
-import com.shennarwp.wheel.recording.RecordingController
+import com.shennarwp.wheel.ui.components.LampStrip
+import com.shennarwp.wheel.ui.components.LampTone
+import com.shennarwp.wheel.ui.components.StackedLamp
 import com.shennarwp.wheel.ui.screens.AllTripsScreen
+import com.shennarwp.wheel.ui.screens.AutomaticRecordingScreen
+import com.shennarwp.wheel.ui.screens.BackupScreen
 import com.shennarwp.wheel.ui.screens.DashboardScreen
+import com.shennarwp.wheel.ui.screens.GpsScreen
 import com.shennarwp.wheel.ui.screens.RecordingScreen
 import com.shennarwp.wheel.ui.screens.SettingsScreen
 import com.shennarwp.wheel.ui.screens.StatsScreen
 import com.shennarwp.wheel.ui.screens.TripDetailScreen
+import com.shennarwp.wheel.ui.screens.VehicleEditScreen
+import com.shennarwp.wheel.ui.screens.VehicleScreen
 import com.shennarwp.wheel.ui.screens.VehiclesScreen
+import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelIcons
 
 object Routes {
     const val DASHBOARD = "dashboard"
-    const val RECORD = "record"
-    const val ALL_TRIPS = "all-trips"
+    const val RECORD = "record?start={start}"
     const val STATS = "stats"
     const val VEHICLES = "vehicles"
     const val SETTINGS = "settings"
-    const val TRIP_DETAIL = "trip/{tripId}?edit={edit}"
+    const val SETTINGS_AUTOMATIC = "settings/automatic"
+    const val SETTINGS_GPS = "settings/gps"
+    const val SETTINGS_BACKUP = "settings/backup"
+    const val TRIPS = "trips?vehicleId={vehicleId}"
+    const val TRIP_DETAIL = "trip/{tripId}"
+    const val VEHICLE = "vehicle/{vehicleId}"
+    const val VEHICLE_EDIT = "vehicle-edit?vehicleId={vehicleId}"
 
-    fun tripDetail(tripId: String, edit: Boolean = false): String =
-        if (edit) "trip/$tripId?edit=true" else "trip/$tripId"
+    /** [start] begins a recording with that trigger as soon as the screen opens. */
+    fun record(start: TriggerSource? = null): String = if (start == null) "record" else "record?start=${start.name}"
+
+    fun trips(vehicleId: String? = null): String = if (vehicleId == null) "trips" else "trips?vehicleId=$vehicleId"
+
+    fun tripDetail(tripId: String): String = "trip/$tripId"
+
+    fun vehicle(vehicleId: String): String = "vehicle/$vehicleId"
+
+    fun vehicleEdit(vehicleId: String? = null): String =
+        if (vehicleId == null) "vehicle-edit" else "vehicle-edit?vehicleId=$vehicleId"
 }
 
 private data class BottomDestination(
     val route: String,
     val label: String,
-    val icon: @Composable () -> Unit,
+    val icon: ImageVector,
 )
 
 private val bottomDestinations = listOf(
-    BottomDestination(Routes.DASHBOARD, "Home") {
-        Icon(Icons.Default.Home, contentDescription = "Home")
-    },
-    BottomDestination(Routes.STATS, "Stats") {
-        Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Stats")
-    },
-    BottomDestination(Routes.VEHICLES, "Vehicles") {
-        Icon(painterResource(R.drawable.ic_directions_car), contentDescription = "Vehicles")
-    },
-    BottomDestination(Routes.SETTINGS, "Settings") {
-        Icon(Icons.Default.Settings, contentDescription = "Settings")
-    },
+    BottomDestination(Routes.DASHBOARD, "Home", WheelIcons.Home),
+    BottomDestination(Routes.STATS, "Stats", WheelIcons.Dial),
+    BottomDestination(Routes.VEHICLES, "Vehicles", WheelIcons.Car),
+    BottomDestination(Routes.SETTINGS, "Settings", WheelIcons.Settings),
 )
+
+private fun optionalArgument(name: String) = navArgument(name) {
+    type = NavType.StringType
+    nullable = true
+    defaultValue = null
+}
+
+private fun NavBackStackEntry.argument(name: String): String? = arguments?.getString(name)
+
+private fun NavHostController.openTab(route: String) {
+    navigate(route) {
+        popUpTo(Routes.DASHBOARD) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
 
 @Composable
 fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
-    val context = LocalContext.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val recordingStatus by RecordingController.status.collectAsStateWithLifecycle()
-    val startDestination = if (initialAction == "start") Routes.RECORD else Routes.DASHBOARD
-    val showTopLevelChrome = currentRoute == null || bottomDestinations.any { it.route == currentRoute }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
-        if (WheelPermissions.hasForegroundLocation(context)) {
-            RecordingController.start(context.applicationContext, TriggerSource.MANUAL)
-        }
-    }
-
-    fun toggleRecording() {
-        val current = RecordingController.status.value
-        if (current.isFinalizing) return
-        if (current.isRecording) {
-            RecordingController.stop(context)
-            return
-        }
-        val missing = WheelPermissions.missingForegroundPermissions(context)
-        if (missing.isEmpty()) {
-            RecordingController.start(context.applicationContext, TriggerSource.MANUAL)
-        } else {
-            permissionLauncher.launch(missing.toTypedArray())
-        }
-    }
+    val startFromShortcut = initialAction == "start"
 
     Scaffold(
+        containerColor = WheelColors.Background,
+        contentColor = WheelColors.Ink,
+        contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            if (showTopLevelChrome) {
-                NavigationBar {
-                    bottomDestinations.forEach { destination ->
-                        NavigationBarItem(
-                            selected = currentRoute == destination.route,
-                            onClick = {
-                                if (currentRoute != destination.route) {
-                                    navController.navigate(destination.route) {
-                                        popUpTo(Routes.DASHBOARD) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            },
-                            icon = { destination.icon() },
-                            label = { Text(destination.label) },
-                        )
-                    }
-                }
-            }
-        },
-        floatingActionButton = {
-            if (currentRoute == Routes.DASHBOARD) {
-                val isActiveRecording = recordingStatus.isRecording || recordingStatus.isFinalizing
-                FloatingActionButton(
-                    onClick = { toggleRecording() },
-                    containerColor = if (isActiveRecording) {
-                        MaterialTheme.colorScheme.errorContainer
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
-                    },
-                    contentColor = if (isActiveRecording) {
-                        MaterialTheme.colorScheme.onErrorContainer
-                    } else {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    },
-                ) {
-                    Icon(
-                        imageVector = if (isActiveRecording) Icons.Default.Close else Icons.Default.PlayArrow,
-                        contentDescription = if (isActiveRecording) "Stop recording" else "Start recording",
-                    )
-                }
+            if (bottomDestinations.any { it.route == currentRoute }) {
+                BottomBar(currentRoute, onSelect = { navController.openTab(it) })
             }
         },
     ) { padding ->
         NavHost(
             navController = navController,
-            startDestination = startDestination,
-            modifier = Modifier.padding(padding),
+            startDestination = if (startFromShortcut) Routes.RECORD else Routes.DASHBOARD,
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
             enterTransition = { EnterTransition.None },
             exitTransition = { ExitTransition.None },
             popEnterTransition = { EnterTransition.None },
@@ -172,58 +133,114 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
             composable(Routes.DASHBOARD) {
                 DashboardScreen(
                     repository = repository,
-                    onOpenRecording = {
-                        navController.navigate(Routes.RECORD) { launchSingleTop = true }
-                    },
-                    onOpenTrip = { tripId -> navController.navigate(Routes.tripDetail(tripId)) },
-                    onEditTrip = { tripId -> navController.navigate(Routes.tripDetail(tripId, edit = true)) },
-                    onOpenAllTrips = { navController.navigate(Routes.ALL_TRIPS) },
-                    onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                    onStartTrip = { navController.navigate(Routes.record(TriggerSource.MANUAL)) { launchSingleTop = true } },
+                    onOpenRecording = { navController.navigate(Routes.record()) { launchSingleTop = true } },
+                    onAllTrips = { navController.navigate(Routes.trips()) },
+                    onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
                 )
             }
-            composable(Routes.ALL_TRIPS) {
-                AllTripsScreen(
-                    repository = repository,
-                    onOpenTrip = { tripId -> navController.navigate(Routes.tripDetail(tripId)) },
-                    onEditTrip = { tripId -> navController.navigate(Routes.tripDetail(tripId, edit = true)) },
-                    onBack = { navController.popBackStack() },
-                )
-            }
-            composable(Routes.RECORD) {
+            composable(Routes.RECORD, listOf(optionalArgument("start"))) { entry ->
+                fun leaveTo(route: String) = navController.navigate(route) {
+                    popUpTo(Routes.RECORD) { inclusive = true }
+                    launchSingleTop = true
+                }
                 RecordingScreen(
                     repository = repository,
-                    autoStart = initialAction == "start",
-                    onOpenDashboard = {
-                        navController.navigate(Routes.DASHBOARD) {
-                            popUpTo(Routes.DASHBOARD) { inclusive = true }
-                        }
+                    startSource = entry.argument("start")
+                        ?.let { name -> TriggerSource.entries.firstOrNull { it.name == name } }
+                        ?: if (startFromShortcut && navController.previousBackStackEntry == null) {
+                            TriggerSource.APP_SHORTCUT
+                        } else {
+                            null
+                        },
+                    onSaved = { tripId ->
+                        leaveTo(Routes.DASHBOARD)
+                        navController.navigate(Routes.tripDetail(tripId))
                     },
+                    onClosed = { leaveTo(Routes.DASHBOARD) },
                 )
             }
-            composable(Routes.STATS) {
-                StatsScreen(repository)
+            composable(Routes.TRIPS, listOf(optionalArgument("vehicleId"))) { entry ->
+                AllTripsScreen(
+                    repository = repository,
+                    vehicleId = entry.argument("vehicleId"),
+                    onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                    onBack = { navController.popBackStack() },
+                )
             }
-            composable(Routes.VEHICLES) {
-                VehiclesScreen(repository)
-            }
-            composable(Routes.SETTINGS) {
-                SettingsScreen(repository)
-            }
-            composable(
-                route = Routes.TRIP_DETAIL,
-                arguments = listOf(
-                    navArgument("tripId") { type = NavType.StringType },
-                    navArgument("edit") {
-                        type = NavType.BoolType
-                        defaultValue = false
-                    },
-                ),
-            ) { entry ->
+            composable(Routes.TRIP_DETAIL) { entry ->
                 TripDetailScreen(
                     repository = repository,
-                    tripId = entry.arguments?.getString("tripId").orEmpty(),
-                    startEditing = entry.arguments?.getBoolean("edit") ?: false,
+                    tripId = entry.argument("tripId").orEmpty(),
                     onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.STATS) { StatsScreen(repository) }
+            composable(Routes.VEHICLES) {
+                VehiclesScreen(
+                    repository = repository,
+                    onAdd = { navController.navigate(Routes.vehicleEdit()) },
+                    onOpen = { navController.navigate(Routes.vehicle(it)) },
+                )
+            }
+            composable(Routes.VEHICLE) { entry ->
+                val vehicleId = entry.argument("vehicleId").orEmpty()
+                VehicleScreen(
+                    repository = repository,
+                    vehicleId = vehicleId,
+                    onEdit = { navController.navigate(Routes.vehicleEdit(vehicleId)) },
+                    onShowTrips = { navController.navigate(Routes.trips(vehicleId)) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.VEHICLE_EDIT, listOf(optionalArgument("vehicleId"))) { entry ->
+                VehicleEditScreen(
+                    repository = repository,
+                    vehicleId = entry.argument("vehicleId"),
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(
+                    repository = repository,
+                    onAutomatic = { navController.navigate(Routes.SETTINGS_AUTOMATIC) },
+                    onGps = { navController.navigate(Routes.SETTINGS_GPS) },
+                    onBackup = { navController.navigate(Routes.SETTINGS_BACKUP) },
+                )
+            }
+            composable(Routes.SETTINGS_AUTOMATIC) {
+                AutomaticRecordingScreen(repository, onBack = { navController.popBackStack() })
+            }
+            composable(Routes.SETTINGS_GPS) {
+                GpsScreen(repository, onBack = { navController.popBackStack() })
+            }
+            composable(Routes.SETTINGS_BACKUP) {
+                BackupScreen(repository, onBack = { navController.popBackStack() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
+    Box(
+        Modifier
+            .background(WheelColors.Background)
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
+    ) {
+        LampStrip {
+            bottomDestinations.forEach { destination ->
+                val isSelected = destination.route == currentRoute
+                StackedLamp(
+                    label = destination.label,
+                    icon = destination.icon,
+                    tone = if (isSelected) LampTone.Amber else LampTone.Off,
+                    onClick = { if (!isSelected) onSelect(destination.route) },
+                    modifier = Modifier.weight(1f).semantics { selected = isSelected },
+                    height = 64.dp,
+                    selected = isSelected,
+                    textSize = 13.sp,
                 )
             }
         }

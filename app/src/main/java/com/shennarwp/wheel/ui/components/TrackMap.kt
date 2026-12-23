@@ -1,163 +1,275 @@
 package com.shennarwp.wheel.ui.components
 
+import android.content.Context
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.maps.CameraUpdate
 import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.MapsInitializer
 import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.JointType
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
+import com.google.android.gms.maps.model.MapStyleOptions
+import com.google.android.gms.maps.model.RoundCap
+import com.google.maps.android.compose.CameraMoveStartedReason
+import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.GoogleMapComposable
+import com.google.maps.android.compose.MapProperties
+import com.google.maps.android.compose.MapUiSettings
+import com.google.maps.android.compose.MarkerComposable
 import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
-import com.shennarwp.wheel.core.geo.Geodesic
-import com.shennarwp.wheel.core.model.SpeedThresholds
-import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
-import kotlin.math.roundToInt
+import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelIcons
+import com.shennarwp.wheel.ui.theme.WheelType
+import kotlinx.coroutines.launch
+
+private const val DARK_MAP_STYLE = """[
+{"elementType":"geometry","stylers":[{"color":"#17191b"}]},
+{"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+{"elementType":"labels.text.fill","stylers":[{"color":"#a9adac"}]},
+{"elementType":"labels.text.stroke","stylers":[{"color":"#0c0d0e"}]},
+{"featureType":"poi","stylers":[{"visibility":"off"}]},
+{"featureType":"transit","stylers":[{"visibility":"off"}]},
+{"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#34383a"}]},
+{"featureType":"road","elementType":"geometry","stylers":[{"color":"#2c3032"}]},
+{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#3a3e40"}]},
+{"featureType":"water","elementType":"geometry","stylers":[{"color":"#1d2e38"}]}
+]"""
+
+private val hiddenControls = MapUiSettings(
+    compassEnabled = false,
+    mapToolbarEnabled = false,
+    myLocationButtonEnabled = false,
+    zoomControlsEnabled = false,
+)
+
+/** Camera updates fail before the Maps SDK is ready, which can be later than the first composition. */
+private suspend fun CameraPositionState.animateTo(context: Context, update: () -> CameraUpdate) {
+    if (MapsInitializer.initialize(context) == ConnectionResult.SUCCESS) animate(update())
+}
 
 @Composable
-fun TrackMap(
-    segments: List<TrackSegment>,
-    thresholds: SpeedThresholds,
-    modifier: Modifier = Modifier,
-    highlightPosition: LatLng? = null,
+private fun DarkMap(
+    camera: CameraPositionState,
+    modifier: Modifier,
+    content: @Composable @GoogleMapComposable () -> Unit,
 ) {
-    val allPoints = remember(segments) { segments.flatMap { it.points } }
-    if (allPoints.isEmpty()) {
-        Box(modifier = modifier, contentAlignment = Alignment.Center) {
-            Text(
-                "No GPS track to display",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
-
-    val start = allPoints.first()
-    val end = allPoints.last()
-    val startLatLng = LatLng(start.lat, start.lng)
-    val endLatLng = LatLng(end.lat, end.lng)
-    val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(startLatLng, 14f)
-    }
-    val lines = remember(segments, thresholds) { buildColoredTrackLines(segments, thresholds) }
-    val bounds = remember(segments) {
-        LatLngBounds.builder().apply {
-            allPoints.forEach { include(LatLng(it.lat, it.lng)) }
-        }.build()
-    }
-    LaunchedEffect(bounds) {
-        if (bounds.northeast == bounds.southwest) {
-            cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(bounds.northeast, 16f))
-        } else {
-            cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(bounds, 100))
-        }
-    }
-    val startMarkerState = rememberUpdatedMarkerState(position = startLatLng)
-    val endMarkerState = rememberUpdatedMarkerState(position = endLatLng)
-    val highlightMarkerState = rememberUpdatedMarkerState(position = highlightPosition ?: startLatLng)
-
+    val properties = remember { MapProperties(mapStyleOptions = MapStyleOptions(DARK_MAP_STYLE)) }
     GoogleMap(
-        modifier = modifier,
-        cameraPositionState = cameraPositionState,
-    ) {
-        lines.forEach { line ->
-            Polyline(points = line.points, color = line.color, width = 10f)
-        }
-        Marker(state = startMarkerState, title = "Start")
-        Marker(state = endMarkerState, title = "End")
-        if (highlightPosition != null) {
-            Marker(state = highlightMarkerState, title = "Replay")
+        modifier = modifier.background(WheelColors.Tile),
+        cameraPositionState = camera,
+        properties = properties,
+        uiSettings = hiddenControls,
+        content = content,
+    )
+}
+
+@Composable
+@GoogleMapComposable
+private fun RouteLines(segments: List<TrackSegment>, width: Float) {
+    segments.forEach { segment ->
+        if (segment.points.size >= 2) {
+            Polyline(
+                points = remember(segment) { segment.points.map { LatLng(it.lat, it.lng) } },
+                color = WheelColors.Amber,
+                width = width,
+                jointType = JointType.ROUND,
+                startCap = RoundCap(),
+                endCap = RoundCap(),
+            )
         }
     }
 }
 
-internal data class ColoredTrackLine(
-    val points: List<LatLng>,
-    val color: Color,
-)
+@Composable
+@GoogleMapComposable
+private fun StartMarker(position: LatLng) {
+    MarkerComposable(state = rememberUpdatedMarkerState(position), anchor = Offset(0.5f, 0.5f), title = "Start") {
+        Box(Modifier.size(17.dp).background(WheelColors.Panel, CircleShape).border(3.dp, WheelColors.Ink, CircleShape))
+    }
+}
 
-internal fun buildColoredTrackLines(
+/** The whole route of a saved trip. [replayPosition] adds the replay marker. */
+@Composable
+fun RouteMap(
     segments: List<TrackSegment>,
-    thresholds: SpeedThresholds,
-): List<ColoredTrackLine> {
-    val edges = thresholds.thresholdsKmh.filter { it > 0.0 }.distinct().sorted()
-    val bucketCount = edges.size + 1
-    val result = mutableListOf<ColoredTrackLine>()
-
-    for (segment in segments) {
-        val points = segment.points
-        if (points.size < 2) continue
-        var run = mutableListOf<TrackPoint>()
-        var runBucket = -1
-
-        fun flush() {
-            if (run.size >= 2) {
-                result.add(
-                    ColoredTrackLine(
-                        points = run.map { LatLng(it.lat, it.lng) },
-                        color = bucketColor(runBucket, bucketCount),
-                    ),
+    startLabel: String?,
+    endLabel: String?,
+    modifier: Modifier = Modifier,
+    replayPosition: LatLng? = null,
+) {
+    val points = remember(segments) { segments.flatMap { it.points }.map { LatLng(it.lat, it.lng) } }
+    if (points.isEmpty()) {
+        Box(modifier.background(WheelColors.Tile), contentAlignment = Alignment.Center) { Caption("No GPS track") }
+        return
+    }
+    val context = LocalContext.current
+    val start = points.first()
+    val end = points.last()
+    val bounds = remember(points) {
+        LatLngBounds.builder().apply { points.forEach { include(it) } }.build()
+    }
+    val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(start, 14f) }
+    LaunchedEffect(bounds) {
+        if (bounds.northeast == bounds.southwest) {
+            camera.animateTo(context) { CameraUpdateFactory.newLatLngZoom(bounds.northeast, 16f) }
+        } else {
+            camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(bounds, 100) }
+        }
+    }
+    DarkMap(camera, modifier) {
+        RouteLines(segments, width = 12f)
+        StartMarker(start)
+        MarkerComposable(state = rememberUpdatedMarkerState(end), anchor = Offset(0.5f, 0.5f), title = "End") {
+            Box(Modifier.size(14.dp).background(WheelColors.Ink, CircleShape))
+        }
+        startLabel?.let { PlaceLabel(it, start, bounds) }
+        endLabel?.let { PlaceLabel(it, end, bounds) }
+        if (replayPosition != null) {
+            MarkerComposable(
+                state = rememberUpdatedMarkerState(replayPosition),
+                anchor = Offset(0.5f, 0.5f),
+                title = "Replay",
+                zIndex = 1f,
+            ) {
+                Box(
+                    Modifier
+                        .size(20.dp)
+                        .background(WheelColors.Amber, CircleShape)
+                        .border(3.dp, WheelColors.Background, CircleShape),
                 )
             }
         }
+    }
+}
 
-        for (index in 1 until points.size) {
-            val from = points[index - 1]
-            val to = points[index]
-            val speedKmh = speedKmhFor(from, to)
-            val bucket = edges.indexOfFirst { speedKmh < it }.let { if (it < 0) edges.size else it }
-            if (run.isEmpty()) {
-                run.add(from)
-                run.add(to)
-                runBucket = bucket
-            } else if (bucket == runBucket) {
-                run.add(to)
-            } else {
-                flush()
-                run = mutableListOf(from, to)
-                runBucket = bucket
+/** A street name beside its point, on the side that has more room. */
+@Composable
+@GoogleMapComposable
+private fun PlaceLabel(text: String, position: LatLng, bounds: LatLngBounds) {
+    val onRightHalf = position.longitude > bounds.center.longitude
+    MarkerComposable(
+        text,
+        state = rememberUpdatedMarkerState(position),
+        anchor = Offset(if (onRightHalf) 1f else 0f, 0.5f),
+    ) {
+        Text(
+            text,
+            style = WheelType.Lamp,
+            fontWeight = FontWeight.Bold,
+            color = WheelColors.Ink,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 14.dp),
+        )
+    }
+}
+
+/** The route so far. The camera follows the car until the map is dragged; the centre key resumes following. */
+@Composable
+fun LiveMap(segments: List<TrackSegment>, modifier: Modifier = Modifier, keysModifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var following by rememberSaveable { mutableStateOf(true) }
+    val points = segments.lastOrNull()?.points.orEmpty()
+    val first = segments.firstOrNull()?.points?.firstOrNull()?.let { LatLng(it.lat, it.lng) }
+    val latest = points.lastOrNull()
+    val position = latest?.let { LatLng(it.lat, it.lng) }
+    val bearing = points.lastOrNull { it.bearingDegrees != null }?.bearingDegrees ?: 0f
+
+    if (first == null || position == null) {
+        Box(modifier.background(WheelColors.Tile), contentAlignment = Alignment.Center) { Caption("Waiting for GPS") }
+        return
+    }
+
+    val camera = rememberCameraPositionState { this.position = CameraPosition.fromLatLngZoom(position, 15f) }
+    LaunchedEffect(camera.isMoving) {
+        if (camera.isMoving && camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE) following = false
+    }
+    LaunchedEffect(position, following) {
+        if (following) camera.animateTo(context) { CameraUpdateFactory.newLatLng(position) }
+    }
+
+    Box(modifier) {
+        DarkMap(camera, Modifier.matchParentSize()) {
+            RouteLines(segments, width = 16f)
+            StartMarker(first)
+            MarkerComposable(
+                state = rememberUpdatedMarkerState(position),
+                anchor = Offset(0.5f, 0.5f),
+                rotation = bearing,
+                flat = true,
+                title = "Your position",
+            ) {
+                PositionArrow()
             }
         }
-        flush()
-    }
-    return result
-}
-
-private fun speedKmhFor(from: TrackPoint, to: TrackPoint): Double {
-    val reported = to.speedMetersPerSecond?.takeIf { it >= 0f }?.toDouble()
-    if (reported != null) return reported * 3.6
-    val dtSeconds = (to.timestampMs - from.timestampMs) / 1000.0
-    if (dtSeconds <= 0.0) return 0.0
-    return Geodesic.distanceMeters(from.geoPoint, to.geoPoint) / dtSeconds * 3.6
-}
-
-private fun bucketColor(bucket: Int, bucketCount: Int): Color {
-    val palette = listOf(
-        Color(0xFF2E7D32),
-        Color(0xFF9CCC65),
-        Color(0xFFFFC107),
-        Color(0xFFF57C00),
-        Color(0xFFD32F2F),
-    )
-    if (bucketCount <= palette.size) {
-        val index = if (bucketCount <= 1) {
-            0
-        } else {
-            ((bucket.toFloat() / (bucketCount - 1)) * (palette.size - 1)).roundToInt()
+        Column(
+            modifier = keysModifier.align(Alignment.BottomEnd).well().padding(4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            IconKey(WheelIcons.Gps, "Centre on my position", { following = true }, width = 48.dp, height = 48.dp)
+            IconKey(
+                WheelIcons.Plus,
+                "Zoom in",
+                { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomIn() } } },
+                width = 48.dp,
+                height = 48.dp,
+            )
+            IconKey(
+                WheelIcons.Minus,
+                "Zoom out",
+                { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomOut() } } },
+                width = 48.dp,
+                height = 48.dp,
+            )
         }
-        return palette[index.coerceIn(0, palette.lastIndex)]
     }
-    val fraction = if (bucketCount <= 1) 0f else bucket.toFloat() / (bucketCount - 1)
-    return Color.hsv(120f * (1f - fraction), 0.75f, 0.8f)
+}
+
+@Composable
+private fun PositionArrow() {
+    Canvas(Modifier.size(44.dp)) {
+        val unit = size.width / 44f
+        drawCircle(WheelColors.Amber.copy(alpha = 0.22f))
+        val arrow = Path().apply {
+            moveTo(22f * unit, 6f * unit)
+            lineTo(35f * unit, 36f * unit)
+            lineTo(22f * unit, 29f * unit)
+            lineTo(9f * unit, 36f * unit)
+            close()
+        }
+        drawPath(arrow, WheelColors.Ink)
+        drawPath(arrow, WheelColors.Background, style = Stroke(2f * unit, join = StrokeJoin.Round))
+    }
 }

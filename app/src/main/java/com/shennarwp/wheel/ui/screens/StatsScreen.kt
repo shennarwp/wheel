@@ -3,261 +3,210 @@ package com.shennarwp.wheel.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.WheelRepository
-import com.shennarwp.wheel.ui.components.ActivityHeatmap
-import com.shennarwp.wheel.ui.components.BarHistogram
-import com.shennarwp.wheel.ui.components.ChartPoint
-import com.shennarwp.wheel.ui.components.LineChart
+import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.CountDrums
+import com.shennarwp.wheel.ui.components.DistanceDrums
+import com.shennarwp.wheel.ui.components.DrumSize
+import com.shennarwp.wheel.ui.components.EtaTrendChart
+import com.shennarwp.wheel.ui.components.LabeledFigure
+import com.shennarwp.wheel.ui.components.PageTitle
+import com.shennarwp.wheel.ui.components.SectionTitle
+import com.shennarwp.wheel.ui.components.SelectorKeys
+import com.shennarwp.wheel.ui.components.StartHourDial
+import com.shennarwp.wheel.ui.components.ValueRow
+import com.shennarwp.wheel.ui.components.WeekdayChart
+import com.shennarwp.wheel.ui.components.WeekdayHourGrid
+import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatSignedDuration
 import com.shennarwp.wheel.ui.formatSpeed
 import com.shennarwp.wheel.ui.formatVehicleName
-import java.time.Instant
-import java.time.ZoneOffset
+import com.shennarwp.wheel.ui.tripStart
 import java.util.Locale
+
+private enum class StatsPeriod(val label: String, val days: Long?) {
+    Month("30 days", 30),
+    Year("1 year", 365),
+    All("All time", null),
+}
 
 @Composable
 fun StatsScreen(repository: WheelRepository) {
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
-    val allTrips by produceState(initialValue = emptyList<Trip>(), repository, dataVersion) {
+    val trips by produceState<List<Trip>?>(initialValue = null, repository, dataVersion) {
         value = repository.listTripSummaries()
     }
     val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository, dataVersion) {
         value = repository.listVehicles()
     }
-    var periodKey by rememberSaveable { mutableStateOf("all") }
-    val cutoffMs = when (periodKey) {
-        "30d" -> System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
-        "1y" -> System.currentTimeMillis() - 365L * 24 * 60 * 60 * 1000
-        else -> Long.MIN_VALUE
-    }
-    val trips = allTrips.filter { it.startUtcMs >= cutoffMs }
+    StatsContent(trips, vehicles)
+}
 
-    val stats = trips.mapNotNull { it.stats }
-    val totalDistance = stats.sumOf { it.distanceMeters }
-    val medianDuration = median(stats.map { it.durationSeconds })
-    val medianDistance = median(stats.map { it.distanceMeters })
-    val longest = trips.maxByOrNull { it.stats?.distanceMeters ?: 0.0 }
-
-    val vehicleIds = vehicles.map { it.id }.toSet()
-    val vehicleRows: List<Pair<Vehicle?, List<Trip>>> = buildList {
-        vehicles.forEach { vehicle ->
-            add(vehicle to trips.filter { it.vehicleId == vehicle.id })
-        }
-        val unassigned = trips.filter { it.vehicleId == null || it.vehicleId !in vehicleIds }
-        if (unassigned.isNotEmpty()) {
-            add(null to unassigned)
-        }
+@Composable
+internal fun StatsContent(allTrips: List<Trip>?, vehicles: List<Vehicle>) {
+    var period by rememberSaveable { mutableStateOf(StatsPeriod.All) }
+    val trips = remember(allTrips, period) {
+        val cutoff = period.days?.let { System.currentTimeMillis() - it * 24 * 60 * 60 * 1000 } ?: Long.MIN_VALUE
+        allTrips.orEmpty().filter { it.startUtcMs >= cutoff }
     }
 
-    val countryStats = trips.flatMap { trip ->
-        trip.countries.distinct().map { country -> country to (trip.stats?.distanceMeters ?: 0.0) }
-    }.groupBy({ it.first }, { it.second })
-        .map { (country, distances) -> Triple(country, distances.size, distances.sum()) }
-        .sortedByDescending { it.second }
-
-    val hourCounts = IntArray(24)
-    val weekdayCounts = IntArray(7)
-    val weekdayHourCounts = List(7) { IntArray(24) }
-    trips.forEach { trip ->
-        val offset = ZoneOffset.ofTotalSeconds(trip.startUtcOffsetMinutes * 60)
-        val local = Instant.ofEpochMilli(trip.startUtcMs).atOffset(offset).toLocalDateTime()
-        hourCounts[local.hour]++
-        weekdayCounts[local.dayOfWeek.value - 1]++
-        weekdayHourCounts[local.dayOfWeek.value - 1][local.hour]++
-    }
-
-    val etaTrips = trips.filter { it.etaSeconds != null && it.stats != null }
-    val avgEtaDelta = if (etaTrips.isNotEmpty()) {
-        etaTrips.sumOf { it.stats!!.durationSeconds - (it.etaSeconds ?: 0).toDouble() } / etaTrips.size
-    } else {
-        null
-    }
-    val avgEtaPercent = if (etaTrips.isNotEmpty()) {
-        etaTrips.map { trip ->
-            val eta = trip.etaSeconds ?: 0
-            if (eta > 0) (trip.stats!!.durationSeconds - eta) / eta * 100.0 else 0.0
-        }.average()
-    } else {
-        null
-    }
-    val etaTrendPoints = etaTrips
-        .sortedBy { it.startUtcMs }
-        .map { trip ->
-            ChartPoint(
-                x = trip.startUtcMs / 1000.0,
-                y = (trip.stats?.durationSeconds ?: 0.0) - (trip.etaSeconds ?: 0).toDouble(),
-            )
-        }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Stats", style = MaterialTheme.typography.headlineMedium)
+    WheelPage(header = { PageTitle("Stats") }) {
+        SelectorKeys(
+            StatsPeriod.entries.map { it to it.label },
+            period,
+            { period = it },
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+        )
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().padding(top = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            listOf("30d" to "30 days", "1y" to "1 year", "all" to "All time").forEach { (key, label) ->
-                FilterChip(
-                    selected = periodKey == key,
-                    onClick = { periodKey = key },
-                    label = { Text(label) },
-                )
+            Column {
+                Caption("Total distance, km", Modifier.padding(bottom = 6.dp))
+                DistanceDrums(trips.sumOf { it.meters }, digits = 6, size = DrumSize.Large)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Caption("Trips", Modifier.padding(bottom = 6.dp))
+                CountDrums(trips.size.toLong(), DrumSize.Large, formatCount(trips.size, "trip"), digits = 2)
             }
         }
-
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatRow("Trips", trips.size.toString())
-                StatRow("Total distance", formatDistance(totalDistance))
-                StatRow("Median distance", formatDistance(medianDistance))
-                StatRow("Median duration", formatDuration(medianDuration))
-                StatRow(
-                    "Longest trip",
-                    longest?.let { formatDistance(it.stats?.distanceMeters ?: 0.0) } ?: "—",
-                )
-            }
-        }
-
-        Text("Per vehicle", style = MaterialTheme.typography.titleMedium)
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (vehicleRows.isEmpty()) {
-                    Text("No trips yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    vehicleRows.forEach { (vehicle, vehicleTrips) ->
-                        val name = vehicle?.let { formatVehicleName(it) } ?: "Unassigned"
-                        val distance = vehicleTrips.sumOf { it.stats?.distanceMeters ?: 0.0 }
-                        StatRow(name, "${vehicleTrips.size} trips · ${formatDistance(distance)}")
-                    }
-                }
-            }
-        }
-
-        Text("Countries", style = MaterialTheme.typography.titleMedium)
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (countryStats.isEmpty()) {
-                    Text(
-                        "No country data yet (requires geocoding).",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    countryStats.forEach { (country, count, distance) ->
-                        StatRow(country, "$count trips · ${formatDistance(distance)}")
-                    }
-                }
-            }
-        }
-
-        Text("You vs ETA", style = MaterialTheme.typography.titleMedium)
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatRow("Trips with ETA", etaTrips.size.toString())
-                StatRow(
-                    "Avg actual − ETA",
-                    if (avgEtaDelta != null && avgEtaPercent != null) {
-                        "${formatSignedDuration(avgEtaDelta)} (${String.format(Locale.ROOT, "%+.0f%%", avgEtaPercent)})"
-                    } else {
-                        "—"
-                    },
-                )
-            }
-        }
-
-        Text("ETA trend (actual − ETA)", style = MaterialTheme.typography.titleMedium)
-        Card(Modifier.fillMaxWidth()) {
-            LineChart(
-                series = if (etaTrendPoints.size >= 2) listOf(etaTrendPoints) else emptyList(),
-                formatter = { formatSignedDuration(it) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
+        if (allTrips != null && trips.isEmpty()) {
+            Caption(
+                if (allTrips.isEmpty()) "Your statistics appear here after the first trip." else "No trips in this period.",
+                Modifier.padding(top = 20.dp),
             )
         }
-
-        val overspeedTrips = trips.filter { (it.overspeed?.analyzedSeconds ?: 0.0) > 0.0 }
-        val overspeedSeconds = trips.sumOf { it.overspeed?.overLimitSeconds ?: 0.0 }
-        val overspeedDistance = trips.sumOf { it.overspeed?.overLimitDistanceMeters ?: 0.0 }
-        val maxOverage = trips.mapNotNull { it.overspeed?.maxOverageKmh }.maxOrNull() ?: 0.0
-        Text("Over-speed (OSM maxspeed)", style = MaterialTheme.typography.titleMedium)
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatRow("Analyzed trips", overspeedTrips.size.toString())
-                StatRow("Time over limit", formatDuration(overspeedSeconds))
-                StatRow("Distance over limit", formatDistance(overspeedDistance))
-                StatRow("Max overage", formatSpeed(maxOverage))
+        if (trips.isNotEmpty()) {
+            val byWeekdayAndHour = remember(trips) {
+                val grid = List(7) { IntArray(24) }
+                trips.forEach { trip -> tripStart(trip).let { grid[it.dayOfWeek.value - 1][it.hour]++ } }
+                grid.map { it.toList() }
             }
+            StartTimes(trips, byWeekdayAndHour)
+            SectionTitle("Weekday", Modifier.padding(top = 18.dp, bottom = 8.dp))
+            WeekdayChart(byWeekdayAndHour.map { it.sum() })
+            SectionTitle("Weekday and hour", Modifier.padding(top = 18.dp, bottom = 10.dp))
+            WeekdayHourGrid(byWeekdayAndHour)
+            VehicleTotals(trips, vehicles)
+            Comparisons(trips)
         }
+    }
+}
 
-        Text("Start time (local hour)", style = MaterialTheme.typography.titleMedium)
-        Card(Modifier.fillMaxWidth()) {
-            BarHistogram(
-                counts = hourCounts.toList(),
-                labels = listOf("00", "06", "12", "18", "23"),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-            )
-        }
+private val Trip.meters: Double get() = stats?.distanceMeters ?: 0.0
 
-        Text("Start weekday", style = MaterialTheme.typography.titleMedium)
-        Card(Modifier.fillMaxWidth()) {
-            BarHistogram(
-                counts = weekdayCounts.toList(),
-                labels = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-            )
-        }
-
-        Text("Activity heatmap", style = MaterialTheme.typography.titleMedium)
-        Card(Modifier.fillMaxWidth()) {
-            ActivityHeatmap(
-                weekdayHourCounts = weekdayHourCounts.map { it.toList() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-            )
+@Composable
+private fun StartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>) {
+    SectionTitle("Start time", Modifier.padding(top = 18.dp, bottom = 8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        StartHourDial(List(24) { hour -> byWeekdayAndHour.sumOf { it[hour] } }, Modifier.weight(2f))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            val stats = trips.mapNotNull { it.stats }
+            LabeledFigure("Median trip", formatDistance(median(stats.map { it.distanceMeters })))
+            LabeledFigure("Median time", formatDuration(median(stats.map { it.durationSeconds })))
+            LabeledFigure("Longest", formatDistance(trips.maxOf { it.meters }))
         }
     }
 }
 
 @Composable
-private fun StatRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value)
+private fun VehicleTotals(trips: List<Trip>, vehicles: List<Vehicle>) {
+    SectionTitle("Vehicles", Modifier.padding(top = 18.dp))
+    val knownIds = vehicles.map { it.id }.toSet()
+    val rows = vehicles.map { vehicle -> formatVehicleName(vehicle) to trips.filter { it.vehicleId == vehicle.id } } +
+        ("No vehicle" to trips.filter { it.vehicleId !in knownIds })
+    val used = rows.filter { it.second.isNotEmpty() }
+    used.forEachIndexed { index, (name, vehicleTrips) ->
+        ValueRow(
+            "$name, ${formatCount(vehicleTrips.size, "trip")}",
+            formatDistance(vehicleTrips.sumOf { it.meters }),
+            divider = index < used.lastIndex,
+        )
+    }
+}
+
+/** Figures that need speed limits, routing or address data. Those still empty are listed together at the end. */
+@Composable
+private fun Comparisons(trips: List<Trip>) {
+    val waiting = mutableListOf<Pair<String, String>>()
+
+    val checked = trips.mapNotNull { it.overspeed }.filter { it.analyzedSeconds > 0.0 }
+    if (checked.isEmpty()) {
+        waiting += "Time over the limit" to "No trips checked against speed limits yet."
+    } else {
+        SectionTitle("Time over the limit", Modifier.padding(top = 18.dp))
+        ValueRow("Trips checked", checked.size.toString())
+        ValueRow("Time", formatDuration(checked.sumOf { it.overLimitSeconds }))
+        ValueRow("Distance", formatDistance(checked.sumOf { it.overLimitDistanceMeters }))
+        ValueRow("Most over the limit", formatSpeed(checked.maxOf { it.maxOverageKmh }), divider = false)
+    }
+
+    val differences = trips.sortedBy { it.startUtcMs }.mapNotNull { trip ->
+        val eta = trip.etaSeconds?.takeIf { it > 0 } ?: return@mapNotNull null
+        val duration = trip.stats?.durationSeconds ?: return@mapNotNull null
+        (duration - eta) to (duration - eta) / eta * 100.0
+    }
+    if (differences.isEmpty()) {
+        waiting += "You against the ETA" to "No trips with an ETA yet."
+    } else {
+        SectionTitle("You against the ETA", Modifier.padding(top = 18.dp))
+        ValueRow("Trips with an ETA", differences.size.toString())
+        val percent = String.format(Locale.ROOT, "%+.0f%%", differences.map { it.second }.average())
+        ValueRow(
+            "Average difference",
+            "${formatSignedDuration(differences.map { it.first }.average())} ($percent)",
+            divider = false,
+        )
+        if (differences.size >= 2) {
+            Caption("Minutes against the ETA, oldest trip first", Modifier.padding(top = 10.dp, bottom = 4.dp))
+            EtaTrendChart(differences.map { it.first / 60.0 })
+        }
+    }
+
+    val countries = trips.flatMap { trip -> trip.countries.distinct().map { it to trip.meters } }
+        .groupBy({ it.first }, { it.second })
+        .toList()
+        .sortedByDescending { it.second.size }
+    if (countries.isEmpty()) {
+        waiting += "Countries" to "Appears once a trip’s countries are detected."
+    } else {
+        SectionTitle("Countries", Modifier.padding(top = 18.dp))
+        countries.forEachIndexed { index, (country, distances) ->
+            ValueRow(
+                "$country, ${formatCount(distances.size, "trip")}",
+                formatDistance(distances.sum()),
+                divider = index < countries.lastIndex,
+            )
+        }
+    }
+
+    if (waiting.isNotEmpty()) {
+        SectionTitle("Waiting for data", Modifier.padding(top = 18.dp))
+        waiting.forEach { (title, text) ->
+            Column(Modifier.padding(top = 8.dp)) {
+                Text(title)
+                Caption(text)
+            }
+        }
     }
 }
 
@@ -265,9 +214,5 @@ private fun median(values: List<Double>): Double {
     if (values.isEmpty()) return 0.0
     val sorted = values.sorted()
     val middle = sorted.size / 2
-    return if (sorted.size % 2 == 1) {
-        sorted[middle]
-    } else {
-        (sorted[middle - 1] + sorted[middle]) / 2.0
-    }
+    return if (sorted.size % 2 == 1) sorted[middle] else (sorted[middle - 1] + sorted[middle]) / 2.0
 }

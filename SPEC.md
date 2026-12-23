@@ -22,7 +22,7 @@ Status: draft v1 · Target: **Android (Kotlin)** · iOS: later port.
 
 ## 1. Goals / non-goals
 
-**Goals:** reliable background trip recording; speedometer/heading/map while driving; rich trip analysis (speed-colored map, graphs, replay); all-time stats incl. per-vehicle, countries, You-vs-ETA; open-format backup/restore (GPX+JSON+ZIP); GPX import.
+**Goals:** reliable background trip recording; speedometer/heading/map while driving; rich trip analysis (route map, graphs, replay); all-time stats incl. per-vehicle, countries, You-vs-ETA; open-format backup/restore (GPX+JSON+ZIP); GPX import.
 
 **Non-goals (v1):** Android Auto/CarPlay **screen UI** (only connection detection), navigation/routing display, cloud accounts/backend, iOS (later port), fuel/cost tracking, encrypted/signed backup (open + editable chosen).
 
@@ -88,10 +88,12 @@ A sudden jump otherwise corrupts distance, max speed, elevation, countries, and 
 
 - **Recording:** big speed, heading compass, toggle to live map; trigger source; Stop.
 - **Ongoing notification:** speed + elapsed + **Stop** action.
-- **Home/dashboard:** Record CTA; last-30-days + all-time cards; recent trips.
-- **Trip detail:** speed-colored polyline map (configurable thresholds e.g. <30/30–50/50–80/80–120/>120 km/h); avg/max speed, elevation, start/end address, **duration vs ETA**; speed & elevation charts; time-in-speed-bucket histogram; post-trip over-speed summary (over-limit time/distance, max overage); **Replay** (animated marker, scrubber, 1–16×, synced graphs).
+- **Look:** instrument cluster, dark only. Dials, odometer drums, thumbwheels and backlit keys, set in Arimo. Four tabs: Home, Stats, Vehicles, Settings.
+- **Home/dashboard:** 30-day distance dial, all-time distance, recent trips, and Start trip (or Open recording and Stop while recording).
+- **Recording:** speedometer with odometer, trip distance and threshold marks; elevation and GPS accuracy; elapsed time; status lamps; live map as an alternative view.
+- **Trip detail:** route map with replay; avg/max speed, elevation, start/end address, **duration vs ETA**; speed & elevation charts; time-in-speed-bucket histogram; post-trip over-speed summary (over-limit time/distance, max overage); **Replay** (animated marker, scrubber, 1–16×, synced graphs).
 - **Stats:** all-time/period, per vehicle, countries, median duration/distance, time-of-day/weekday histogram, You-vs-ETA (Δ and %), longest trip.
-- **Vehicles:** CRUD (make, model, year, plate, nickname, fuel, notes); default vehicle; assign trip→vehicle.
+- **Vehicles:** CRUD (make, model, year, plate, nickname, fuel, odometer, notes, photo); each recorded trip advances the odometer of its vehicle; default vehicle; assign trip→vehicle.
 - **Settings:** speed thresholds, triggers, auto-stop delay, GPS filtering sensitivity, backup/restore, battery-help, map provider.
 
 ## 8. Data model & file formats
@@ -105,7 +107,7 @@ settings.json       thresholds, trigger config, defaultVehicleId, provider, filt
 manifest.json       {schemaVersion, appVersion, exportedAt, counts}
 ```
 
-- **Backup ZIP** = `trips/` + `vehicles.json` + `settings.json` + `manifest.json`. Import: validate schema version → **Merge** (dedupe by `tripId`) or **Replace**.
+- **Backup ZIP** = `trips/` + `vehicle-photos/` + `vehicles.json` + `settings.json` + `manifest.json`. Import: validate schema version → **Merge** (dedupe by `tripId`) or **Replace**. Fuelio backups import vehicles and trip tracks only.
 - **GPX import:** single or multiple `.gpx` files **and** a `.zip` containing `.gpx` (e.g. `galileo-gpx.zip`). Parse standard GPX + Galileo extensions (`startDateDetails`, `distance`, `maxSpeed`, point `speed`); dedupe on re-import (start epoch + track hash); assign to default vehicle; store as trips.
 - Single-trip GPX export/import. Timestamps stored **UTC + local offset**. Countries from geocoding or offline polygons.
 

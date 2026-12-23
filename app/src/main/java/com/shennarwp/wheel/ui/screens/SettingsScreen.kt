@@ -1,423 +1,269 @@
 package com.shennarwp.wheel.ui.screens
 
-import android.net.Uri
+import android.Manifest
+import android.content.Context
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.GpsSensitivity
 import com.shennarwp.wheel.core.model.SpeedThresholds
-import com.shennarwp.wheel.core.storage.BackupImportMode
-import com.shennarwp.wheel.data.SafFiles
+import com.shennarwp.wheel.core.model.TriggerSettings
+import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.data.WheelRepository
-import kotlinx.coroutines.launch
-import java.io.File
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import com.shennarwp.wheel.permissions.WheelPermissions
+import com.shennarwp.wheel.triggers.AndroidAutoMonitor
+import com.shennarwp.wheel.triggers.RecordingAutomation
+import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.LampStrip
+import com.shennarwp.wheel.ui.components.LampTone
+import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.PageTitle
+import com.shennarwp.wheel.ui.components.SectionTitle
+import com.shennarwp.wheel.ui.components.StackedLamp
+import com.shennarwp.wheel.ui.components.SwitchRow
+import com.shennarwp.wheel.ui.components.Thumbwheel
+import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.formatSeconds
+import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelIcons
+import kotlin.math.ceil
+import kotlin.math.floor
 
 @Composable
-fun SettingsScreen(repository: WheelRepository) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var settings by remember { mutableStateOf<AppSettings?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var pendingBackupUri by remember { mutableStateOf<Uri?>(null) }
-    var showThresholdEditor by remember { mutableStateOf(false) }
-
-    LaunchedEffect(repository) {
-        settings = repository.loadSettings()
-    }
-
-    fun exportBackup(uri: Uri) {
-        scope.launch {
-            busy = true
-            message = null
-            val tempRoot = File(context.cacheDir, "wheel-export-${System.nanoTime()}").apply { mkdirs() }
-            try {
-                val zipFile = File(tempRoot, "wheel-backup.zip")
-                val result = repository.exportBackup(zipFile)
-                SafFiles.writeFileToUri(context, uri, zipFile)
-                val counts = result.manifest.counts
-                message = "Backup exported: ${counts.trips} trip(s), ${counts.vehicles} vehicle(s)"
-            } catch (error: Exception) {
-                message = "Backup export failed: ${error.message}"
-            } finally {
-                busy = false
-                tempRoot.deleteRecursively()
-            }
-        }
-    }
-
-    fun importBackup(uri: Uri, mode: BackupImportMode) {
-        scope.launch {
-            busy = true
-            message = null
-            val tempRoot = File(context.cacheDir, "wheel-restore-${System.nanoTime()}").apply { mkdirs() }
-            try {
-                val zipFile = SafFiles.copyToTempFile(context, uri, tempRoot)
-                val result = repository.importBackup(zipFile, mode)
-                message = when (mode) {
-                    BackupImportMode.MERGE -> "Backup merged: ${result.importedTrips.size} trip(s) imported, " +
-                        "${result.skippedTripIds.size} skipped, ${result.vehiclesAdded} vehicle(s) added"
-
-                    BackupImportMode.REPLACE -> "Backup restored: ${result.importedTrips.size} trip(s), " +
-                        "${result.vehiclesAdded} vehicle(s)"
-                }
-                settings = repository.loadSettings()
-            } catch (error: Exception) {
-                message = "Backup restore failed: ${error.message}"
-            } finally {
-                busy = false
-                tempRoot.deleteRecursively()
-            }
-        }
-    }
-
-    fun importGpx(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        scope.launch {
-            busy = true
-            message = null
-            val tempRoot = File(context.cacheDir, "wheel-gpx-import-${System.nanoTime()}").apply { mkdirs() }
-            try {
-                val files = uris.map { uri -> SafFiles.copyToTempFile(context, uri, tempRoot) }
-                val result = repository.importGpxFiles(files)
-                message = buildString {
-                    append("Imported ${result.imported.size} trip(s)")
-                    if (result.duplicateCount > 0) {
-                        append(", skipped ${result.duplicateCount} duplicate(s)")
-                    }
-                    if (result.errors.isNotEmpty()) {
-                        append(", ${result.errors.size} error(s): ${result.errors.first()}")
-                    }
-                }
-            } catch (error: Exception) {
-                message = "GPX import failed: ${error.message}"
-            } finally {
-                busy = false
-                tempRoot.deleteRecursively()
-            }
-        }
-    }
-
-    fun importFuelio(uri: Uri) {
-        scope.launch {
-            busy = true
-            message = null
-            val tempRoot = File(context.cacheDir, "wheel-fuelio-import-${System.nanoTime()}").apply { mkdirs() }
-            try {
-                val zipFile = SafFiles.copyToTempFile(context, uri, tempRoot)
-                val result = repository.importFuelioBackup(zipFile)
-                message = buildString {
-                    append("Fuelio import: ${result.importedTrips.size} trip(s)")
-                    if (result.vehiclesAdded > 0 || result.vehiclesUpdated > 0) {
-                        append(", vehicles +${result.vehiclesAdded}/~${result.vehiclesUpdated}")
-                    }
-                    if (result.duplicateCount > 0) {
-                        append(", skipped ${result.duplicateCount} duplicate(s)")
-                    }
-                    if (result.warnings.isNotEmpty()) {
-                        append(", ${result.warnings.size} warning(s): ${result.warnings.first()}")
-                    }
-                }
-            } catch (error: Exception) {
-                message = "Fuelio import failed: ${error.message}"
-            } finally {
-                busy = false
-                tempRoot.deleteRecursively()
-            }
-        }
-    }
-
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip"),
-    ) { uri ->
-        if (uri != null) exportBackup(uri)
-    }
-    val backupImportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) pendingBackupUri = uri
-    }
-    val gpxImportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris ->
-        importGpx(uris)
-    }
-    val fuelioImportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) importFuelio(uri)
-    }
-    val suggestedBackupName = remember {
-        val stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm", Locale.ROOT).format(LocalDateTime.now())
-        "wheel-backup-$stamp.zip"
-    }
-
-    pendingBackupUri?.let { uri ->
-        AlertDialog(
-            onDismissRequest = { pendingBackupUri = null },
-            title = { Text("Restore backup") },
-            text = {
-                Text(
-                    "Merge keeps current data and skips trip IDs already present. " +
-                        "Replace deletes all current trips, vehicles, and settings before importing the backup.",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingBackupUri = null
-                        importBackup(uri, BackupImportMode.MERGE)
-                    },
-                ) {
-                    Text("Merge")
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = {
-                            pendingBackupUri = null
-                            importBackup(uri, BackupImportMode.REPLACE)
-                        },
-                    ) {
-                        Text("Replace")
-                    }
-                    TextButton(onClick = { pendingBackupUri = null }) {
-                        Text("Cancel")
-                    }
-                }
-            },
-        )
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium)
-
-        SettingsCard(
-            title = "Backup, restore & GPX import",
-            body = "Backup ZIP contains trips, vehicles and settings. GPX import accepts one or more .gpx " +
-                "files or a ZIP of GPX files; duplicates are skipped. Fuelio backup import migrates " +
-                "Fuelio vehicles and TripLog tracks (fuel and cost logs are skipped).",
-        )
-        OutlinedButton(
-            onClick = { exportLauncher.launch(suggestedBackupName) },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Export backup (ZIP)")
-        }
-        OutlinedButton(
-            onClick = { backupImportLauncher.launch(arrayOf("*/*")) },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Restore backup (ZIP)")
-        }
-        OutlinedButton(
-            onClick = { gpxImportLauncher.launch(arrayOf("*/*")) },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Import GPX files (single, multiple, or ZIP)")
-        }
-        OutlinedButton(
-            onClick = { fuelioImportLauncher.launch(arrayOf("*/*")) },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Import Fuelio backup (ZIP)")
-        }
-        if (busy) {
-            Text("Working…", style = MaterialTheme.typography.bodySmall)
-        }
-        message?.let { text ->
-            Text(
-                text,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-
-        val current = settings
-        PermissionsSection()
-        if (current == null) {
-            Text("Loading…")
-        } else {
-            val filter = current.gpsFilter
-            SettingsCard(
-                title = "GPS filtering",
-                body = "Sensitivity ${filter.sensitivity.name} · accuracy ≤ ${filter.accMaxMeters.toInt()} m · " +
-                    "max ${filter.maxSpeedKmh.toInt()} km/h · gap ${filter.gapSeconds.toInt()} s · " +
-                    "K=${filter.corroborationK} · mock ${if (filter.rejectMock) "rejected" else "allowed"}",
-            )
-            val next = if (filter.sensitivity == GpsSensitivity.NORMAL) GpsSensitivity.STRICT else GpsSensitivity.NORMAL
-            OutlinedButton(
-                onClick = {
-                    val updated = current.copy(gpsFilter = filter.withSensitivity(next))
-                    settings = updated
-                    scope.launch { repository.saveSettings(updated) }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Switch GPS sensitivity to ${next.name}")
-            }
-            SettingsCard(
-                title = "Speed thresholds",
-                body = current.speedThresholds.thresholdsKmh.joinToString(" / ") {
-                    String.format(Locale.ROOT, "%.0f", it)
-                } + " km/h",
-            )
-            OutlinedButton(
-                onClick = { showThresholdEditor = true },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Edit speed thresholds")
-            }
-            if (showThresholdEditor) {
-                ThresholdsDialog(
-                    thresholds = current.speedThresholds.thresholdsKmh,
-                    onDismiss = { showThresholdEditor = false },
-                    onSave = { edges ->
-                        val updated = current.copy(speedThresholds = SpeedThresholds(edges))
-                        settings = updated
-                        showThresholdEditor = false
-                        scope.launch { repository.saveSettings(updated) }
-                    },
-                )
-            }
-            SettingsCard(
-                title = "Default vehicle",
-                body = current.defaultVehicleId ?: "Not set",
-            )
-            SettingsCard(
-                title = "Map provider",
-                body = current.mapProvider.name,
-            )
-            MaxspeedSection(repository)
-            TriggersSection(
-                triggers = current.triggers,
-                onUpdate = { updatedTriggers ->
-                    val updatedSettings = current.copy(triggers = updatedTriggers)
-                    settings = updatedSettings
-                    scope.launch { repository.saveSettings(updatedSettings) }
-                },
-            )
-            Text(
-                "Routing and reverse geocoding send trip start/end coordinates to Google Maps Platform.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SettingsCard(title: String, body: String) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun ThresholdsDialog(
-    thresholds: List<Double>,
-    onDismiss: () -> Unit,
-    onSave: (List<Double>) -> Unit,
+fun SettingsScreen(
+    repository: WheelRepository,
+    onAutomatic: () -> Unit,
+    onGps: () -> Unit,
+    onBackup: () -> Unit,
 ) {
-    var text by remember(thresholds) {
-        mutableStateOf(
-            thresholds.joinToString(", ") {
-                if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString()
-            },
-        )
-    }
-    var error by remember { mutableStateOf<String?>(null) }
+    var settings by remember { mutableStateOf<AppSettings?>(null) }
+    LaunchedEffect(repository) { settings = repository.loadSettings() }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Speed thresholds") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Enter ascending km/h boundaries (e.g. 30, 50, 80, 120).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    fun update(change: (AppSettings) -> AppSettings) {
+        val updated = change(settings ?: return)
+        settings = updated
+        repository.saveSettings(updated)
+    }
+
+    SettingsContent(
+        settings = settings ?: return,
+        permissions = { PermissionLamps() },
+        onTriggers = { triggers -> update { it.copy(triggers = triggers) } },
+        onThresholdStep = { index, direction ->
+            update { it.copy(speedThresholds = SpeedThresholds(stepThreshold(it.speedThresholds.thresholdsKmh, index, direction))) }
+        },
+        onAutomatic = onAutomatic,
+        onGps = onGps,
+        onBackup = onBackup,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SettingsContent(
+    settings: AppSettings,
+    permissions: @Composable () -> Unit,
+    onTriggers: (TriggerSettings) -> Unit,
+    onThresholdStep: (Int, Int) -> Unit,
+    onAutomatic: () -> Unit,
+    onGps: () -> Unit,
+    onBackup: () -> Unit,
+) {
+    WheelPage(header = { PageTitle("Settings") }) {
+        permissions()
+        SectionTitle("Start automatically", Modifier.padding(top = 14.dp))
+        TriggerSwitches(settings.triggers, onTriggers)
+        LinkRow("Auto-stop", autoStopSummary(settings.triggers), onAutomatic, divider = false)
+
+        SectionTitle("Speed thresholds, km/h", Modifier.padding(top = 8.dp, bottom = 10.dp))
+        val thresholds = settings.speedThresholds.thresholdsKmh
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = if (thresholds.size % 4 == 0) Arrangement.SpaceBetween else Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            maxItemsInEachRow = 4,
+        ) {
+            thresholds.indices.forEach { index ->
+                fun neighbour(direction: Int): String? =
+                    stepThreshold(thresholds, index, direction)[index].takeIf { it != thresholds[index] }?.let(::plainNumber)
+                Thumbwheel(
+                    description = "Speed threshold ${index + 1}, km/h",
+                    previous = neighbour(-1),
+                    current = plainNumber(thresholds[index]),
+                    next = neighbour(1),
+                    onStep = { onThresholdStep(index, it) },
                 )
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("Thresholds (km/h)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
+            }
+        }
+
+        SectionTitle("Recording and data", Modifier.padding(top = 18.dp))
+        val sensitivity = if (settings.gpsFilter.sensitivity == GpsSensitivity.STRICT) "Strict" else "Normal"
+        LinkRow("GPS and maps", "$sensitivity sensitivity", onGps)
+        LinkRow("Backup and import", "ZIP, GPX or Fuelio", onBackup, divider = false)
+    }
+}
+
+private const val THRESHOLD_STEP = 5
+private const val MAX_THRESHOLD = 250.0
+
+private fun plainNumber(value: Double): String =
+    if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
+
+/** Moves one threshold to the next multiple of 5, never past its neighbours. */
+internal fun stepThreshold(thresholds: List<Double>, index: Int, direction: Int): List<Double> {
+    val current = thresholds[index] / THRESHOLD_STEP
+    val steps = if (direction > 0) floor(current) + 1 else ceil(current) - 1
+    val target = steps * THRESHOLD_STEP
+    val lower = thresholds.getOrNull(index - 1) ?: 0.0
+    val upper = thresholds.getOrNull(index + 1) ?: (MAX_THRESHOLD + 1)
+    if (target <= lower || target >= upper) return thresholds
+    return thresholds.toMutableList().also { it[index] = target }
+}
+
+private fun autoStopSummary(triggers: TriggerSettings): String {
+    val disconnect = "${formatSeconds(triggers.autoStopDelaySeconds)} after disconnecting"
+    val stationary = triggers.stationaryStopSeconds ?: return disconnect
+    return "$disconnect, ${formatSeconds(stationary)} when stationary"
+}
+
+@Composable
+internal fun TriggerSwitches(triggers: TriggerSettings, onTriggers: (TriggerSettings) -> Unit) {
+    val context = LocalContext.current
+    SwitchRow(
+        title = "Car Bluetooth",
+        subtitle = "When your car connects",
+        icon = WheelIcons.Bluetooth,
+        checked = triggers.carBluetoothEnabled,
+        onCheckedChange = { checked ->
+            onTriggers(triggers.copy(carBluetoothEnabled = checked))
+            if (!checked) RecordingAutomation.onSourceDisabled(context, TriggerSource.CAR_BLUETOOTH)
+        },
+    )
+    SwitchRow(
+        title = "Android Auto",
+        subtitle = "When Android Auto connects",
+        icon = WheelIcons.Navigation,
+        checked = triggers.androidAutoEnabled,
+        onCheckedChange = { checked ->
+            onTriggers(triggers.copy(androidAutoEnabled = checked))
+            if (checked) {
+                AndroidAutoMonitor.refresh()
+            } else {
+                RecordingAutomation.onSourceDisabled(context, TriggerSource.ANDROID_AUTO)
             }
         },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val tokens = text.split(',', ';', ' ', '\t', '\n')
-                        .map { it.trim() }
-                        .filter { it.isNotEmpty() }
-                    val parsed = tokens.map { it.toDoubleOrNull() }
-                    if (parsed.isEmpty() || parsed.any { it == null || it <= 0.0 }) {
-                        error = "Enter comma-separated positive speeds"
-                        return@TextButton
-                    }
-                    val edges = parsed.filterNotNull().distinct().sorted()
-                    if (edges.size > 8) {
-                        error = "Maximum 8 thresholds"
-                        return@TextButton
-                    }
-                    onSave(edges)
+    )
+}
+
+internal enum class PermissionLamp(
+    val label: String,
+    val icon: ImageVector,
+    val help: String,
+    val isGranted: (Context) -> Boolean,
+) {
+    Location(
+        "Location",
+        WheelIcons.Gps,
+        "Allow location to record trips.",
+        WheelPermissions::hasForegroundLocation,
+    ),
+    Alerts(
+        "Alerts",
+        WheelIcons.Bell,
+        "Allow notifications to see and stop a recording.",
+        WheelPermissions::hasNotificationPermission,
+    ),
+    Bluetooth(
+        "Bluetooth",
+        WheelIcons.Bluetooth,
+        "Allow nearby devices to start with your car.",
+        WheelPermissions::hasBluetoothPermissions,
+    ),
+    AlwaysOn(
+        "Always on",
+        WheelIcons.Place,
+        "Set location to “Allow all the time” for automatic starts.",
+        WheelPermissions::hasBackgroundLocation,
+    ),
+    Battery(
+        "Battery",
+        WheelIcons.Battery,
+        "Allow unrestricted battery use so recording keeps running.",
+        WheelPermissions::isIgnoringBatteryOptimizations,
+    ),
+}
+
+@Composable
+private fun PermissionLamps() {
+    val context = LocalContext.current
+    fun missing() = PermissionLamp.entries.filterNot { it.isGranted(context) }
+    var missing by remember { mutableStateOf(missing()) }
+    LifecycleResumeEffect(Unit) {
+        missing = missing()
+        onPauseOrDispose { }
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        missing = missing()
+        // Android stops showing its dialog after repeated refusals; app info still works.
+        if (results.isNotEmpty() && results.values.none { it }) WheelPermissions.openAppSettings(context)
+    }
+    PermissionStrip(missing) { lamp ->
+        when (lamp) {
+            PermissionLamp.Location, PermissionLamp.Alerts ->
+                launcher.launch(WheelPermissions.missingForegroundPermissions(context).toTypedArray())
+            PermissionLamp.Bluetooth ->
+                launcher.launch(WheelPermissions.missingBluetoothPermissions(context).toTypedArray())
+            PermissionLamp.AlwaysOn -> when {
+                !WheelPermissions.hasForegroundLocation(context) ->
+                    launcher.launch(WheelPermissions.missingForegroundPermissions(context).toTypedArray())
+                Build.VERSION.SDK_INT == Build.VERSION_CODES.Q ->
+                    launcher.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+                else -> WheelPermissions.openAppSettings(context)
+            }
+            PermissionLamp.Battery -> WheelPermissions.requestIgnoreBatteryOptimizations(context)
+        }
+    }
+}
+
+/** Green lamps are granted. Amber ones are missing and can be tapped. */
+@Composable
+internal fun PermissionStrip(missing: List<PermissionLamp>, onRequest: (PermissionLamp) -> Unit) {
+    LampStrip(Modifier.padding(top = 6.dp)) {
+        PermissionLamp.entries.forEach { lamp ->
+            val isMissing = lamp in missing
+            StackedLamp(
+                label = lamp.label,
+                icon = lamp.icon,
+                tone = if (isMissing) LampTone.Amber else LampTone.Green,
+                onClick = if (isMissing) ({ onRequest(lamp) }) else null,
+                modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {
+                    stateDescription = if (isMissing) "Missing" else "Granted"
                 },
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        },
+            )
+        }
+    }
+    Caption(
+        if (missing.isEmpty()) "All permissions granted" else "${missing.first().help} Tap the amber lamp.",
+        Modifier.padding(top = 8.dp),
+        if (missing.isEmpty()) WheelColors.Muted else WheelColors.Ink,
     )
 }

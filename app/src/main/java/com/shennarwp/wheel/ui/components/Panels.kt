@@ -1,0 +1,430 @@
+package com.shennarwp.wheel.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelIcons
+import com.shennarwp.wheel.ui.theme.WheelType
+
+/** Standard page: a fixed header, scrolling content and an optional footer that stays above the system bars. */
+@Composable
+fun WheelPage(
+    header: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    footer: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(WheelColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 20.dp),
+    ) {
+        Box(Modifier.padding(top = 8.dp)) { header() }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 20.dp),
+            content = content,
+        )
+        if (footer != null) {
+            Box(Modifier.padding(top = 8.dp, bottom = 12.dp)) { footer() }
+        }
+    }
+}
+
+@Composable
+fun PageTitle(title: String, action: (@Composable () -> Unit)? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = WheelType.PageTitle, modifier = Modifier.semantics { heading() })
+        action?.invoke()
+    }
+}
+
+@Composable
+fun BackKey(onBack: () -> Unit) {
+    KeyTray { IconKey(WheelIcons.Back, "Back", onBack, width = 48.dp) }
+}
+
+@Composable
+fun BackHeader(title: String, onBack: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BackKey(onBack)
+        Text(
+            title,
+            style = WheelType.ScreenTitle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = WheelType.Section, modifier = modifier.semantics { heading() })
+}
+
+@Composable
+fun Caption(text: String, modifier: Modifier = Modifier, color: Color = WheelColors.Muted) {
+    Text(text, style = WheelType.Caption, color = color, modifier = modifier)
+}
+
+private fun Modifier.bottomDivider(show: Boolean): Modifier = if (!show) {
+    this
+} else {
+    drawBehind {
+        val y = size.height - 0.5.dp.toPx()
+        drawLine(WheelColors.Divider, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+    }
+}
+
+@Composable
+fun ValueRow(label: String, value: String, divider: Boolean = true) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp)
+            .bottomDivider(divider)
+            .semantics(mergeDescendants = true) {}
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = WheelType.Row, color = WheelColors.Muted)
+        Text(value, style = WheelType.RowBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun RowScope.TitleAndSubtitle(title: String, subtitle: String) {
+    Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+        Text(title, style = WheelType.Body)
+        Caption(subtitle)
+    }
+}
+
+@Composable
+fun LinkRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    divider: Boolean = true,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 62.dp)
+            .bottomDivider(divider)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TitleAndSubtitle(title, subtitle)
+        Icon(WheelIcons.Chevron, contentDescription = null, tint = WheelColors.Muted, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** A row with a rocker key on the right that stays in while on. */
+@Composable
+fun SwitchRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    divider: Boolean = true,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 62.dp)
+            .bottomDivider(divider)
+            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TitleAndSubtitle(title, subtitle)
+        Text(
+            if (checked) "On" else "Off",
+            style = WheelType.RowBold,
+            color = if (checked) WheelColors.Amber else WheelColors.Muted,
+        )
+        Box(Modifier.well(RoundedCornerShape(11.dp)).padding(3.dp)) {
+            Column(
+                modifier = Modifier
+                    .size(46.dp, 42.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .keyFace(KeyTone.Neutral, checked)
+                    .padding(vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                KeyLamp(checked)
+            }
+        }
+    }
+}
+
+@Composable
+fun WheelTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    singleLine: Boolean = true,
+) {
+    Column(modifier) {
+        Caption(label)
+        Spacer(Modifier.height(6.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = singleLine,
+            textStyle = WheelType.Body.copy(color = WheelColors.Ink),
+            cursorBrush = SolidColor(WheelColors.Amber),
+            keyboardOptions = keyboardOptions,
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+            decorationBox = { field ->
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 50.dp)
+                        .well(RoundedCornerShape(10.dp))
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (value.isEmpty()) {
+                        Text(placeholder, color = Color(0xFF7D8280), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    field()
+                }
+            },
+        )
+    }
+}
+
+/** Warning lamps grouped in a dark strip. */
+@Composable
+fun LampStrip(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(WheelColors.Strip)
+            .border(1.dp, WheelColors.Divider, RoundedCornerShape(8.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        content = content,
+    )
+}
+
+enum class LampTone(val ink: Color, val background: Color) {
+    Off(WheelColors.Muted, WheelColors.Lamp),
+    Red(WheelColors.Red, WheelColors.RedDim),
+    Green(WheelColors.Green, WheelColors.GreenDim),
+    Amber(WheelColors.Amber, WheelColors.AmberDim),
+}
+
+/** One lamp of a [LampStrip]. A null icon shows a round recording light. */
+@Composable
+fun RowScope.Lamp(label: String, icon: ImageVector?, tone: LampTone, weight: Float) {
+    Row(
+        modifier = Modifier
+            .weight(weight)
+            .height(36.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(tone.background),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon == null) {
+            Box(Modifier.size(10.dp).background(tone.ink, CircleShape))
+        } else {
+            Icon(icon, contentDescription = null, tint = tone.ink, modifier = Modifier.size(20.dp))
+        }
+        Text(
+            label,
+            style = WheelType.Lamp,
+            fontWeight = if (tone == LampTone.Off) FontWeight.Normal else FontWeight.Bold,
+            color = tone.ink,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun StackedLamp(
+    label: String,
+    icon: ImageVector,
+    tone: LampTone,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    height: Dp = 54.dp,
+    selected: Boolean = false,
+    textSize: TextUnit = 12.sp,
+) {
+    Column(
+        modifier = modifier
+            .height(height)
+            .clip(RoundedCornerShape(4.dp))
+            .background(tone.background)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, contentDescription = null, tint = tone.ink, modifier = Modifier.size(if (height > 60.dp) 26.dp else 22.dp))
+        Text(
+            label,
+            style = WheelType.Lamp.copy(fontSize = textSize),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = tone.ink,
+            maxLines = 1,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WheelSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = WheelColors.Panel,
+        contentColor = WheelColors.Ink,
+        scrimColor = Color.Black.copy(alpha = 0.72f),
+        dragHandle = null,
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp),
+        ) {
+            Text(title, style = WheelType.ScreenTitle, modifier = Modifier.semantics { heading() })
+            Spacer(Modifier.height(16.dp))
+            content()
+        }
+    }
+}
+
+/** Confirmation for something that cannot be undone. */
+@Composable
+fun DeleteDialog(
+    title: String,
+    text: String,
+    keepLabel: String,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 28.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(WheelColors.Panel)
+                .border(1.dp, WheelColors.WellBorder, RoundedCornerShape(18.dp))
+                .padding(20.dp),
+        ) {
+            Text(title, style = WheelType.Figure, modifier = Modifier.semantics { heading() })
+            Spacer(Modifier.height(8.dp))
+            Text(text, color = WheelColors.Muted)
+            Spacer(Modifier.height(22.dp))
+            KeyTray(Modifier.fillMaxWidth()) {
+                LabelKey(keepLabel, onDismiss, Modifier.weight(1f))
+                LabelKey("Delete", onDelete, Modifier.weight(1f), WheelIcons.Trash, KeyTone.Danger)
+            }
+        }
+    }
+}
+
+@Composable
+fun CancelAndSaveKeys(saveLabel: String, onCancel: () -> Unit, onSave: () -> Unit, enabled: Boolean = true) {
+    KeyTray(Modifier.fillMaxWidth()) {
+        LabelKey("Cancel", onCancel, Modifier.weight(1f))
+        LabelKey(
+            saveLabel,
+            onSave,
+            Modifier.weight(1.7f),
+            tone = KeyTone.Primary,
+            textStyle = WheelType.BodyBold.copy(fontSize = 17.sp),
+            enabled = enabled,
+        )
+    }
+}
+
+@Composable
+fun LabeledFigure(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.semantics(mergeDescendants = true) {}) {
+        Caption(label)
+        Text(value, style = WheelType.Figure, maxLines = 1)
+    }
+}
