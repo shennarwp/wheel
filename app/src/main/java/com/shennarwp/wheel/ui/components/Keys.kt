@@ -32,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -42,6 +41,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -255,7 +255,7 @@ fun Key(
                 onClick = onClick,
             )
             .semantics { if (description != null) contentDescription = description }
-            .alpha(if (enabled) 1f else 0.45f),
+            .dimmed(!enabled),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -381,12 +381,15 @@ internal fun ModernIconKey(
             .background(face)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description }
-            .alpha(if (enabled) 1f else 0.45f),
+            .dimmed(!enabled),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, Modifier.size(23.dp), contentColor)
     }
 }
+
+/** Always a layer, unlike alpha(): without one, the clipped face of a key can vanish when the key becomes enabled. */
+internal fun Modifier.dimmed(dim: Boolean): Modifier = graphicsLayer { alpha = if (dim) 0.45f else 1f }
 
 @Composable
 private fun KeyLabel(label: String, style: TextStyle, modifier: Modifier = Modifier) {

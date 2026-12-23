@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -775,7 +774,7 @@ private fun GlassKeys(main: KnobAction, left: SideAction?, right: SideAction?, n
                 .keyFace(KeyTone.Neutral, pressed)
                 .clickable(interaction, ripple(), enabled = main.enabled, role = Role.Button, onClick = main.onClick)
                 .clearAndSetSemantics { contentDescription = main.description }
-                .alpha(if (main.enabled) 1f else 0.45f),
+                .dimmed(!main.enabled),
             Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             Alignment.CenterVertically,
         ) {
@@ -810,7 +809,7 @@ private fun RowScope.GlassSideKey(action: SideAction, narrow: Boolean) {
                 contentDescription = action.description
                 action.selected?.let { selected = it }
             }
-            .alpha(if (action.enabled) 1f else 0.45f),
+            .dimmed(!action.enabled),
         Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         Alignment.CenterHorizontally,
     ) {

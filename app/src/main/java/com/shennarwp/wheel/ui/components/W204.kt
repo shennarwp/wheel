@@ -27,7 +27,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -832,7 +831,7 @@ private fun RowScope.SideKey(action: SideAction, knobSize: Dp, isLeft: Boolean) 
                 action.selected?.let { selected = it }
             }
             .padding(start = if (isLeft) 0.dp else knobSize / 2, end = if (isLeft) knobSize / 2 else 0.dp)
-            .alpha(if (action.enabled) 1f else 0.45f),
+            .dimmed(!action.enabled),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
     ) {
@@ -859,7 +858,7 @@ private fun Knob(action: KnobAction, size: Dp) {
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.offset(y = if (pressed) 1.dp else 0.dp).alpha(if (action.enabled) 1f else 0.45f),
+            Modifier.offset(y = if (pressed) 1.dp else 0.dp).dimmed(!action.enabled),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(size * 0.05f),
         ) {
