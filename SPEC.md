@@ -92,7 +92,7 @@ A sudden jump otherwise corrupts distance, max speed, elevation, countries, and 
 - **Home/dashboard:** 30-day distance dial, all-time distance, recent trips, and Start trip (or Open recording and Stop while recording).
 - **Recording:** speedometer with odometer, trip distance and threshold marks; elevation and GPS accuracy; elapsed time; status lamps; live map as an alternative view.
 - **Trip detail:** route map with replay; avg/max speed, elevation, start/end address, **duration vs ETA**; speed & elevation charts; time-in-speed-bucket histogram; post-trip over-speed summary (over-limit time/distance, max overage); **Replay** (animated marker, scrubber, 1–16×, synced graphs).
-- **Stats:** all-time/period, per vehicle, countries, median duration/distance, time-of-day/weekday histogram, You-vs-ETA (Δ and %), longest trip.
+- **Stats:** all-time/period, average and maximum speed, per vehicle, countries, median duration/distance, time-of-day/weekday histogram, You-vs-ETA (Δ and %), longest trip.
 - **Vehicles:** CRUD (make, model, year, plate, nickname, fuel, odometer, notes, photo); each recorded trip advances the odometer of its vehicle; default vehicle; assign trip→vehicle.
 - **Settings:** speed thresholds, triggers, auto-stop delay, GPS filtering sensitivity, backup/restore, battery-help, map provider.
 

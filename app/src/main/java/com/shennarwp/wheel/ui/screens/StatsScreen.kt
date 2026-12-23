@@ -17,16 +17,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.Caption
-import com.shennarwp.wheel.ui.components.CountDrums
-import com.shennarwp.wheel.ui.components.DistanceDrums
-import com.shennarwp.wheel.ui.components.DrumSize
 import com.shennarwp.wheel.ui.components.EtaTrendChart
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.PageTitle
+import com.shennarwp.wheel.ui.components.PeriodSpeedometer
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.StartHourDial
@@ -58,11 +57,18 @@ fun StatsScreen(repository: WheelRepository) {
     val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository, dataVersion) {
         value = repository.listVehicles()
     }
-    StatsContent(trips, vehicles)
+    val thresholds by produceState(SpeedThresholds(), repository) {
+        value = runCatching { repository.loadSettings().speedThresholds }.getOrDefault(SpeedThresholds())
+    }
+    StatsContent(trips, vehicles, thresholds)
 }
 
 @Composable
-internal fun StatsContent(allTrips: List<Trip>?, vehicles: List<Vehicle>) {
+internal fun StatsContent(
+    allTrips: List<Trip>?,
+    vehicles: List<Vehicle>,
+    thresholds: SpeedThresholds = SpeedThresholds(),
+) {
     var period by rememberSaveable { mutableStateOf(StatsPeriod.All) }
     val trips = remember(allTrips, period) {
         val cutoff = period.days?.let { System.currentTimeMillis() - it * 24 * 60 * 60 * 1000 } ?: Long.MIN_VALUE
@@ -99,19 +105,7 @@ internal fun StatsContent(allTrips: List<Trip>?, vehicles: List<Vehicle>) {
             }
         },
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column {
-                Caption("Total distance, km", Modifier.padding(bottom = 6.dp))
-                DistanceDrums(trips.sumOf { it.meters }, digits = 6, size = DrumSize.Large)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Caption("Trips", Modifier.padding(bottom = 6.dp))
-                CountDrums(trips.size.toLong(), DrumSize.Large, formatCount(trips.size, "trip"), digits = 2)
-            }
-        }
+        PeriodSpeeds(trips, thresholds, Modifier.padding(top = 16.dp))
         if (allTrips != null && trips.isEmpty()) {
             Caption(
                 if (allTrips.isEmpty()) "Your statistics appear here after the first trip." else "No trips in this period.",
@@ -125,6 +119,22 @@ internal fun StatsContent(allTrips: List<Trip>?, vehicles: List<Vehicle>) {
 }
 
 private val Trip.meters: Double get() = stats?.distanceMeters ?: 0.0
+
+@Composable
+private fun PeriodSpeeds(trips: List<Trip>, thresholds: SpeedThresholds, modifier: Modifier = Modifier) {
+    val stats = trips.mapNotNull { it.stats }
+    // Total distance over total time, so that long trips count for more.
+    val timed = stats.filter { it.durationSeconds > 0.0 }
+    val seconds = timed.sumOf { it.durationSeconds }
+    PeriodSpeedometer(
+        averageKmh = if (seconds > 0.0) timed.sumOf { it.distanceMeters } / seconds * 3.6 else 0.0,
+        maximumKmh = stats.maxOfOrNull { it.maxSpeedKmh } ?: 0.0,
+        totalMeters = trips.sumOf { it.meters },
+        trips = trips.size,
+        thresholdsKmh = thresholds.thresholdsKmh,
+        modifier = modifier.fillMaxWidth(),
+    )
+}
 
 @Composable
 private fun StartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>) {

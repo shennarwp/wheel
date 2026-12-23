@@ -345,6 +345,26 @@ private fun InstrumentScope.townMark(cx: Float, cy: Float, outer: Float, length:
     hatch(cx, cy, outer - length * 0.05f, length * 0.9f, from + 1.4f, to - 1.9f, stripes = 5)
 }
 
+/** Everything the large speedometers share: the scale, the threshold marks and the odometer. */
+private fun InstrumentScope.speedometerFace(thresholdsKmh: List<Double>, odometerKm: Double?) {
+    for (kmh in 20..220 step 10) {
+        val angle = speedAngle(kmh.toDouble())
+        val major = kmh % 20 == 0
+        tick(175f, 175f, 166f, if (major) 22f else 14f, angle, if (major) 6f else 3f)
+        if (major) scaleLabel(kmh.toString(), 175f, 175f, 113f, angle, 23f)
+    }
+    townMark(175f, 175f, 166f, 22f, 6f)
+    thresholdsKmh.filter { it in 20.0..220.0 }.forEach { threshold ->
+        val angle = speedAngle(threshold)
+        tick(175f, 175f, 141f, 9f, angle - 1.1f, 2f, WheelColors.Yellow)
+        tick(175f, 175f, 141f, 9f, angle + 1.1f, 2f, WheelColors.Yellow)
+    }
+    if (odometerKm != null) {
+        label("km", 175f, 103f, 13f)
+        centeredDrums(odometerKm.toLong().toString().padStart(6, '0'), false, 111f)
+    }
+}
+
 /** The main speedometer. The yellow marks show the speed thresholds from Settings. */
 @Composable
 fun Speedometer(
@@ -363,26 +383,47 @@ fun Speedometer(
         append("trip ${tenths / 10.0} km")
     }
     Dial(350f, description, modifier) {
-        for (kmh in 20..220 step 10) {
-            val angle = speedAngle(kmh.toDouble())
-            val major = kmh % 20 == 0
-            tick(175f, 175f, 166f, if (major) 22f else 14f, angle, if (major) 6f else 3f)
-            if (major) scaleLabel(kmh.toString(), 175f, 175f, 113f, angle, 23f)
-        }
-        townMark(175f, 175f, 166f, 22f, 6f)
-        thresholdsKmh.filter { it in 20.0..220.0 }.forEach { threshold ->
-            val angle = speedAngle(threshold)
-            tick(175f, 175f, 141f, 9f, angle - 1.1f, 2f, WheelColors.Yellow)
-            tick(175f, 175f, 141f, 9f, angle + 1.1f, 2f, WheelColors.Yellow)
-        }
-        if (odometerKm != null) {
-            label("km", 175f, 103f, 13f)
-            centeredDrums(odometerKm.toLong().toString().padStart(6, '0'), false, 111f)
-        }
+        speedometerFace(thresholdsKmh, odometerKm)
         centeredDrums(tenths.toString().padStart(4, '0'), true, 209f)
         label(speedText, 175f, 299f, 56f, bold = true)
         label("km/h", 175f, 323f, 16f)
         needle(175f, 175f, needle.value, 150f, 8f, 4f)
+        hub(175f, 175f, 19f)
+    }
+}
+
+/**
+ * The main speedometer for a whole period: average speed in white, maximum speed in amber, with the total
+ * distance on the odometer and the number of trips on the trip counter.
+ */
+@Composable
+fun PeriodSpeedometer(
+    averageKmh: Double,
+    maximumKmh: Double,
+    totalMeters: Double,
+    trips: Int,
+    thresholdsKmh: List<Double>,
+    modifier: Modifier = Modifier,
+) {
+    val average = rememberNeedle(speedAngle(averageKmh), SPEED_REST)
+    val maximum = rememberNeedle(speedAngle(maximumKmh), SPEED_REST)
+    val averageText = averageKmh.roundToInt().toString()
+    val maximumText = maximumKmh.roundToInt().toString()
+    val totalKm = totalMeters / 1_000.0
+    val tripsLabel = if (trips == 1) "trip" else "trips"
+    val description = "Average speed $averageText km/h, maximum speed $maximumText km/h. " +
+        "Total distance ${totalKm.toLong()} km, $trips $tripsLabel"
+    Dial(350f, description, modifier) {
+        speedometerFace(thresholdsKmh, totalKm)
+        centeredDrums(trips.toString().padStart(4, '0'), false, 209f)
+        label(tripsLabel, 175f, 252f, 13f)
+        label(averageText, 139f, 291f, 36f, bold = true)
+        label("avg", 139f, 307f, 13f)
+        label(maximumText, 211f, 291f, 36f, bold = true, color = WheelColors.Amber)
+        label("max", 211f, 307f, 13f, color = WheelColors.Amber)
+        label("km/h", 175f, 325f, 14f)
+        needle(175f, 175f, average.value, 142f, 7f, 3.5f, WheelColors.Ink)
+        needle(175f, 175f, maximum.value, 150f, 8f, 4f)
         hub(175f, 175f, 19f)
     }
 }
