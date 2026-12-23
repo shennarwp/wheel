@@ -18,12 +18,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -51,21 +53,29 @@ import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
+import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SmallKeyText
 import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.components.TripRow
+import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.rowBackground
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
+import com.shennarwp.wheel.ui.formatMonth
 import com.shennarwp.wheel.ui.formatTripDate
-import com.shennarwp.wheel.ui.formatTripMonth
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
+import com.shennarwp.wheel.ui.theme.WheelType
+import com.shennarwp.wheel.ui.tripMonth
 import com.shennarwp.wheel.ui.tripTitle
+import java.time.Month
+import java.time.YearMonth
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -150,7 +160,10 @@ internal fun AllTripsContent(
     onRestore: (() -> Unit)? = null,
 ) {
     var deleting by remember { mutableStateOf<Trip?>(null) }
-    val months = remember(trips) { trips.orEmpty().groupBy { formatTripMonth(it) } }
+    val months = remember(trips) { trips.orEmpty().groupBy(::tripMonth) }
+    val scope = rememberCoroutineScope()
+    val grid = rememberLazyGridState()
+    var choosingMonth by rememberSaveable { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -162,7 +175,12 @@ internal fun AllTripsContent(
     ) {
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
             BackHeader(title, onBack) {
-                if (onRestore != null) IconKeyTray { IconKey(WheelIcons.Undo, "Restore trips", onRestore) }
+                if (onRestore != null || months.size > 1) {
+                    IconKeyTray {
+                        if (months.size > 1) IconKey(WheelIcons.Calendar, "Go to month", { choosingMonth = true })
+                        if (onRestore != null) IconKey(WheelIcons.Undo, "Restore trips", onRestore)
+                    }
+                }
             }
         }
         error?.let { Caption(it, Modifier.padding(vertical = 6.dp), WheelColors.RedInk) }
@@ -170,14 +188,16 @@ internal fun AllTripsContent(
         val columns = if (isLandscape()) 2 else 1
         LazyVerticalGrid(
             GridCells.Fixed(columns),
+            state = grid,
             contentPadding = PaddingValues(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else 24.dp),
         ) {
             months.forEach { (month, monthTrips) ->
-                item(key = month, span = { GridItemSpan(maxLineSpan) }) {
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp), Arrangement.spacedBy(12.dp)) {
-                        SectionTitle(month, Modifier.weight(1f).alignByBaseline())
+                stickyHeader(key = month.toString()) {
+                    // The trips scroll away behind it.
+                    Row(Modifier.fillMaxWidth().then(rowBackground()).padding(top = 6.dp, bottom = 4.dp), Arrangement.spacedBy(12.dp)) {
+                        SectionTitle(formatMonth(month), Modifier.weight(1f).alignByBaseline())
                         val distance = formatDistance(monthTrips.sumOf { it.stats?.distanceMeters ?: 0.0 })
                         Caption("${formatCount(monthTrips.size, "trip")}, $distance", Modifier.alignByBaseline())
                     }
@@ -198,6 +218,19 @@ internal fun AllTripsContent(
         }
     }
 
+    if (choosingMonth && months.isNotEmpty()) {
+        // Every month takes one place for its heading and one for each of its trips.
+        val headings = months.values.runningFold(0) { index, monthTrips -> index + 1 + monthTrips.size }
+        MonthSheet(
+            tripCounts = months.mapValues { it.value.size },
+            current = months.keys.elementAt(headings.indexOfLast { it <= grid.firstVisibleItemIndex }.coerceIn(0, months.size - 1)),
+            onSelect = { month ->
+                choosingMonth = false
+                scope.launch { grid.scrollToItem(headings[months.keys.indexOf(month)]) }
+            },
+            onDismiss = { choosingMonth = false },
+        )
+    }
     deleting?.let { trip ->
         DeleteTripDialog(
             trip = trip,
@@ -207,6 +240,46 @@ internal fun AllTripsContent(
             },
             onDismiss = { deleting = null },
         )
+    }
+}
+
+/** Steps through the years that have trips. Months without trips can't be chosen. */
+@Composable
+private fun MonthSheet(tripCounts: Map<YearMonth, Int>, current: YearMonth, onSelect: (YearMonth) -> Unit, onDismiss: () -> Unit) {
+    val years = tripCounts.keys.map { it.year }.distinct().sorted()
+    var year by rememberSaveable { mutableIntStateOf(current.year) }
+    val earlier = years.lastOrNull { it < year }
+    val later = years.firstOrNull { it > year }
+    WheelSheet("Go to month", onDismiss) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            IconKeyTray {
+                IconKey(WheelIcons.ChevronBack, "Earlier year", { earlier?.let { year = it } }, enabled = earlier != null)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(year.toString(), style = WheelType.Figure)
+                Caption(formatCount(tripCounts.filterKeys { it.year == year }.values.sum(), "trip"))
+            }
+            IconKeyTray {
+                IconKey(WheelIcons.Chevron, "Later year", { later?.let { year = it } }, enabled = later != null)
+            }
+        }
+        Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(10.dp)) {
+            Month.entries.chunked(if (isLandscape()) 6 else 4).forEach { row ->
+                KeyTray(Modifier.fillMaxWidth()) {
+                    row.forEach { name ->
+                        val month = YearMonth.of(year, name)
+                        LabelKey(
+                            name.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
+                            { onSelect(month) },
+                            Modifier.weight(1f),
+                            tone = if (month == current) KeyTone.Primary else KeyTone.Neutral,
+                            height = 50.dp,
+                            enabled = month in tripCounts,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

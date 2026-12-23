@@ -5,6 +5,7 @@ import com.shennarwp.wheel.core.model.Vehicle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -71,10 +72,10 @@ fun formatMoment(utcMs: Long, today: LocalDate = LocalDate.now()): String {
     return DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH).format(time)
 }
 
-fun formatTripMonth(trip: Trip, today: LocalDate = LocalDate.now()): String {
-    val start = tripStart(trip)
-    return DateTimeFormatter.ofPattern(if (start.year == today.year) "MMMM" else "MMMM yyyy", Locale.ENGLISH).format(start)
-}
+fun tripMonth(trip: Trip): YearMonth = YearMonth.from(tripStart(trip))
+
+fun formatMonth(month: YearMonth, today: LocalDate = LocalDate.now()): String =
+    DateTimeFormatter.ofPattern(if (month.year == today.year) "MMMM" else "MMMM yyyy", Locale.ENGLISH).format(month)
 
 fun formatSeconds(seconds: Int): String =
     if (seconds >= 60 && seconds % 60 == 0) "${seconds / 60} min" else "$seconds s"
