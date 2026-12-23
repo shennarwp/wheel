@@ -33,6 +33,7 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.components.SwitchRow
@@ -192,9 +193,10 @@ internal fun BackupContent(
     WheelPage(
         header = { BackHeader("Backup and import", onBack) },
         second = {
-            SectionTitle("Import from other apps", Modifier.padding(top = 28.dp))
-            LinkRow("GPX files", "One or more files, or a ZIP", onImportGpx, enabled = !busy)
-            LinkRow("Fuelio backup", "Vehicles and trip tracks", onImportFuelio, divider = false, enabled = !busy)
+            Section("Import from other apps", Modifier.padding(top = 28.dp)) {
+                LinkRow("GPX files", "One or more files, or a ZIP", onImportGpx, enabled = !busy, icon = WheelIcons.Map)
+                LinkRow("Fuelio backup", "Vehicles and trip tracks", onImportFuelio, divider = false, enabled = !busy, icon = WheelIcons.Car)
+            }
             Caption(
                 "Trips you already have are skipped. Fuel and cost logs from Fuelio are not imported.",
                 Modifier.padding(top = 12.dp),
@@ -208,17 +210,18 @@ internal fun BackupContent(
             StackedKey("Export backup", WheelIcons.Upload, onExport, Modifier.weight(1f), enabled = !busy)
             StackedKey("Restore backup", WheelIcons.Download, onRestore, Modifier.weight(1f), enabled = !busy)
         }
-        SectionTitle("Automatic backup", Modifier.padding(top = 28.dp))
-        val isOn = autoBackup.folder != null
-        SwitchRow(
-            title = "Every week",
-            subtitle = "To a folder you choose",
-            icon = WheelIcons.Automatic,
-            checked = isOn,
-            onCheckedChange = onAutoBackup,
-            divider = isOn,
-        )
-        if (isOn) LinkRow("Folder", autoBackup.folderName, onFolder, divider = false)
+        Section("Automatic backup", Modifier.padding(top = 28.dp)) {
+            val isOn = autoBackup.folder != null
+            SwitchRow(
+                title = "Every week",
+                subtitle = "To a folder you choose",
+                icon = WheelIcons.Automatic,
+                checked = isOn,
+                onCheckedChange = onAutoBackup,
+                divider = isOn,
+            )
+            if (isOn) LinkRow("Folder", autoBackup.folderName, onFolder, divider = false, icon = WheelIcons.Download)
+        }
         Caption(
             autoBackupStatus(autoBackup),
             Modifier.padding(top = 8.dp),

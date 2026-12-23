@@ -23,6 +23,7 @@ object WheelIcons {
     val Dial = line("M4.5 17a9 9 0 1 1 15 0M12 14l4-5")
     val Download = line("M12 4v11M7 11l5 5 5-5M5 20h14")
     val Edit = line("M4 20l1-4L16 5l3 3L8 19z")
+    val Expand = line("M6 9.5l6 6 6-6")
     val Faster = line("M4 6l7 6-7 6zM13 6l7 6-7 6z")
     val Gps = line("M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 3v4M12 17v4M3 12h4M17 12h4")
     val Home = line("M4 11l8-7 8 7v9h-5v-6H9v6H4z")

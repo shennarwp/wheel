@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,10 +37,14 @@ import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 import com.shennarwp.wheel.ui.tripTitle
 import kotlin.math.cos
 import kotlin.math.max
+
+/** Trips are cards of their own in the modern designs. */
+private val TripShape = RoundedCornerShape(18.dp)
 
 @Composable
 fun TripRow(
@@ -53,6 +58,22 @@ fun TripRow(
 ) {
     val route by produceState(trip.segments, trip) {
         value = trip.segments.ifEmpty { runCatching { loadRoute(trip.id) }.getOrDefault(emptyList()) }
+    }
+    if (ClusterStyle.isModern) {
+        Row(
+            modifier.fillMaxWidth().heightIn(min = 78.dp).card(TripShape).clickable(role = Role.Button, onClick = onClick).padding(start = 8.dp, end = 12.dp),
+            Arrangement.spacedBy(if (hasNarrowColumns()) 8.dp else 12.dp),
+            Alignment.CenterVertically,
+        ) {
+            RouteThumbnail(route)
+            Column(Modifier.weight(1f)) {
+                Text(tripTitle(trip), style = WheelType.BodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Caption(date)
+            }
+            DistanceDrums(trip.stats?.distanceMeters ?: 0.0, digits = 4, size = DrumSize.Small)
+            if (!hasNarrowColumns()) Icon(WheelIcons.Chevron, contentDescription = null, Modifier.size(18.dp), WheelColors.Muted)
+        }
+        return
     }
     Row(
         modifier = modifier
@@ -111,6 +132,15 @@ internal fun TripTile(trip: Trip, date: String, loadRoute: suspend (String) -> L
 @Composable
 private fun RouteThumbnail(route: List<TrackSegment>) {
     val lines = remember(route) { thumbnailLines(route) }
+    if (ClusterStyle.isModern) {
+        val hasRoute = lines.isNotEmpty() || route.any { it.points.isNotEmpty() }
+        Canvas(Modifier.size(if (hasNarrowColumns()) 60.dp else 88.dp, 60.dp).clip(RoundedCornerShape(12.dp)).background(WheelColors.Tile)) {
+            // The pin at the end needs room above it.
+            val reach = minOf(size.width - 26.dp.toPx(), (size.height - 28.dp.toPx()) * ASPECT)
+            if (hasRoute) drawRouteTile(lines) { center + it * reach + Offset(0f, 5.dp.toPx()) }
+        }
+        return
+    }
     val shape = RoundedCornerShape(6.dp)
     Canvas(
         Modifier

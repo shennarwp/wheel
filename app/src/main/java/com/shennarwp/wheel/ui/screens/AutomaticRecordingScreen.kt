@@ -36,10 +36,13 @@ import com.shennarwp.wheel.triggers.RecordingAutomation
 import com.shennarwp.wheel.triggers.pairedBluetoothDevices
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.LocalSharedWheelPanel
+import com.shennarwp.wheel.ui.components.MenuRow
+import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
@@ -50,6 +53,7 @@ import com.shennarwp.wheel.ui.formatSeconds
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.DisplayFont
+import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 
@@ -174,40 +178,46 @@ internal fun AutomaticRecordingContent(
     WheelPage(
         header = { BackHeader("Automatic recording", onBack) },
         second = {
-            SectionTitle("Stop", Modifier.padding(top = 20.dp, bottom = 10.dp))
+            SectionTitle("Stop", Modifier.padding(top = 20.dp, bottom = if (ClusterStyle.isModern) 6.dp else 10.dp))
             val w206 = ClusterStyle.isW206
-            CompositionLocalProvider(LocalSharedWheelPanel provides w206) {
-                Row(
-                    Modifier.fillMaxWidth().then(if (w206) Modifier.wheelPanel(3) else Modifier),
-                    horizontalArrangement = Arrangement.spacedBy(if (w206) 0.dp else 12.dp),
-                ) {
-                    TimingWheel(
-                        "After disconnect",
-                        disconnectChoices,
-                        triggers.autoStopDelaySeconds,
-                        Modifier.weight(1f),
-                        read = { it.autoStopDelaySeconds },
-                        write = { settings, seconds -> settings.copy(autoStopDelaySeconds = seconds ?: 0) },
-                        onUpdate = onUpdate,
-                    )
-                    TimingWheel(
-                        "When stationary",
-                        stationaryChoices,
-                        triggers.stationaryStopSeconds,
-                        Modifier.weight(1f),
-                        read = { it.stationaryStopSeconds },
-                        write = { settings, seconds -> settings.copy(stationaryStopSeconds = seconds) },
-                        onUpdate = onUpdate,
-                    )
-                    TimingWheel(
-                        "Discard window",
-                        discardChoices,
-                        triggers.discardWindowSeconds,
-                        Modifier.weight(1f),
-                        read = { it.discardWindowSeconds },
-                        write = { settings, seconds -> settings.copy(discardWindowSeconds = seconds ?: 0) },
-                        onUpdate = onUpdate,
-                    )
+            val timings = @Composable { wheel: Modifier ->
+                TimingChoice(
+                    "After disconnect",
+                    disconnectChoices,
+                    triggers.autoStopDelaySeconds,
+                    wheel,
+                    read = { it.autoStopDelaySeconds },
+                    write = { settings, seconds -> settings.copy(autoStopDelaySeconds = seconds ?: 0) },
+                    onUpdate = onUpdate,
+                )
+                TimingChoice(
+                    "When stationary",
+                    stationaryChoices,
+                    triggers.stationaryStopSeconds,
+                    wheel,
+                    read = { it.stationaryStopSeconds },
+                    write = { settings, seconds -> settings.copy(stationaryStopSeconds = seconds) },
+                    onUpdate = onUpdate,
+                )
+                TimingChoice(
+                    "Discard window",
+                    discardChoices,
+                    triggers.discardWindowSeconds,
+                    wheel,
+                    read = { it.discardWindowSeconds },
+                    write = { settings, seconds -> settings.copy(discardWindowSeconds = seconds ?: 0) },
+                    onUpdate = onUpdate,
+                    divider = false,
+                )
+            }
+            if (ClusterStyle.isModern) {
+                Group { timings(Modifier) }
+            } else {
+                CompositionLocalProvider(LocalSharedWheelPanel provides w206) {
+                    Row(
+                        Modifier.fillMaxWidth().then(if (w206) Modifier.wheelPanel(3) else Modifier),
+                        horizontalArrangement = Arrangement.spacedBy(if (w206) 0.dp else 12.dp),
+                    ) { timings(Modifier.weight(1f)) }
                 }
             }
 
@@ -218,7 +228,7 @@ internal fun AutomaticRecordingContent(
             )
             Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("wheel://record/start", "wheel://record/stop").forEach { link ->
-                    val shape = RoundedCornerShape(if (w206) 12.dp else 8.dp)
+                    val shape = RoundedCornerShape(if (w206 || ClusterStyle.isModern) 12.dp else 8.dp)
                     Text(
                         link,
                         fontFamily = if (ClusterStyle.isW204) DisplayFont else FontFamily.Monospace,
@@ -226,8 +236,8 @@ internal fun AutomaticRecordingContent(
                         lineHeight = 18.sp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(WheelColors.Well, shape)
-                            .border(1.dp, WheelColors.Divider, shape)
+                            .background(if (ClusterStyle.isModern) ModernColors.Tonal else WheelColors.Well, shape)
+                            .then(if (ClusterStyle.isModern) Modifier else Modifier.border(1.dp, WheelColors.Divider, shape))
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                     )
                 }
@@ -241,23 +251,29 @@ internal fun AutomaticRecordingContent(
             }
         },
     ) {
-        SectionTitle("Start", Modifier.padding(top = 18.dp))
-        LinkRow("Setup check", setupSummary, onSetupCheck)
-        TriggerSwitches(triggers, onTriggers)
+        Section("Start", Modifier.padding(top = 18.dp)) {
+            LinkRow("Setup check", setupSummary, onSetupCheck, icon = WheelIcons.Check)
+            TriggerSwitches(triggers, onTriggers, lastDivider = !ClusterStyle.isModern)
+        }
         KeyTray(Modifier.edgeToEdge().fillMaxWidth().padding(top = 12.dp)) {
             LabelKey("Add car Bluetooth device", onAddDevice, Modifier.weight(1f), WheelIcons.Plus, height = 50.dp)
         }
-        triggers.carBluetoothDeviceIds.forEachIndexed { index, address ->
-            val car = triggers.car(address)
-            val vehicle = vehicles.firstOrNull { it.id == car.vehicleId }?.let(::formatVehicleName) ?: "Default vehicle"
-            LinkRow(car.name ?: address, vehicle, { onCar(address) }, divider = index < triggers.carBluetoothDeviceIds.lastIndex)
+        if (triggers.carBluetoothDeviceIds.isNotEmpty()) {
+            Group(Modifier.padding(top = 10.dp)) {
+                triggers.carBluetoothDeviceIds.forEachIndexed { index, address ->
+                    val car = triggers.car(address)
+                    val vehicle = vehicles.firstOrNull { it.id == car.vehicleId }?.let(::formatVehicleName) ?: "Default vehicle"
+                    LinkRow(car.name ?: address, vehicle, { onCar(address) }, divider = index < triggers.carBluetoothDeviceIds.lastIndex, icon = WheelIcons.Bluetooth)
+                }
+            }
         }
         message?.let { Caption(it, Modifier.padding(top = 8.dp), WheelColors.Ink) }
     }
 }
 
+/** A wheel, or a row with a menu in the modern designs. */
 @Composable
-private fun TimingWheel(
+private fun TimingChoice(
     label: String,
     choices: List<Int?>,
     seconds: Int?,
@@ -265,11 +281,16 @@ private fun TimingWheel(
     read: (TriggerSettings) -> Int?,
     write: (TriggerSettings, Int?) -> TriggerSettings,
     onUpdate: ((TriggerSettings) -> TriggerSettings) -> Unit,
+    divider: Boolean = true,
 ) {
     // Older versions accepted any number, so the current value joins the list. "Off" (null) stays first.
     fun options(value: Int?) = (choices + value).distinct().sortedBy { it ?: -1 }
     fun text(value: Int?) = if (value == null) "Off" else formatSeconds(value)
     val options = remember(seconds) { options(seconds) }
+    if (ClusterStyle.isModern) {
+        MenuRow(label, options, seconds, ::text, divider) { chosen -> onUpdate { write(it, chosen) } }
+        return
+    }
     val index = options.indexOf(seconds)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Thumbwheel(

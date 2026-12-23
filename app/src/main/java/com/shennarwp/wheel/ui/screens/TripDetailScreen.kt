@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.model.LatLng
@@ -48,18 +51,21 @@ import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.BackKey
 import com.shennarwp.wheel.ui.components.CancelAndSaveKeys
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.CardShape
 import com.shennarwp.wheel.ui.components.ControlBar
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
 import com.shennarwp.wheel.ui.components.FullScreenDialog
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
+import com.shennarwp.wheel.ui.components.Key
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.ReplayRuler
 import com.shennarwp.wheel.ui.components.RouteMap
+import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SideAction
@@ -73,6 +79,7 @@ import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.WheelTextField
 import com.shennarwp.wheel.ui.components.buildReplayTimeline
+import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.elevationChartSeries
 import com.shennarwp.wheel.ui.components.isLandscape
@@ -88,6 +95,7 @@ import com.shennarwp.wheel.ui.formatSpeed
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -307,12 +315,15 @@ internal fun TripDetailContent(
         },
         coversHero = titleHidden,
         second = {
-            SectionTitle("Speed, km/h", Modifier.padding(top = 12.dp, bottom = 4.dp))
-            TimeChart(speedSeries, "Speed over trip time", fixedMinY = 0.0, cursorX = frame?.realSeconds)
-            SectionTitle("Elevation, m", Modifier.padding(top = 16.dp, bottom = 4.dp))
-            TimeChart(elevationSeries, "Elevation over trip time", cursorX = frame?.realSeconds)
-            SectionTitle("Time by speed, km/h", Modifier.padding(top = 16.dp))
-            SpeedBuckets(stats.timeInSpeedBuckets, Modifier.padding(top = 4.dp))
+            Section("Speed, km/h", Modifier.padding(top = 12.dp, bottom = 4.dp), titleOnCard = true) {
+                TimeChart(speedSeries, "Speed over trip time", fixedMinY = 0.0, cursorX = frame?.realSeconds)
+            }
+            Section("Elevation, m", Modifier.padding(top = 16.dp, bottom = 4.dp), titleOnCard = true) {
+                TimeChart(elevationSeries, "Elevation over trip time", cursorX = frame?.realSeconds)
+            }
+            Section("Time by speed, km/h", Modifier.padding(top = 16.dp), titleOnCard = true) {
+                SpeedBuckets(stats.timeInSpeedBuckets, Modifier.padding(top = 4.dp))
+            }
             TripDetails(trip, stats, vehicles)
             OverspeedDetails(trip)
         },
@@ -360,7 +371,7 @@ internal fun TripDetailContent(
         }
 
         if (!hasHero) {
-            val mapShape = RoundedCornerShape(10.dp)
+            val mapShape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
             map(
                 Modifier
                     .padding(top = 12.dp)
@@ -374,7 +385,7 @@ internal fun TripDetailContent(
         }
         replayControls()
         Row(
-            Modifier.padding(top = 16.dp),
+            Modifier.padding(top = if (ClusterStyle.isModern) 12.dp else 16.dp).then(if (ClusterStyle.isModern) Modifier.card().padding(horizontal = 14.dp, vertical = 10.dp) else Modifier),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -384,6 +395,7 @@ internal fun TripDetailContent(
                 ClusterDesign.W201 -> null to null
                 ClusterDesign.W204 -> WheelColors.Ink to WheelColors.Accent
                 ClusterDesign.W206 -> WheelColors.Yellow to WheelColors.Green
+                ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> WheelColors.Accent to ModernColors.Second
             }
             Column(Modifier.weight(if (ClusterStyle.isW201) 1f else 1.2f)) {
                 ValueRow("Average", formatSpeed(stats.avgSpeedKmh), marker = averageInk)
@@ -502,6 +514,30 @@ private fun ReplayControls(
 ) {
     val rates = listOf(1, 2, 4, 8, 16)
     val index = rates.indexOf(rate).coerceAtLeast(0)
+    if (ClusterStyle.isModern) {
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Key(
+                onPlayPause,
+                Modifier.size(52.dp),
+                KeyTone.Primary,
+                description = if (playing) "Pause replay" else "Play replay",
+            ) { Icon(if (playing) WheelIcons.Pause else WheelIcons.Play, contentDescription = null, Modifier.size(22.dp)) }
+            Column(Modifier.weight(1f)) {
+                ReplayRuler(seconds, totalSeconds, onSeek)
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    Caption(formatDuration(seconds), color = WheelColors.Ink)
+                    Caption(formatDuration(totalSeconds))
+                }
+            }
+            // Back to normal speed after the fastest one.
+            Key(
+                { onRate(rates[(index + 1) % rates.size]) },
+                Modifier.size(60.dp, 44.dp),
+                description = "Replay speed ${rates[index]}×",
+            ) { Text("${rates[index]}×", Modifier.clearAndSetSemantics {}, style = WheelType.BodyBold, maxLines = 1) }
+        }
+        return
+    }
     if (!ClusterStyle.isW201) {
         Column(Modifier.padding(top = 8.dp)) {
             ReplayRuler(seconds, totalSeconds, onSeek)
@@ -564,42 +600,44 @@ private fun ReplayControls(
 
 @Composable
 private fun TripDetails(trip: Trip, stats: TripStats, vehicles: List<Vehicle>) {
-    SectionTitle("Details", Modifier.padding(top = 16.dp))
-    ValueRow("From", trip.startAddress ?: "Not looked up")
-    ValueRow("To", trip.endAddress ?: "Not looked up")
-    if (trip.countries.isNotEmpty()) ValueRow("Countries", trip.countries.joinToString(", "))
-    val vehicle = when (val id = trip.vehicleId) {
-        null -> "None"
-        else -> vehicles.firstOrNull { it.id == id }?.let(::formatVehicleName) ?: "Deleted vehicle"
-    }
-    ValueRow("Vehicle", vehicle)
-    val eta = trip.etaSeconds
-    if (eta == null) {
-        ValueRow("ETA", "Not computed", divider = false)
-    } else {
-        ValueRow("ETA", formatDuration(eta.toDouble()))
-        val difference = stats.durationSeconds - eta
-        val percent = if (eta > 0) String.format(Locale.ROOT, " (%+.0f%%)", difference / eta * 100.0) else ""
-        ValueRow("Against the ETA", formatSignedDuration(difference) + percent, divider = false)
+    Section("Details", Modifier.padding(top = 16.dp), titleOnCard = true) {
+        ValueRow("From", trip.startAddress ?: "Not looked up")
+        ValueRow("To", trip.endAddress ?: "Not looked up")
+        if (trip.countries.isNotEmpty()) ValueRow("Countries", trip.countries.joinToString(", "))
+        val vehicle = when (val id = trip.vehicleId) {
+            null -> "None"
+            else -> vehicles.firstOrNull { it.id == id }?.let(::formatVehicleName) ?: "Deleted vehicle"
+        }
+        ValueRow("Vehicle", vehicle)
+        val eta = trip.etaSeconds
+        if (eta == null) {
+            ValueRow("ETA", "Not computed", divider = false)
+        } else {
+            ValueRow("ETA", formatDuration(eta.toDouble()))
+            val difference = stats.durationSeconds - eta
+            val percent = if (eta > 0) String.format(Locale.ROOT, " (%+.0f%%)", difference / eta * 100.0) else ""
+            ValueRow("Against the ETA", formatSignedDuration(difference) + percent, divider = false)
+        }
     }
 }
 
 @Composable
 private fun OverspeedDetails(trip: Trip) {
     val overspeed = trip.overspeed ?: return
-    SectionTitle("Over the speed limit", Modifier.padding(top = 16.dp))
-    if (overspeed.analyzedSeconds <= 0.0) {
-        Caption("No roads on this trip have a speed limit in the data.", Modifier.padding(top = 4.dp))
-        return
+    Section("Over the speed limit", Modifier.padding(top = 16.dp), titleOnCard = true) {
+        if (overspeed.analyzedSeconds <= 0.0) {
+            Caption("No roads on this trip have a speed limit in the data.", Modifier.padding(top = 4.dp))
+            return@Section
+        }
+        ValueRow("Time", formatDuration(overspeed.overLimitSeconds))
+        ValueRow("Distance", formatDistance(overspeed.overLimitDistanceMeters))
+        ValueRow("Most over the limit", formatSpeed(overspeed.maxOverageKmh))
+        ValueRow(
+            "Checked",
+            "${formatDistance(overspeed.analyzedDistanceMeters)}, ${formatDuration(overspeed.analyzedSeconds)}",
+            divider = false,
+        )
     }
-    ValueRow("Time", formatDuration(overspeed.overLimitSeconds))
-    ValueRow("Distance", formatDistance(overspeed.overLimitDistanceMeters))
-    ValueRow("Most over the limit", formatSpeed(overspeed.maxOverageKmh))
-    ValueRow(
-        "Checked",
-        "${formatDistance(overspeed.analyzedDistanceMeters)}, ${formatDuration(overspeed.analyzedSeconds)}",
-        divider = false,
-    )
 }
 
 @Composable

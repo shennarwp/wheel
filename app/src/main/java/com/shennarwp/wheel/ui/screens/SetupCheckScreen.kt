@@ -33,6 +33,7 @@ import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.triggers.AutomationEvents
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SmallKey
@@ -125,33 +126,39 @@ internal fun SetupCheckContent(
         second = {
             SectionTitle("Lately", Modifier.padding(top = 18.dp, bottom = 4.dp))
             if (events.isEmpty()) Caption("Connections, starts and stops appear here.")
-            events.forEachIndexed { index, event ->
-                Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 8.dp)) {
-                    Text(event.text, style = WheelType.Row, color = if (event.isProblem) WheelColors.RedInk else WheelColors.Ink)
-                    Caption(formatMoment(event.atUtcMs))
+            if (events.isNotEmpty()) {
+                Group {
+                    events.forEachIndexed { index, event ->
+                        Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 8.dp)) {
+                            Text(event.text, style = WheelType.Row, color = if (event.isProblem) WheelColors.RedInk else WheelColors.Ink)
+                            Caption(formatMoment(event.atUtcMs))
+                        }
+                        if (index < events.lastIndex) RowDivider()
+                    }
                 }
-                if (index < events.lastIndex) RowDivider()
             }
         },
     ) {
         SectionTitle(setupSummary(checks), Modifier.padding(top = 18.dp, bottom = 4.dp))
-        checks.entries.forEachIndexed { index, (item, isReady) ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 8.dp),
-                Arrangement.spacedBy(14.dp),
-                Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(item.title)
-                    if (!isReady) Caption(item.help)
+        Group {
+            checks.entries.forEachIndexed { index, (item, isReady) ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 8.dp),
+                    Arrangement.spacedBy(14.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.title)
+                        if (!isReady) Caption(item.help)
+                    }
+                    if (isReady) {
+                        Icon(WheelIcons.Check, contentDescription = "Ready", Modifier.size(24.dp), WheelColors.Green)
+                    } else {
+                        SmallKey("Fix", { onFix(item) }, contentColor = WheelColors.Accent)
+                    }
                 }
-                if (isReady) {
-                    Icon(WheelIcons.Check, contentDescription = "Ready", Modifier.size(24.dp), WheelColors.Green)
-                } else {
-                    SmallKey("Fix", { onFix(item) }, contentColor = WheelColors.Accent)
-                }
+                if (index < checks.size - 1) RowDivider()
             }
-            if (index < checks.size - 1) RowDivider()
         }
     }
 }

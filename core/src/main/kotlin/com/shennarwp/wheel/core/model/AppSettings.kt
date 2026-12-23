@@ -10,12 +10,14 @@ enum class GpsSensitivity {
     STRICT,
 }
 
-/** Look of the app, named after the Mercedes models whose instrument clusters it follows. */
+/** Look of the app: the instrument clusters of three Mercedes models, or a flat modern look in two palettes. */
 @Serializable
 enum class ClusterDesign {
     W201,
     W204,
     W206,
+    LIGHT_BLUE,
+    DARK_GREEN,
 }
 
 @Serializable

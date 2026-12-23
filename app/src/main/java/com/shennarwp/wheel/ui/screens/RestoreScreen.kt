@@ -22,6 +22,7 @@ import com.shennarwp.wheel.core.storage.TripChangeRecord
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.WheelPage
@@ -66,22 +67,26 @@ internal fun RestoreContent(
         Caption("Deleted, trimmed, split and joined trips are kept for 30 days.", Modifier.padding(top = 14.dp, bottom = 6.dp))
         error?.let { Caption(it, Modifier.padding(bottom = 6.dp), WheelColors.RedInk) }
         if (changes != null && changes.isEmpty()) Caption("Nothing to restore.", Modifier.padding(top = 8.dp))
-        changes.orEmpty().forEachIndexed { index, change ->
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                Arrangement.spacedBy(14.dp),
-                Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(change.originals.joinToString(" and ") { tripTitle(it) }, style = WheelType.BodyBold)
-                    val distance = formatDistance(change.originals.sumOf { it.stats?.distanceMeters ?: 0.0 })
-                    change.originals.firstOrNull()?.let { Caption("${formatTripDate(it)}, $distance") }
-                    Caption("${actionOf(change.kind)} ${formatMoment(change.atUtcMs).replaceFirst("Today", "today")}")
-                    if (!change.canUndo) Caption("Changed again since. Restore the later change first.")
+        if (!changes.isNullOrEmpty()) {
+            Group(Modifier.padding(top = 6.dp)) {
+                changes.forEachIndexed { index, change ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        Arrangement.spacedBy(14.dp),
+                        Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(change.originals.joinToString(" and ") { tripTitle(it) }, style = WheelType.BodyBold)
+                            val distance = formatDistance(change.originals.sumOf { it.stats?.distanceMeters ?: 0.0 })
+                            change.originals.firstOrNull()?.let { Caption("${formatTripDate(it)}, $distance") }
+                            Caption("${actionOf(change.kind)} ${formatMoment(change.atUtcMs).replaceFirst("Today", "today")}")
+                            if (!change.canUndo) Caption("Changed again since. Restore the later change first.")
+                        }
+                        SmallKey("Restore", { onUndo(change) }, height = 44.dp, enabled = change.canUndo)
+                    }
+                    if (index < changes.lastIndex) RowDivider()
                 }
-                SmallKey("Restore", { onUndo(change) }, height = 44.dp, enabled = change.canUndo)
             }
-            if (index < changes.orEmpty().lastIndex) RowDivider()
         }
     }
 }

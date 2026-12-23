@@ -135,7 +135,7 @@ internal class InstrumentScope(
     private val lettering: Lettering = Lettering.Text,
     val backlight: Float = 0f,
 ) {
-    val ink = lerp(WheelColors.Ink, NightInk, backlight)
+    val ink = if (ClusterStyle.isModern) WheelColors.Ink else lerp(WheelColors.Ink, NightInk, backlight)
 
     val digitCentre = lettering.digitCentre
 
@@ -242,14 +242,14 @@ internal class InstrumentScope(
         }
     }
 
-    private fun measure(text: String, size: Float, bold: Boolean, color: Color, lettering: Lettering) = with(draw) {
+    private fun measure(text: String, size: Float, weight: FontWeight, color: Color, lettering: Lettering) = with(draw) {
         measurer.measure(
             if (lettering == Lettering.Display) displayString(text) else AnnotatedString(text),
             TextStyle(
                 fontFamily = lettering.family,
                 fontSize = (size * unit * lettering.scale).toSp(),
                 // Android would fake a bold that the font does not have.
-                fontWeight = if (bold && lettering.hasBold) FontWeight.Bold else FontWeight.Normal,
+                fontWeight = if (lettering.hasBold) weight else FontWeight.Normal,
                 fontFeatureSettings = lettering.features,
                 color = color,
             ),
@@ -269,8 +269,9 @@ internal class InstrumentScope(
         align: Float = 0.5f,
         lettering: Lettering = this.lettering,
         halo: Color? = null,
+        weight: FontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
     ) {
-        val layout = measure(text, size, bold, color, lettering)
+        val layout = measure(text, size, weight, color, lettering)
         val topLeft = Offset(x * unit - layout.size.width * align, baseline * unit - layout.firstBaseline)
         if (halo != null) draw.drawText(layout, halo, topLeft, drawStyle = Stroke(3f * unit, join = StrokeJoin.Round))
         draw.drawText(layout, color, topLeft, drawStyle = Fill)
@@ -292,7 +293,7 @@ internal class InstrumentScope(
     }
 
     fun fitTextSize(text: String, size: Float, maxWidth: Float, lettering: Lettering = this.lettering): Float {
-        val width = measure(text, size, bold = true, color = Color.Black, lettering).size.width / unit
+        val width = measure(text, size, FontWeight.Bold, color = Color.Black, lettering).size.width / unit
         return if (width <= maxWidth) size else size * maxWidth / width
     }
 }
@@ -546,6 +547,10 @@ fun PeriodSpeedometer(
     val maximum = rememberNeedle(speedAngle(maximumKmh), SPEED_REST)
     val averageText = averageKmh.roundToInt().toString()
     val maximumText = maximumKmh.roundToInt().toString()
+    if (ClusterStyle.isModern) {
+        ModernPeriodSpeeds(averageKmh, maximumKmh, totalMeters, trips, thresholdsKmh, modifier)
+        return
+    }
     val totalKm = totalMeters / 1_000.0
     val tripsLabel = if (trips == 1) "trip" else "trips"
     val description = "Average speed $averageText km/h, maximum speed $maximumText km/h. " +
@@ -709,6 +714,10 @@ fun TripSpeedDial(averageKmh: Double, maximumKmh: Double, replayKmh: Double?, mo
         )
         return
     }
+    if (ClusterStyle.isModern) {
+        ModernTripSpeedDial(scale, averageKmh, maximumKmh, replayKmh, description, modifier)
+        return
+    }
     if (ClusterStyle.isW206) {
         W206TripSpeedDial(scale, averageKmh, maximumKmh, replayKmh, description, modifier)
         return
@@ -736,6 +745,10 @@ fun StartHourDial(tripsByHour: List<Int>, modifier: Modifier = Modifier) {
     val description = if (max > 0) "Trips by start hour. Most trips start at $busiest" else "Trips by start hour. No trips"
     if (ClusterStyle.isW204) {
         W204StartHourDial(tripsByHour, busiest, description, modifier)
+        return
+    }
+    if (ClusterStyle.isModern) {
+        ModernStartHourDial(tripsByHour, busiest, description, modifier)
         return
     }
     if (ClusterStyle.isW206) {

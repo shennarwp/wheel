@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,16 +51,20 @@ import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.CountDrums
 import com.shennarwp.wheel.ui.components.DeleteDialog
 import com.shennarwp.wheel.ui.components.DrumSize
+import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.Key
+import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.LocalKeysOnPicture
 import com.shennarwp.wheel.ui.components.OdometerReadout
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.SwitchRow
+import com.shennarwp.wheel.ui.components.TonalStrip
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.VehiclePhoto
 import com.shennarwp.wheel.ui.components.WheelPage
@@ -72,6 +78,7 @@ import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -134,7 +141,7 @@ internal fun VehiclesContent(
     WheelPage(
         header = {
             PageTitle("Vehicles") {
-                if (ClusterStyle.isW206) {
+                if (ClusterStyle.isW206 || ClusterStyle.isModern) {
                     SmallKey("Add", onAdd, icon = WheelIcons.Plus)
                 } else {
                     KeyTray { LabelKey("Add", onAdd, icon = WheelIcons.Plus, height = 38.dp, textStyle = WheelType.RowBold) }
@@ -164,12 +171,12 @@ private fun VehicleCard(
     onDefaultChange: (String, Boolean) -> Unit,
 ) {
     val vehicle = summary.vehicle
-    val w201 = ClusterStyle.isW201
-    val shape = RoundedCornerShape(14.dp)
+    val carded = ClusterStyle.isW201 || ClusterStyle.isModern
+    val shape = RoundedCornerShape(if (ClusterStyle.isModern) 24.dp else 14.dp)
     val card = Modifier.clip(shape).background(WheelColors.Panel).border(1.dp, WheelColors.PanelBorder, shape)
-    // Only the W201 design has cards. In the others, photos span the screen.
-    val inset = if (w201) 20.dp else 0.dp
-    Column(Modifier.fillMaxWidth().then(if (w201) card else Modifier)) {
+    // In the W204 and W206 designs, photos span the screen.
+    val inset = cardInset
+    Column(Modifier.fillMaxWidth().then(if (carded) card else Modifier)) {
         val openable = Modifier.clickable(role = Role.Button) { onOpen(vehicle.id) }
         val description = "Photo of ${formatVehicleName(vehicle)}"
         if (isLandscape()) {
@@ -179,21 +186,21 @@ private fun VehicleCard(
                     description,
                     Modifier.weight(1f).fillMaxHeight().then(openable).photoFrame(),
                 )
-                Column(Modifier.weight(1f).padding(start = if (w201) 0.dp else 24.dp)) {
+                Column(Modifier.weight(1f).padding(start = if (carded) 0.dp else 24.dp)) {
                     VehicleFigures(summary, openable)
-                    RowDivider()
+                    if (!ClusterStyle.isModern) RowDivider()
                     Box(Modifier.padding(horizontal = inset)) { DefaultSwitch(summary, onDefaultChange) }
                 }
             }
         } else {
             Column(openable) {
                 if (summary.photo != null) {
-                    val frame = (if (w201) Modifier else Modifier.overMargins()).photoFrame()
+                    val frame = (if (carded) Modifier else Modifier.overMargins()).photoFrame()
                     VehiclePhoto(summary.photo, description, frame.fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO))
                 }
                 VehicleFigures(summary)
             }
-            RowDivider()
+            if (!ClusterStyle.isModern) RowDivider()
             Box(Modifier.padding(horizontal = inset)) { DefaultSwitch(summary, onDefaultChange) }
         }
     }
@@ -204,12 +211,16 @@ private fun Modifier.photoFrame(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W201 -> this
     ClusterDesign.W204 -> chromeBar()
     ClusterDesign.W206 -> photoFade()
+    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> this
 }
+
+/** The space inside of a vehicle's card. Designs without cards have none. */
+private val cardInset get() = if (ClusterStyle.isW201) 20.dp else if (ClusterStyle.isModern) 16.dp else 0.dp
 
 @Composable
 private fun VehicleFigures(summary: VehicleSummary, modifier: Modifier = Modifier) {
     val vehicle = summary.vehicle
-    val inset = if (ClusterStyle.isW201) 20.dp else 0.dp
+    val inset = cardInset
     Column(modifier.padding(start = inset, end = inset, top = 16.dp, bottom = 14.dp)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -225,6 +236,14 @@ private fun VehicleFigures(summary: VehicleSummary, modifier: Modifier = Modifie
             Icon(WheelIcons.Chevron, null, Modifier.size(20.dp), WheelColors.Muted)
         }
         makeAndYear(vehicle).takeIf { it.isNotEmpty() }?.let { Caption(it) }
+        if (ClusterStyle.isModern) {
+            TonalStrip(
+                "Odometer" to "${wholeKilometres(vehicle)} km",
+                "Trips" to summary.tripCount.toString(),
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            return@Column
+        }
         if (!ClusterStyle.isW201) {
             Odometer(summary, Modifier.padding(top = 12.dp))
             return@Column
@@ -247,6 +266,25 @@ private fun VehicleFigures(summary: VehicleSummary, modifier: Modifier = Modifie
                     digits = 2,
                 )
             }
+        }
+    }
+}
+
+/** The photo at the top of a vehicle's page in the modern designs. */
+private val HeroClip = Modifier.clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+
+@Composable
+private fun ModernOdometer(km: Long, modifier: Modifier) {
+    Row(
+        modifier.fillMaxWidth().background(ModernColors.TonalPanel, RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+            Caption("Odometer")
+            Text("$km km", style = WheelType.Figure.copy(fontSize = 34.sp, lineHeight = 42.sp), maxLines = 1)
+        }
+        Box(Modifier.size(56.dp).background(ModernColors.TonalTrack, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+            Icon(WheelIcons.Car, null, Modifier.size(32.dp), WheelColors.Accent)
         }
     }
 }
@@ -360,7 +398,9 @@ internal fun VehicleContent(
             Text(formatVehicleName(vehicle), style = WheelType.TripTitle)
             makeAndYear(vehicle).takeIf { it.isNotEmpty() }?.let { Caption(it) }
             message?.let { Caption(it, Modifier.padding(top = 8.dp), WheelColors.RedInk) }
-            if (!ClusterStyle.isW201) {
+            if (ClusterStyle.isModern) {
+                ModernOdometer(wholeKilometres(vehicle), Modifier.padding(top = 14.dp, bottom = 12.dp))
+            } else if (!ClusterStyle.isW201) {
                 Odometer(summary, Modifier.padding(top = 14.dp, bottom = 10.dp))
             } else {
                 Caption("Odometer, km", Modifier.padding(top = 18.dp, bottom = 6.dp))
@@ -369,10 +409,13 @@ internal fun VehicleContent(
                 Spacer(Modifier.height(14.dp))
                 ValueRow("Logged with Wheel", formatDistance(summary.meters))
             }
-            ValueRow("Plate", vehicle.plate.ifBlank { "Not set" })
-            ValueRow("Fuel type", vehicle.fuelType.ifBlank { "Not set" })
-            if (vehicle.notes.isNotBlank()) ValueRow("Notes", vehicle.notes)
-            DefaultSwitch(summary) { _, isDefault -> onDefaultChange(isDefault) }
+            Group {
+                if (ClusterStyle.isModern) ValueRow("Logged with Wheel", formatDistance(summary.meters))
+                ValueRow("Plate", vehicle.plate.ifBlank { "Not set" })
+                ValueRow("Fuel type", vehicle.fuelType.ifBlank { "Not set" })
+                if (vehicle.notes.isNotBlank()) ValueRow("Notes", vehicle.notes)
+                DefaultSwitch(summary) { _, isDefault -> onDefaultChange(isDefault) }
+            }
         }
     }
     val showTrips = @Composable {
@@ -383,7 +426,7 @@ internal fun VehicleContent(
                 .padding(top = 8.dp, bottom = 12.dp)
                 .fillMaxWidth(),
         ) {
-            Key(onShowTrips, Modifier.weight(1f).height(56.dp)) {
+            Key(onShowTrips, Modifier.weight(1f).height(56.dp), if (ClusterStyle.isModern) KeyTone.Primary else KeyTone.Neutral) {
                 Spacer(Modifier.width(18.dp))
                 val style = WheelType.BodyBold.copy(fontSize = 17.sp)
                 Text("Show trips", style = style, modifier = Modifier.weight(1f))
@@ -399,7 +442,7 @@ internal fun VehicleContent(
         Row(Modifier.fillMaxSize().pageBackground()) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 VehiclePhoto(summary.photo, description, Modifier.fillMaxSize(), photoVersion)
-                keys()
+                CompositionLocalProvider(LocalKeysOnPicture provides true, content = keys)
             }
             Column(Modifier.weight(1f).statusBarsPadding()) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { details() }
@@ -411,9 +454,9 @@ internal fun VehicleContent(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Box {
                     if (summary.photo != null) {
-                        VehiclePhoto(summary.photo, description, Modifier.photoFrame().fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO), photoVersion)
+                        VehiclePhoto(summary.photo, description, Modifier.photoFrame().then(HeroClip.takeIf { ClusterStyle.isModern } ?: Modifier).fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO), photoVersion)
                     }
-                    keys()
+                    CompositionLocalProvider(LocalKeysOnPicture provides (summary.photo != null), content = keys)
                 }
                 details()
             }

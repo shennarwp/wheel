@@ -2,6 +2,7 @@ package com.shennarwp.wheel.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,10 +28,12 @@ import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.EtaTrendChart
+import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.PeriodSpeedometer
+import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.StartHourDial
@@ -47,6 +51,8 @@ import com.shennarwp.wheel.ui.formatSpeed
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelIcons
+import com.shennarwp.wheel.ui.theme.WheelType
 import com.shennarwp.wheel.ui.tripStart
 import java.util.Locale
 
@@ -93,10 +99,12 @@ internal fun StatsContent(
     WheelPage(
         second = {
             if (trips.isNotEmpty()) {
-                SectionTitle("Weekday", Modifier.padding(top = 18.dp, bottom = 8.dp))
-                WeekdayChart(byWeekdayAndHour.map { it.sum() })
-                SectionTitle("Weekday and hour", Modifier.padding(top = 18.dp, bottom = 10.dp))
-                WeekdayHourGrid(byWeekdayAndHour)
+                Section("Weekday", Modifier.padding(top = 18.dp, bottom = 8.dp), titleOnCard = true) {
+                    WeekdayChart(byWeekdayAndHour.map { it.sum() })
+                }
+                Section("Weekday and hour", Modifier.padding(top = 18.dp, bottom = 10.dp), titleOnCard = true) {
+                    WeekdayHourGrid(byWeekdayAndHour)
+                }
                 VehicleTotals(trips, vehicles)
                 Comparisons(trips)
             }
@@ -126,7 +134,15 @@ internal fun StatsContent(
         }
         if (!allTrips.isNullOrEmpty()) {
             Spacer(Modifier.height(10.dp))
-            LinkRow("Year in review", "Everywhere you drove, the longest trip and more", onYearReview, divider = false)
+            Group {
+                LinkRow(
+                    "Year in review",
+                    "Everywhere you drove, the longest trip and more",
+                    onYearReview,
+                    divider = false,
+                    icon = WheelIcons.Automatic,
+                )
+            }
         }
     }
 }
@@ -152,6 +168,10 @@ private fun PeriodSpeeds(trips: List<Trip>, period: StatsPeriod, thresholds: Spe
 
 @Composable
 private fun StartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>) {
+    if (ClusterStyle.isModern) {
+        ModernStartTimes(trips, byWeekdayAndHour)
+        return
+    }
     SectionTitle("Start time", Modifier.padding(top = 18.dp, bottom = 8.dp))
     if (ClusterStyle.isW206) {
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -177,6 +197,22 @@ private fun StartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>) {
 }
 
 @Composable
+private fun ModernStartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>) {
+    Group(Modifier.padding(top = 12.dp), PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            StartHourDial(List(24) { hour -> byWeekdayAndHour.sumOf { it[hour] } }, Modifier.weight(1f))
+            Column(Modifier.weight(1.25f)) {
+                val stats = trips.mapNotNull { it.stats }
+                Text("Start time", Modifier.padding(bottom = 4.dp).semantics { heading() }, style = WheelType.BodyBold)
+                ValueRow("Median trip", formatDistance(median(stats.map { it.distanceMeters })))
+                ValueRow("Median time", formatDuration(median(stats.map { it.durationSeconds })))
+                ValueRow("Longest", formatDistance(trips.maxOf { it.meters }), divider = false)
+            }
+        }
+    }
+}
+
+@Composable
 private fun FigureRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp).semantics(mergeDescendants = true) {}, Arrangement.SpaceBetween) {
         Text(label, Modifier.alignByBaseline(), color = WheelColors.Muted, maxLines = 1)
@@ -186,17 +222,18 @@ private fun FigureRow(label: String, value: String) {
 
 @Composable
 private fun VehicleTotals(trips: List<Trip>, vehicles: List<Vehicle>) {
-    SectionTitle("Vehicles", Modifier.padding(top = 18.dp))
-    val knownIds = vehicles.map { it.id }.toSet()
-    val rows = vehicles.map { vehicle -> formatVehicleName(vehicle) to trips.filter { it.vehicleId == vehicle.id } } +
-        ("No vehicle" to trips.filter { it.vehicleId !in knownIds })
-    val used = rows.filter { it.second.isNotEmpty() }
-    used.forEachIndexed { index, (name, vehicleTrips) ->
-        ValueRow(
-            "$name, ${formatCount(vehicleTrips.size, "trip")}",
-            formatDistance(vehicleTrips.sumOf { it.meters }),
-            divider = index < used.lastIndex,
-        )
+    Section("Vehicles", Modifier.padding(top = 18.dp), titleOnCard = true) {
+        val knownIds = vehicles.map { it.id }.toSet()
+        val rows = vehicles.map { vehicle -> formatVehicleName(vehicle) to trips.filter { it.vehicleId == vehicle.id } } +
+            ("No vehicle" to trips.filter { it.vehicleId !in knownIds })
+        val used = rows.filter { it.second.isNotEmpty() }
+        used.forEachIndexed { index, (name, vehicleTrips) ->
+            ValueRow(
+                "$name, ${formatCount(vehicleTrips.size, "trip")}",
+                formatDistance(vehicleTrips.sumOf { it.meters }),
+                divider = index < used.lastIndex,
+            )
+        }
     }
 }
 
@@ -209,11 +246,12 @@ private fun Comparisons(trips: List<Trip>) {
     if (checked.isEmpty()) {
         waiting += "Time over the limit" to "No trips checked against speed limits yet."
     } else {
-        SectionTitle("Time over the limit", Modifier.padding(top = 18.dp))
-        ValueRow("Trips checked", checked.size.toString())
-        ValueRow("Time", formatDuration(checked.sumOf { it.overLimitSeconds }))
-        ValueRow("Distance", formatDistance(checked.sumOf { it.overLimitDistanceMeters }))
-        ValueRow("Most over the limit", formatSpeed(checked.maxOf { it.maxOverageKmh }), divider = false)
+        Section("Time over the limit", Modifier.padding(top = 18.dp), titleOnCard = true) {
+            ValueRow("Trips checked", checked.size.toString())
+            ValueRow("Time", formatDuration(checked.sumOf { it.overLimitSeconds }))
+            ValueRow("Distance", formatDistance(checked.sumOf { it.overLimitDistanceMeters }))
+            ValueRow("Most over the limit", formatSpeed(checked.maxOf { it.maxOverageKmh }), divider = false)
+        }
     }
 
     val differences = trips.sortedBy { it.startUtcMs }.mapNotNull { trip ->
@@ -224,19 +262,20 @@ private fun Comparisons(trips: List<Trip>) {
     if (differences.isEmpty()) {
         waiting += "You against the ETA" to "No trips with an ETA yet."
     } else {
-        SectionTitle("You against the ETA", Modifier.padding(top = 18.dp))
-        ValueRow("Trips with an ETA", differences.size.toString())
-        // From the totals, so that long trips count for more and the sign always matches the average time.
-        val share = differences.sumOf { it.first } / differences.sumOf { it.second } * 100.0
-        val percent = String.format(Locale.ROOT, "%+.0f%%", share)
-        ValueRow(
-            "Average difference",
-            "${formatSignedDuration(differences.map { it.first }.average())} ($percent)",
-            divider = false,
-        )
-        if (differences.size >= 2) {
-            Caption("Minutes against the ETA, oldest trip first", Modifier.padding(top = 10.dp, bottom = 4.dp))
-            EtaTrendChart(differences.map { it.first / 60.0 })
+        Section("You against the ETA", Modifier.padding(top = 18.dp), titleOnCard = true) {
+            ValueRow("Trips with an ETA", differences.size.toString())
+            // From the totals, so that long trips count for more and the sign always matches the average time.
+            val share = differences.sumOf { it.first } / differences.sumOf { it.second } * 100.0
+            val percent = String.format(Locale.ROOT, "%+.0f%%", share)
+            ValueRow(
+                "Average difference",
+                "${formatSignedDuration(differences.map { it.first }.average())} ($percent)",
+                divider = false,
+            )
+            if (differences.size >= 2) {
+                Caption("Minutes against the ETA, oldest trip first", Modifier.padding(top = 10.dp, bottom = 4.dp))
+                EtaTrendChart(differences.map { it.first / 60.0 })
+            }
         }
     }
 
@@ -247,22 +286,24 @@ private fun Comparisons(trips: List<Trip>) {
     if (countries.isEmpty()) {
         waiting += "Countries" to "Appears once a trip’s countries are detected."
     } else {
-        SectionTitle("Countries", Modifier.padding(top = 18.dp))
-        countries.forEachIndexed { index, (country, distances) ->
-            ValueRow(
-                "$country, ${formatCount(distances.size, "trip")}",
-                formatDistance(distances.sum()),
-                divider = index < countries.lastIndex,
-            )
+        Section("Countries", Modifier.padding(top = 18.dp), titleOnCard = true) {
+            countries.forEachIndexed { index, (country, distances) ->
+                ValueRow(
+                    "$country, ${formatCount(distances.size, "trip")}",
+                    formatDistance(distances.sum()),
+                    divider = index < countries.lastIndex,
+                )
+            }
         }
     }
 
     if (waiting.isNotEmpty()) {
-        SectionTitle("Waiting for data", Modifier.padding(top = 18.dp))
-        waiting.forEach { (title, text) ->
-            Column(Modifier.padding(top = 8.dp)) {
-                Text(title)
-                Caption(text)
+        Section("Waiting for data", Modifier.padding(top = 18.dp), titleOnCard = true) {
+            waiting.forEach { (title, text) ->
+                Column(Modifier.padding(top = 8.dp)) {
+                    Text(title)
+                    Caption(text)
+                }
             }
         }
     }

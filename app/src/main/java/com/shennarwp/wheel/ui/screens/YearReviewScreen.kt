@@ -26,11 +26,14 @@ import com.shennarwp.wheel.core.stats.YearReview
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.CardShape
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
+import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.MonthChart
 import com.shennarwp.wheel.ui.components.RoutesMap
+import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.TripRow
@@ -40,6 +43,7 @@ import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatTripDate
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -95,21 +99,23 @@ internal fun YearReviewContent(
             }
         },
         second = {
-            SectionTitle("Distance by month, km", Modifier.padding(top = 18.dp, bottom = 8.dp))
-            MonthChart(review.metersByMonth)
+            Section("Distance by month, km", Modifier.padding(top = 18.dp, bottom = 8.dp), titleOnCard = true) {
+                MonthChart(review.metersByMonth)
+            }
             review.longest?.let { trip ->
-                SectionTitle("Longest trip", Modifier.padding(top = 18.dp))
+                SectionTitle("Longest trip", Modifier.padding(top = 18.dp, bottom = if (ClusterStyle.isModern) 6.dp else 0.dp))
                 TripRow(trip, formatTripDate(trip), loadRoute, { onOpenTrip(trip.id) }, divider = false, background = Color.Transparent)
             }
             if (review.countries.isNotEmpty()) {
-                SectionTitle("Countries", Modifier.padding(top = 18.dp))
-                review.countries.forEachIndexed { index, (country, count) ->
-                    ValueRow(country, formatCount(count, "trip"), divider = index < review.countries.lastIndex)
+                Section("Countries", Modifier.padding(top = 18.dp)) {
+                    review.countries.forEachIndexed { index, (country, count) ->
+                        ValueRow(country, formatCount(count, "trip"), divider = index < review.countries.lastIndex)
+                    }
                 }
             }
         },
     ) {
-        val shape = RoundedCornerShape(10.dp)
+        val shape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
         val mapModifier = Modifier
             .padding(top = 12.dp)
             .fillMaxWidth()
@@ -130,10 +136,13 @@ internal fun YearReviewContent(
             LabeledFigure("Days driven", review.daysDriven.toString(), Modifier.weight(1f))
             LabeledFigure("Driving time", formatDuration(review.seconds), Modifier.weight(1f))
         }
-        review.busiestDay?.let { (date, meters) ->
-            val day = DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH).format(date)
-            ValueRow("Most in a day", "${formatDistance(meters)} on $day", divider = review.previousMeters != null)
+        if (review.busiestDay == null && review.previousMeters == null) return@WheelPage
+        Group(if (ClusterStyle.isModern) Modifier.padding(top = 12.dp) else Modifier) {
+            review.busiestDay?.let { (date, meters) ->
+                val day = DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH).format(date)
+                ValueRow("Most in a day", "${formatDistance(meters)} on $day", divider = review.previousMeters != null)
+            }
+            review.previousMeters?.let { ValueRow("All of ${review.year - 1}", formatDistance(it), divider = false) }
         }
-        review.previousMeters?.let { ValueRow("All of ${review.year - 1}", formatDistance(it), divider = false) }
     }
 }

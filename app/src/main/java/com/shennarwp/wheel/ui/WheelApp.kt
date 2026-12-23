@@ -302,6 +302,15 @@ private fun BottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
         }
         return
     }
+    if (ClusterStyle.isModern) {
+        Row(
+            Modifier.navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp).fillMaxWidth().selectableGroup(),
+            Arrangement.spacedBy(4.dp),
+        ) {
+            bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).height(64.dp)) }
+        }
+        return
+    }
     if (ClusterStyle.isW204) {
         KeyTray(Modifier.navigationBarsPadding().padding(top = 6.dp, bottom = 10.dp).fillMaxWidth().selectableGroup()) {
             bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).height(68.dp)) }
@@ -335,7 +344,7 @@ private fun TabRail(currentRoute: String?, onSelect: (String) -> Unit) {
                 when (ClusterStyle.design) {
                     ClusterDesign.W201 -> Modifier.well().padding(4.dp)
                     ClusterDesign.W204 -> Modifier.chromeBar()
-                    ClusterDesign.W206 -> Modifier
+                    ClusterDesign.W206, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> Modifier
                 },
             ),
         verticalArrangement = Arrangement.spacedBy(3.dp),

@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,18 +25,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.GpsSensitivity
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -127,11 +132,15 @@ internal fun GpsContent(
             onSensitivity,
             Modifier.fillMaxWidth().padding(bottom = 8.dp),
         )
-        ValueRow("Accuracy", "${filter.accMaxMeters.toInt()} m or better")
-        ValueRow("Ignore GPS jumps above", "${filter.maxSpeedKmh.toInt()} km/h")
-        ValueRow("Counts as a gap after", "${filter.gapSeconds.toInt()} s", divider = false)
+        Group {
+            ValueRow("Accuracy", "${filter.accMaxMeters.toInt()} m or better")
+            ValueRow("Ignore GPS jumps above", "${filter.maxSpeedKmh.toInt()} km/h")
+            ValueRow("Counts as a gap after", "${filter.gapSeconds.toInt()} s", divider = false)
+        }
     }
 }
+
+private val ProgressShape get() = if (ClusterStyle.isModern) CircleShape else RectangleShape
 
 @Composable
 private fun SpeedLimitSection(data: SpeedLimitData, onDownload: () -> Unit, onDelete: () -> Unit) {
@@ -142,14 +151,14 @@ private fun SpeedLimitSection(data: SpeedLimitData, onDownload: () -> Unit, onDe
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column {
-            Text("Germany")
+            Text("Germany", style = if (ClusterStyle.isModern) WheelType.BodyBold else LocalTextStyle.current)
             Caption("OpenStreetMap, ${size ?: "about 55 MB"}")
         }
         if (size != null) {
             Row(
                 Modifier
                     .height(34.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(RoundedCornerShape(if (ClusterStyle.isModern) 17.dp else 4.dp))
                     .background(WheelColors.GreenDim)
                     .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -186,7 +195,7 @@ private fun SpeedLimitSection(data: SpeedLimitData, onDownload: () -> Unit, onDe
         }
     }
     if (data.busy && data.progress != null) {
-        Box(Modifier.fillMaxWidth().padding(top = 10.dp).height(6.dp).background(WheelColors.Track)) {
+        Box(Modifier.fillMaxWidth().padding(top = 10.dp).height(6.dp).clip(ProgressShape).background(WheelColors.Track)) {
             Box(Modifier.fillMaxWidth(data.progress.coerceIn(0f, 1f)).fillMaxHeight().background(WheelColors.Accent))
         }
     }

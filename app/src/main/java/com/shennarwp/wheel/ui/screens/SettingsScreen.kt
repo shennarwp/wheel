@@ -5,11 +5,17 @@ import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +29,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,20 +46,25 @@ import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
 import com.shennarwp.wheel.triggers.RecordingAutomation
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.CardShape
+import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LampStrip
 import com.shennarwp.wheel.ui.components.LampTone
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.LocalSharedWheelPanel
 import com.shennarwp.wheel.ui.components.PageTitle
+import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.StackedLamp
 import com.shennarwp.wheel.ui.components.SwitchKey
 import com.shennarwp.wheel.ui.components.SwitchRow
+import com.shennarwp.wheel.ui.components.ThresholdBar
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
+import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.wheelPanel
 import com.shennarwp.wheel.ui.formatSeconds
@@ -60,6 +72,7 @@ import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
+import com.shennarwp.wheel.ui.theme.WheelType
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -123,71 +136,83 @@ internal fun SettingsContent(
         header = { PageTitle("Settings") },
         second = {
             SectionTitle("Design", Modifier.padding(top = 8.dp, bottom = 10.dp))
-            SelectorKeys(
-                ClusterDesign.entries.map { it to it.name },
-                settings.design,
-                onDesign,
-                Modifier.edgeToEdge().fillMaxWidth(),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClusterDesign.entries.map { it to it.label }.chunked(3).forEach {
+                    SelectorKeys(it, settings.design, onDesign, Modifier.edgeToEdge().fillMaxWidth())
+                }
+            }
             Caption(
                 when (settings.design) {
                     ClusterDesign.W201 -> "Classic dials with a rolling odometer"
                     ClusterDesign.W204 -> "Silver rings and a display"
                     ClusterDesign.W206 -> "Digital dials over a blue horizon"
+                    ClusterDesign.LIGHT_BLUE -> "Modern and bright, with blue accents"
+                    ClusterDesign.DARK_GREEN -> "Modern and dark, with green accents"
                 },
                 Modifier.padding(top = 8.dp),
             )
-            SwitchRow(
-                title = "Dim at night",
-                subtitle = "Recording page, after sunset",
-                icon = WheelIcons.Moon,
-                checked = settings.nightDimming,
-                onCheckedChange = onNightDimming,
-                divider = false,
-            )
+            Group(Modifier.padding(top = 10.dp)) {
+                SwitchRow(
+                    title = "Dim at night",
+                    subtitle = "Recording page, after sunset",
+                    icon = WheelIcons.Moon,
+                    checked = settings.nightDimming,
+                    onCheckedChange = onNightDimming,
+                    divider = false,
+                )
+            }
 
-            SectionTitle("Speed thresholds, km/h", Modifier.padding(top = 18.dp, bottom = 10.dp))
+            SectionTitle("Speed thresholds, km/h", Modifier.padding(top = 18.dp, bottom = if (ClusterStyle.isModern) 6.dp else 10.dp))
             val thresholds = settings.speedThresholds.thresholdsKmh
-            val sharesPanel = ClusterStyle.isW206 && thresholds.size == 4
-            FlowRow(
-                Modifier.fillMaxWidth().then(if (sharesPanel) Modifier.wheelPanel(4) else Modifier),
-                horizontalArrangement = if (thresholds.size % 4 == 0) Arrangement.SpaceBetween else Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                maxItemsInEachRow = 4,
-            ) {
-                thresholds.indices.forEach { index ->
-                    fun neighbour(direction: Int): String? =
-                        stepThreshold(thresholds, index, direction)[index].takeIf { it != thresholds[index] }?.let(::plainNumber)
-                    CompositionLocalProvider(LocalSharedWheelPanel provides sharesPanel) {
-                        Thumbwheel(
-                            description = "Speed threshold ${index + 1}, km/h",
-                            previous = neighbour(-1),
-                            current = plainNumber(thresholds[index]),
-                            next = neighbour(1),
-                            onStep = { onThresholdStep(index, it) },
-                            modifier = if (sharesPanel) Modifier.weight(1f) else Modifier,
-                            position = (thresholds[index] / if (thresholds.last() > 160.0) MAX_THRESHOLD else 160.0).toFloat(),
-                        )
+            if (ClusterStyle.isModern) {
+                Group(padding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
+                    if (thresholds.isNotEmpty()) ThresholdBar(thresholds, ::plainNumber, ::stepThreshold, onThresholdStep)
+                }
+            } else {
+                val sharesPanel = ClusterStyle.isW206 && thresholds.size == 4
+                FlowRow(
+                    Modifier.fillMaxWidth().then(if (sharesPanel) Modifier.wheelPanel(4) else Modifier),
+                    horizontalArrangement = if (thresholds.size % 4 == 0) Arrangement.SpaceBetween else Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    maxItemsInEachRow = 4,
+                ) {
+                    thresholds.indices.forEach { index ->
+                        fun neighbour(direction: Int): String? =
+                            stepThreshold(thresholds, index, direction)[index].takeIf { it != thresholds[index] }?.let(::plainNumber)
+                        CompositionLocalProvider(LocalSharedWheelPanel provides sharesPanel) {
+                            Thumbwheel(
+                                description = "Speed threshold ${index + 1}, km/h",
+                                previous = neighbour(-1),
+                                current = plainNumber(thresholds[index]),
+                                next = neighbour(1),
+                                onStep = { onThresholdStep(index, it) },
+                                modifier = if (sharesPanel) Modifier.weight(1f) else Modifier,
+                                position = (thresholds[index] / if (thresholds.last() > 160.0) MAX_THRESHOLD else 160.0).toFloat(),
+                            )
+                        }
                     }
                 }
             }
 
-            SectionTitle("Recording and data", Modifier.padding(top = 18.dp))
-            LinkRow(
-                title = "Default vehicle",
-                subtitle = vehicles.firstOrNull { it.id == settings.defaultVehicleId }?.let(::formatVehicleName) ?: "Not set",
-                onClick = { choosingVehicle = true },
-            )
-            val sensitivity = if (settings.gpsFilter.sensitivity == GpsSensitivity.STRICT) "Strict" else "Normal"
-            LinkRow("GPS and maps", "$sensitivity sensitivity", onGps)
-            val backupSummary = if (backupFailed) "Automatic backup failed" else "ZIP, GPX or Fuelio"
-            LinkRow("Backup and import", backupSummary, onBackup, divider = false)
+            Section("Recording and data", Modifier.padding(top = 18.dp)) {
+                LinkRow(
+                    title = "Default vehicle",
+                    subtitle = vehicles.firstOrNull { it.id == settings.defaultVehicleId }?.let(::formatVehicleName) ?: "Not set",
+                    onClick = { choosingVehicle = true },
+                    icon = WheelIcons.Car,
+                )
+                val sensitivity = if (settings.gpsFilter.sensitivity == GpsSensitivity.STRICT) "Strict" else "Normal"
+                LinkRow("GPS and maps", "$sensitivity sensitivity", onGps, icon = WheelIcons.Gps)
+                val backupSummary = if (backupFailed) "Automatic backup failed" else "ZIP, GPX or Fuelio"
+                LinkRow("Backup and import", backupSummary, onBackup, divider = false, icon = WheelIcons.Upload)
+            }
         },
     ) {
         permissions()
-        SectionTitle("Start automatically", Modifier.padding(top = 14.dp))
-        TriggerSwitches(settings.triggers, onTriggers)
-        LinkRow("Auto-stop", autoStopSummary(settings.triggers), onAutomatic, divider = false)
+        Section("Start automatically", Modifier.padding(top = 14.dp)) {
+            TriggerSwitches(settings.triggers, onTriggers)
+            LinkRow("Auto-stop", autoStopSummary(settings.triggers), onAutomatic, divider = false, icon = WheelIcons.Automatic)
+        }
     }
 
     if (choosingVehicle) {
@@ -203,6 +228,13 @@ internal fun SettingsContent(
         }
     }
 }
+
+private val ClusterDesign.label: String
+    get() = when (this) {
+        ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W206 -> name
+        ClusterDesign.LIGHT_BLUE -> "Light blue"
+        ClusterDesign.DARK_GREEN -> "Dark green"
+    }
 
 private const val THRESHOLD_STEP = 5
 private const val MAX_THRESHOLD = 250.0
@@ -228,7 +260,7 @@ private fun autoStopSummary(triggers: TriggerSettings): String {
 }
 
 @Composable
-internal fun TriggerSwitches(triggers: TriggerSettings, onTriggers: (TriggerSettings) -> Unit) {
+internal fun TriggerSwitches(triggers: TriggerSettings, onTriggers: (TriggerSettings) -> Unit, lastDivider: Boolean = true) {
     val context = LocalContext.current
     fun onBluetooth(checked: Boolean) {
         onTriggers(triggers.copy(carBluetoothEnabled = checked))
@@ -264,6 +296,7 @@ internal fun TriggerSwitches(triggers: TriggerSettings, onTriggers: (TriggerSett
         icon = WheelIcons.Navigation,
         checked = triggers.androidAutoEnabled,
         onCheckedChange = ::onAndroidAuto,
+        divider = lastDivider,
     )
 }
 
@@ -349,23 +382,42 @@ private fun PermissionLamps() {
 /** Green lamps are granted. Amber ones are missing and can be tapped. */
 @Composable
 internal fun PermissionStrip(missing: List<PermissionLamp>, onRequest: (PermissionLamp) -> Unit) {
-    LampStrip(Modifier.padding(top = 6.dp)) {
-        PermissionLamp.entries.forEach { lamp ->
-            val isMissing = lamp in missing
-            StackedLamp(
-                label = lamp.label,
-                icon = lamp.icon,
-                tone = if (isMissing) LampTone.Amber else LampTone.Green,
-                onClick = if (isMissing) ({ onRequest(lamp) }) else null,
-                modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {
-                    stateDescription = if (isMissing) "Missing" else "Granted"
-                },
+    val help = if (missing.isEmpty()) "All permissions granted" else "${missing.first().help} Tap the amber lamp."
+    if (ClusterStyle.isModern) {
+        val allGranted = missing.isEmpty()
+        Column(
+            Modifier
+                .padding(top = 6.dp)
+                .fillMaxWidth()
+                .then(if (allGranted) Modifier.background(WheelColors.GreenDim, CardShape) else Modifier.card())
+                .padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 10.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { PermissionLamps(missing, onRequest) }
+            Text(
+                help,
+                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp),
+                style = WheelType.Caption,
+                textAlign = TextAlign.Center,
             )
         }
+        return
     }
-    Caption(
-        if (missing.isEmpty()) "All permissions granted" else "${missing.first().help} Tap the amber lamp.",
-        Modifier.padding(top = 8.dp),
-        if (missing.isEmpty()) WheelColors.Muted else WheelColors.Ink,
-    )
+    LampStrip(Modifier.padding(top = 6.dp)) { PermissionLamps(missing, onRequest) }
+    Caption(help, Modifier.padding(top = 8.dp), if (missing.isEmpty()) WheelColors.Muted else WheelColors.Ink)
+}
+
+@Composable
+private fun RowScope.PermissionLamps(missing: List<PermissionLamp>, onRequest: (PermissionLamp) -> Unit) {
+    PermissionLamp.entries.forEach { lamp ->
+        val isMissing = lamp in missing
+        StackedLamp(
+            label = lamp.label,
+            icon = lamp.icon,
+            tone = if (isMissing) LampTone.Amber else LampTone.Green,
+            onClick = if (isMissing) ({ onRequest(lamp) }) else null,
+            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {
+                stateDescription = if (isMissing) "Missing" else "Granted"
+            },
+        )
+    }
 }

@@ -118,7 +118,7 @@ private const val GPS_TIMEOUT_MS = 10_000L
 private const val NEW_RECORDING_MS = 3_000L
 
 /** How much light the page loses at night. It can only get darker than the phone's own brightness, never brighter. */
-private const val NIGHT_SHADE = 0.4f
+private val nightShade get() = if (ClusterStyle.isLight) 0.6f else 0.4f
 
 /** Seconds since the recording started, updated every second. */
 @Composable
@@ -303,7 +303,7 @@ internal fun RecordingContent(
                 .then(if (status.isRecording) Modifier.keepScreenOn() else Modifier)
                 .drawWithContent {
                     drawContent()
-                    if (backlight > 0f) drawRect(Color.Black.copy(alpha = NIGHT_SHADE * backlight))
+                    if (backlight > 0f) drawRect(Color.Black.copy(alpha = nightShade * backlight))
                 },
         ) {
             RecordingPage(status, setup, limitKmh, message, onStart, onStop, onBack)
@@ -331,6 +331,12 @@ private fun RecordingPage(
     val limitKmh = recordedLimitKmh.takeIf { hasGps }
     val distance = remember(status.liveSegments) { trackMeters(status.liveSegments) }
     val w204 = ClusterStyle.isW204
+    if (ClusterStyle.isModern) {
+        ModernRecordingPage(
+            status, setup, hasGps, distance, elapsed, limitKmh, message, showMap && status.isRecording, { showMap = !showMap }, onStart, onStop, onBack,
+        )
+        return
+    }
     if (ClusterStyle.isW206) {
         W206RecordingPage(
             status, setup, hasGps, distance, elapsed, limitKmh, message, showMap && status.isRecording, { showMap = !showMap }, onStart, onStop, onBack,
@@ -606,7 +612,7 @@ private fun MainSpeedometer(
     )
 }
 
-private fun triggerLabel(source: TriggerSource?): Pair<String, ImageVector> = when (source) {
+internal fun triggerLabel(source: TriggerSource?): Pair<String, ImageVector> = when (source) {
     TriggerSource.CAR_BLUETOOTH -> "Bluetooth" to WheelIcons.Bluetooth
     TriggerSource.ANDROID_AUTO -> "Android Auto" to WheelIcons.Navigation
     TriggerSource.QUICK_SETTINGS_TILE -> "Tile" to WheelIcons.Settings
@@ -616,9 +622,9 @@ private fun triggerLabel(source: TriggerSource?): Pair<String, ImageVector> = wh
     else -> "Manual" to WheelIcons.Play
 }
 
-private fun recordingLabel(status: RecordingStatus) = if (status.isFinalizing) "Saving" else "Recording"
+internal fun recordingLabel(status: RecordingStatus) = if (status.isFinalizing) "Saving" else "Recording"
 
-private fun gpsLabel(hasGps: Boolean) = if (hasGps) "GPS" else "No GPS"
+internal fun gpsLabel(hasGps: Boolean) = if (hasGps) "GPS" else "No GPS"
 
 @Composable
 private fun StatusLamps(status: RecordingStatus, hasGps: Boolean) {

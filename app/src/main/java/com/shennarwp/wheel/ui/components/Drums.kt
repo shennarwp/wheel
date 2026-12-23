@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -31,8 +32,10 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelType
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -57,6 +60,11 @@ fun DistanceDrums(meters: Double, digits: Int, size: DrumSize, modifier: Modifie
     }
     if (ClusterStyle.isW206) {
         WideFigure(description, if (size == DrumSize.Small) 17f else 24f, modifier)
+        return
+    }
+    if (ClusterStyle.isModern) {
+        val style = if (size == DrumSize.Small) WheelType.BodyBold else WheelType.Figure.copy(fontSize = 24.sp, lineHeight = 30.sp)
+        Text(description, modifier, style = style, maxLines = 1)
         return
     }
     Drums(
@@ -172,7 +180,7 @@ internal fun InstrumentScope.drums(
  * A knurled thumbwheel. Drag it, or tap its upper or lower part, to move one step. [previous] and [next] are
  * the neighbouring values, null at either end of the range. In the W204 design it is a rotary knob [knobSize] wide,
  * whose mark stands at [position] between 0 and 1, and its left and right halves can be tapped.
- * The W206 design has arrows instead: up for the next value and down for the previous one.
+ * The W206 and modern designs have arrows instead: up for the next value and down for the previous one.
  */
 @Composable
 fun Thumbwheel(
@@ -190,7 +198,7 @@ fun Thumbwheel(
     knobSize: Dp = 82.dp,
 ) {
     val w204 = ClusterStyle.isW204
-    val w206 = ClusterStyle.isW206
+    val hasArrows = ClusterStyle.isW206 || ClusterStyle.isModern
     val isFramed = !LocalSharedWheelPanel.current
     val measurer: TextMeasurer = rememberTextMeasurer()
     val haptics = LocalHapticFeedback.current
@@ -223,11 +231,11 @@ fun Thumbwheel(
                     }
                 }
             }
-            .pointerInput(w204, w206) {
+            .pointerInput(w204, hasArrows) {
                 detectTapGestures {
                     val before = when {
                         w204 -> it.x < this.size.width / 2f
-                        w206 -> it.y > this.size.height / 2f
+                        hasArrows -> it.y > this.size.height / 2f
                         else -> it.y < this.size.height / 2f
                     }
                     step(if (before) -1 else 1)
@@ -261,7 +269,7 @@ fun Thumbwheel(
             }
             return@Canvas
         }
-        if (w206) {
+        if (hasArrows) {
             InstrumentScope(this, measurer, 1.dp.toPx()).arrowStepper(
                 size.width / 1.dp.toPx(),
                 size.height / 1.dp.toPx(),

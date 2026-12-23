@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +30,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -55,8 +58,10 @@ import com.google.maps.android.compose.MarkerComposable
 import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
+import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -88,6 +93,34 @@ private const val BLUE_MAP_STYLE = """[
 {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0d2e62"}]}
 ]"""
 
+private const val LIGHT_MAP_STYLE = """[
+{"elementType":"geometry","stylers":[{"color":"#f2efe7"}]},
+{"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+{"elementType":"labels.text.fill","stylers":[{"color":"#55607a"}]},
+{"elementType":"labels.text.stroke","stylers":[{"color":"#fffbf5"}]},
+{"featureType":"poi","stylers":[{"visibility":"off"}]},
+{"featureType":"poi.park","elementType":"geometry","stylers":[{"visibility":"on"},{"color":"#cfefc2"}]},
+{"featureType":"transit","stylers":[{"visibility":"off"}]},
+{"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#c9c4b6"}]},
+{"featureType":"road","elementType":"geometry","stylers":[{"color":"#ffffff"}]},
+{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#fde7b0"}]},
+{"featureType":"water","elementType":"geometry","stylers":[{"color":"#a9dbfa"}]}
+]"""
+
+private const val GREEN_MAP_STYLE = """[
+{"elementType":"geometry","stylers":[{"color":"#23292a"}]},
+{"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+{"elementType":"labels.text.fill","stylers":[{"color":"#aeb4b1"}]},
+{"elementType":"labels.text.stroke","stylers":[{"color":"#16191a"}]},
+{"featureType":"poi","stylers":[{"visibility":"off"}]},
+{"featureType":"poi.park","elementType":"geometry","stylers":[{"visibility":"on"},{"color":"#24392a"}]},
+{"featureType":"transit","stylers":[{"visibility":"off"}]},
+{"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#4a5355"}]},
+{"featureType":"road","elementType":"geometry","stylers":[{"color":"#3a4244"}]},
+{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#55605f"}]},
+{"featureType":"water","elementType":"geometry","stylers":[{"color":"#22394b"}]}
+]"""
+
 private val hiddenControls = MapUiSettings(
     compassEnabled = false,
     mapToolbarEnabled = false,
@@ -108,7 +141,12 @@ private fun DarkMap(
     onClick: (() -> Unit)? = null,
     content: @Composable @GoogleMapComposable () -> Unit,
 ) {
-    val style = if (ClusterStyle.isW206) BLUE_MAP_STYLE else DARK_MAP_STYLE
+    val style = when (ClusterStyle.design) {
+        ClusterDesign.W201, ClusterDesign.W204 -> DARK_MAP_STYLE
+        ClusterDesign.W206 -> BLUE_MAP_STYLE
+        ClusterDesign.LIGHT_BLUE -> LIGHT_MAP_STYLE
+        ClusterDesign.DARK_GREEN -> GREEN_MAP_STYLE
+    }
     val properties = remember(style) { MapProperties(mapStyleOptions = MapStyleOptions(style)) }
     GoogleMap(
         modifier = modifier.background(WheelColors.Tile),
@@ -148,7 +186,11 @@ private fun StartMarker(position: LatLng, onClick: (() -> Unit)? = null) {
         title = "Start",
         onClick = markerClick(onClick),
     ) {
-        Box(Modifier.size(17.dp).background(WheelColors.Panel, CircleShape).border(3.dp, WheelColors.Ink, CircleShape))
+        if (ClusterStyle.isModern) {
+            Box(Modifier.size(18.dp).background(WheelColors.Accent, CircleShape).border(2.5.dp, WheelColors.Background, CircleShape))
+        } else {
+            Box(Modifier.size(17.dp).background(WheelColors.Panel, CircleShape).border(3.dp, WheelColors.Ink, CircleShape))
+        }
     }
 }
 
@@ -215,11 +257,15 @@ fun RouteMap(
             StartMarker(start, onClick)
             MarkerComposable(
                 state = rememberUpdatedMarkerState(end),
-                anchor = Offset(0.5f, 0.5f),
+                anchor = Offset(0.5f, if (ClusterStyle.isModern) 1f else 0.5f),
                 title = "End",
                 onClick = markerClick(onClick),
             ) {
-                Box(Modifier.size(14.dp).background(WheelColors.Ink, CircleShape))
+                if (ClusterStyle.isModern) {
+                    Canvas(Modifier.size(26.dp, 34.dp)) { drawPin(Offset(size.width / 2f, size.height - 1.dp.toPx()), 1.05f) }
+                } else {
+                    Box(Modifier.size(14.dp).background(WheelColors.Ink, CircleShape))
+                }
             }
             startLabel?.let { PlaceLabel(it, start, bounds, onClick) }
             endLabel?.let { PlaceLabel(it, end, bounds, onClick) }
@@ -231,6 +277,10 @@ fun RouteMap(
                     onClick = markerClick(onClick),
                     zIndex = 1f,
                 ) {
+                    if (ClusterStyle.isModern) {
+                        Box(Modifier.size(20.dp).background(Color.White, CircleShape).border(4.dp, ModernColors.Filled, CircleShape))
+                        return@MarkerComposable
+                    }
                     Box(
                         Modifier
                             .size(20.dp)
@@ -263,14 +313,14 @@ private fun PlaceLabel(text: String, position: LatLng, bounds: LatLngBounds, onC
         anchor = Offset(if (onRightHalf) 1f else 0f, 0.5f),
         onClick = markerClick(onClick),
     ) {
-        Text(
-            text,
-            style = WheelType.Lamp,
-            fontWeight = FontWeight.Bold,
-            color = WheelColors.Ink,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 14.dp),
-        )
+        Box(Modifier.padding(horizontal = 14.dp)) {
+            val style = WheelType.Lamp.copy(fontWeight = FontWeight.Bold)
+            if (ClusterStyle.isModern) {
+                val halo = with(LocalDensity.current) { Stroke(4.dp.toPx(), join = StrokeJoin.Round) }
+                Text(text, Modifier.clearAndSetSemantics {}, style = style.copy(drawStyle = halo), color = WheelColors.Tile, maxLines = 1)
+            }
+            Text(text, style = style, color = WheelColors.Ink, maxLines = 1)
+        }
     }
 }
 
@@ -356,21 +406,23 @@ private fun MapKeys(camera: CameraPositionState, centreIcon: ImageVector, centre
         modifier = modifier.then(if (w201) Modifier.well().padding(4.dp) else Modifier),
         verticalArrangement = Arrangement.spacedBy(if (w201) 3.dp else 10.dp),
     ) {
-        IconKey(centreIcon, centreLabel, onCentre, width = 48.dp, height = 48.dp)
-        IconKey(
-            WheelIcons.Plus,
-            "Zoom in",
-            { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomIn() } } },
-            width = 48.dp,
-            height = 48.dp,
-        )
-        IconKey(
-            WheelIcons.Minus,
-            "Zoom out",
-            { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomOut() } } },
-            width = 48.dp,
-            height = 48.dp,
-        )
+        CompositionLocalProvider(LocalKeysOnPicture provides true) {
+            IconKey(centreIcon, centreLabel, onCentre, width = 48.dp, height = 48.dp)
+            IconKey(
+                WheelIcons.Plus,
+                "Zoom in",
+                { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomIn() } } },
+                width = 48.dp,
+                height = 48.dp,
+            )
+            IconKey(
+                WheelIcons.Minus,
+                "Zoom out",
+                { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomOut() } } },
+                width = 48.dp,
+                height = 48.dp,
+            )
+        }
     }
 }
 
@@ -379,6 +431,10 @@ private fun PositionArrow() {
     Canvas(Modifier.size(44.dp)) {
         if (ClusterStyle.isW206) {
             drawCarArrow()
+            return@Canvas
+        }
+        if (ClusterStyle.isModern) {
+            drawPositionDot()
             return@Canvas
         }
         val unit = size.width / 44f

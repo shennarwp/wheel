@@ -25,8 +25,9 @@ import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.recording.TripEditor
-import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.CancelAndSaveKeys
+import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.CardShape
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.ReplayRuler
@@ -37,6 +38,7 @@ import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatTripDate
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -166,7 +168,7 @@ private fun lengthOf(trip: Trip) =
 
 @Composable
 private fun CutMap(segments: List<TrackSegment>, position: LatLng? = null, kept: List<TrackSegment>? = null) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
     RouteMap(
         segments = segments,
         startLabel = null,

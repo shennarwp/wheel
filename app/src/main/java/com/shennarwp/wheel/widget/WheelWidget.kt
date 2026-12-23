@@ -90,6 +90,18 @@ private val ClusterDesign.widgetLook: WidgetLook
             R.drawable.widget_dial_recording_w206,
             R.drawable.widget_key_w206,
         )
+        ClusterDesign.LIGHT_BLUE -> WidgetLook(
+            R.drawable.widget_panel_light_blue,
+            R.drawable.widget_dial_idle_light_blue,
+            R.drawable.widget_dial_recording_light_blue,
+            R.drawable.widget_key_light_blue,
+        )
+        ClusterDesign.DARK_GREEN -> WidgetLook(
+            R.drawable.widget_panel_dark_green,
+            R.drawable.widget_dial_idle_dark_green,
+            R.drawable.widget_dial_recording_dark_green,
+            R.drawable.widget_key_dark_green,
+        )
     }
 
 /** Changes with the design, and when a recording starts, stops or is saved, but not with every GPS fix. */
@@ -198,8 +210,16 @@ private fun RecordKey(state: WidgetState, narrow: Boolean, modifier: GlanceModif
     }
     // On W204 and W206 keys, only the symbol tells the action by its colour.
     val background = state.design.widgetLook.key ?: face
-    val symbol = if (state.design == ClusterDesign.W206) WheelColors.Yellow else content
-    val text = if (state.design == ClusterDesign.W206 && !state.isSaving) WheelColors.Ink else content
+    val symbol = when {
+        ClusterStyle.isModern -> WheelColors.OnAccent
+        state.design == ClusterDesign.W206 -> WheelColors.Yellow
+        else -> content
+    }
+    val text = when {
+        ClusterStyle.isModern -> WheelColors.OnAccent
+        state.design == ClusterDesign.W206 && !state.isSaving -> WheelColors.Ink
+        else -> content
+    }
     val action = when {
         state.isSaving -> GlanceModifier
         state.isRecording -> GlanceModifier.clickable(actionRunCallback<WidgetStopCallback>())

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -62,9 +64,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
 import com.shennarwp.wheel.core.model.ClusterDesign
+import com.shennarwp.wheel.ui.theme.ByDesign
 import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.ui.theme.SystemBarIcons
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -74,12 +79,17 @@ import com.shennarwp.wheel.ui.theme.WheelType
 @ReadOnlyComposable
 fun isLandscape(): Boolean = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-/** The panel behind every page: plain black, grey fading down in the W204 design, or the night sky of the W206. */
+/** Whether the two columns of a sideways page are narrower than an upright page. */
+@Composable
+internal fun hasNarrowColumns(): Boolean = isLandscape() && LocalConfiguration.current.screenWidthDp < 740
+
+/** The panel behind every page: one colour, grey fading down in the W204 design, or the night sky of the W206. */
 @Composable
 fun Modifier.pageBackground(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W201 -> background(WheelColors.Background)
     ClusterDesign.W204 -> drawBehind { drawRect(W204Panel) }
     ClusterDesign.W206 -> nightBackground()
+    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> background(WheelColors.Background)
 }
 
 private val W204Panel = Brush.verticalGradient(
@@ -99,6 +109,13 @@ internal fun Modifier.overMargins(margin: Dp = 20.dp): Modifier = layout { measu
     val width = constraints.maxWidth + 2 * extra
     val bar = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
     layout(constraints.maxWidth, bar.height) { bar.place(-extra, 0) }
+}
+
+/** Moves content up by [distance], over what is above it, and gives that space to what follows. */
+internal fun Modifier.raised(distance: Dp) = layout { measurable, constraints ->
+    val content = measurable.measure(constraints)
+    val shift = distance.roundToPx()
+    layout(content.width, content.height - shift) { content.place(0, -shift) }
 }
 
 /**
@@ -187,6 +204,13 @@ fun PageTitle(title: String, action: (@Composable () -> Unit)? = null) {
 
 @Composable
 fun BackKey(onBack: () -> Unit) {
+    if (ClusterStyle.isModern) {
+        // Without a face, the arrow lines up with the text below it.
+        val onPicture = LocalKeysOnPicture.current
+        val face = if (onPicture) WheelColors.Panel else Color.Transparent
+        ModernIconKey(WheelIcons.Back, "Back", onBack, Modifier.offset(x = if (onPicture) 0.dp else (-12).dp), face, WheelColors.Ink)
+        return
+    }
     IconKeyTray { IconKey(WheelIcons.Back, "Back", onBack, width = 48.dp) }
 }
 
@@ -194,7 +218,7 @@ fun BackKey(onBack: () -> Unit) {
 fun BackHeader(title: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 0.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BackKey(onBack)
@@ -219,7 +243,7 @@ fun Caption(text: String, modifier: Modifier = Modifier, color: Color = WheelCol
     Text(text, style = WheelType.Caption, color = color, modifier = modifier)
 }
 
-private fun Modifier.bottomDivider(show: Boolean): Modifier = if (!show) {
+internal fun Modifier.bottomDivider(show: Boolean): Modifier = if (!show) {
     this
 } else {
     drawBehind {
@@ -245,10 +269,16 @@ fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Colo
             .bottomDivider(divider)
             .semantics(mergeDescendants = true) {}
             .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 7.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (marker != null) Box(Modifier.size(14.dp, 4.dp).background(marker, RoundedCornerShape(1.dp)))
+        if (marker != null) {
+            if (ClusterStyle.isModern) {
+                Box(Modifier.size(10.dp).background(marker, CircleShape))
+            } else {
+                Box(Modifier.size(14.dp, 4.dp).background(marker, RoundedCornerShape(1.dp)))
+            }
+        }
         Text(label, style = WheelType.Row, color = WheelColors.Muted)
         Text(value, style = WheelType.RowBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
     }
@@ -257,11 +287,19 @@ fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Colo
 @Composable
 private fun RowScope.TitleAndSubtitle(title: String, subtitle: String) {
     Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-        Text(title, style = if (ClusterStyle.isW206) WheelType.Body.copy(fontWeight = FontWeight.Medium) else WheelType.Body)
+        Text(
+            title,
+            style = when {
+                ClusterStyle.isW206 -> WheelType.Body.copy(fontWeight = FontWeight.Medium)
+                ClusterStyle.isModern -> WheelType.BodyBold
+                else -> WheelType.Body
+            },
+        )
         Caption(subtitle)
     }
 }
 
+/** A row that opens something. Only the modern designs show the [icon]. */
 @Composable
 fun LinkRow(
     title: String,
@@ -269,6 +307,7 @@ fun LinkRow(
     onClick: () -> Unit,
     divider: Boolean = true,
     enabled: Boolean = true,
+    icon: ImageVector? = null,
 ) {
     Row(
         modifier = Modifier
@@ -276,9 +315,10 @@ fun LinkRow(
             .heightIn(min = 62.dp)
             .bottomDivider(divider)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null && ClusterStyle.isModern) IconSquare(icon)
         TitleAndSubtitle(title, subtitle)
         Icon(WheelIcons.Chevron, contentDescription = null, tint = WheelColors.Muted, modifier = Modifier.size(20.dp))
     }
@@ -303,6 +343,12 @@ fun SwitchRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (ClusterStyle.isModern) {
+            IconSquare(icon)
+            TitleAndSubtitle(title, subtitle)
+            ModernSwitch(checked)
+            return@Row
+        }
         val w206 = ClusterStyle.isW206
         if (w206) Icon(icon, contentDescription = null, Modifier.size(24.dp), if (checked) WheelColors.Accent else WheelColors.WheelInk)
         TitleAndSubtitle(title, subtitle)
@@ -343,6 +389,8 @@ fun SwitchRow(
     }
 }
 
+private val FieldShape by ByDesign(RoundedCornerShape(10.dp), RoundedCornerShape(4.dp), RoundedCornerShape(12.dp), RoundedCornerShape(14.dp))
+
 @Composable
 fun WheelTextField(
     label: String,
@@ -368,12 +416,12 @@ fun WheelTextField(
                 Box(
                     modifier = Modifier
                         .heightIn(min = 50.dp)
-                        .well(RoundedCornerShape(if (ClusterStyle.isW204) 4.dp else if (ClusterStyle.isW206) 12.dp else 10.dp))
+                        .well(FieldShape)
                         .padding(horizontal = 14.dp, vertical = 13.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (value.isEmpty()) {
-                        Text(placeholder, color = Color(0xFF7D8280), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(placeholder, color = WheelColors.Placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     field()
                 }
@@ -476,16 +524,19 @@ fun StackedLamp(
     }
 }
 
+/** The top edge of sheets in the modern designs. */
+internal val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WheelSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = WheelColors.Panel,
+        shape = if (ClusterStyle.isModern) SheetShape else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = if (ClusterStyle.isModern) WheelColors.Background else WheelColors.Panel,
         contentColor = WheelColors.Ink,
-        scrimColor = Color.Black.copy(alpha = 0.72f),
+        scrimColor = Color.Black.copy(alpha = if (ClusterStyle.isLight) 0.45f else 0.72f),
         dragHandle = null,
     ) {
         Column(
@@ -503,7 +554,10 @@ fun WheelSheet(title: String, onDismiss: () -> Unit, content: @Composable Column
 /** A page over the current one, with nothing left of the page below. */
 @Composable
 fun FullScreenDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) =
-    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), content)
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        (LocalView.current.parent as? DialogWindowProvider)?.let { SystemBarIcons(it.window) }
+        content()
+    }
 
 /** Confirmation for something that cannot be undone. */
 @Composable
@@ -514,15 +568,17 @@ fun DeleteDialog(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(if (ClusterStyle.isModern) 28.dp else 18.dp)
+    val border = if (ClusterStyle.isModern) WheelColors.PanelBorder else WheelColors.WellBorder
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             modifier = Modifier
                 .padding(horizontal = 28.dp)
                 .widthIn(max = 480.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(shape)
                 .background(WheelColors.Panel)
-                .border(1.dp, WheelColors.WellBorder, RoundedCornerShape(18.dp))
+                .border(1.dp, border, shape)
                 .padding(20.dp),
         ) {
             Text(title, style = WheelType.Figure, modifier = Modifier.semantics { heading() })

@@ -59,6 +59,7 @@ import com.shennarwp.wheel.ui.components.rowBackground
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.formatTripMonth
 import com.shennarwp.wheel.ui.formatVehicleName
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.tripTitle
@@ -167,7 +168,8 @@ internal fun AllTripsContent(
         LazyVerticalGrid(
             GridCells.Fixed(columns),
             contentPadding = PaddingValues(bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 0.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else 24.dp),
         ) {
             months.forEach { (month, monthTrips) ->
                 item(key = month, span = { GridItemSpan(maxLineSpan) }) {

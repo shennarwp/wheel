@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,20 +35,25 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.shennarwp.wheel.R
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.recording.RecordingStatus
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.CardShape
 import com.shennarwp.wheel.ui.components.ControlBar
 import com.shennarwp.wheel.ui.components.DistanceDial
 import com.shennarwp.wheel.ui.components.DistanceDrums
@@ -60,6 +66,8 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LargeKeyText
+import com.shennarwp.wheel.ui.components.ModernKeyText
+import com.shennarwp.wheel.ui.components.ModernTotals
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SideAction
@@ -71,6 +79,7 @@ import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.horizon
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.raised
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatTripDate
@@ -137,6 +146,26 @@ internal fun DashboardContent(
     val allTrips = trips.orEmpty()
     val last30Threshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
     val last30 = allTrips.filter { it.startUtcMs >= last30Threshold }
+
+    if (ClusterStyle.isModern) {
+        WheelPage(
+            header = { ModernHomeTitle() },
+            footer = { ModernHomeKeys(status, onStartTrip, onOpenRecording) },
+            scrolls = false,
+            second = {
+                RecentTrips(trips, limitHint, loadRoute, onAllTrips, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 8.dp))
+            },
+        ) {
+            ModernTotals(
+                last30.sumOf { it.stats?.distanceMeters ?: 0.0 },
+                formatCount(last30.size, "trip"),
+                allTrips.sumOf { it.stats?.distanceMeters ?: 0.0 },
+                formatCount(allTrips.size, "trip"),
+                Modifier.padding(top = 10.dp).fillMaxWidth().then(if (landscape) Modifier.weight(1f) else Modifier),
+            )
+        }
+        return
+    }
 
     if (!ClusterStyle.isW201) {
         val control = @Composable { HomeControl(status, onStartTrip, onOpenRecording, onAllTrips, onAutomatic) }
@@ -234,11 +263,41 @@ internal fun DashboardContent(
     }
 }
 
-/** Moves content up by [distance] and gives that space to what follows. The top of the dial fits beside the title. */
-private fun Modifier.raised(distance: Dp) = layout { measurable, constraints ->
-    val content = measurable.measure(constraints)
-    val shift = distance.roundToPx()
-    layout(content.width, content.height - shift) { content.place(0, -shift) }
+@Composable
+private fun ModernHomeTitle() {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_wheel_mono), contentDescription = null, Modifier.size(38.dp), WheelColors.Accent)
+        Text("Wheel", style = WheelType.PageTitle, modifier = Modifier.semantics { heading() })
+    }
+}
+
+/** Starts a trip. While recording, one key opens the recording and the other one stops it. */
+@Composable
+private fun ModernHomeKeys(status: RecordingStatus, onStartTrip: () -> Unit, onOpenRecording: () -> Unit) {
+    val context = LocalContext.current
+    if (!status.isRecording) {
+        LabelKey("Start trip", onStartTrip, Modifier.fillMaxWidth(), WheelIcons.Play, KeyTone.Primary, textStyle = ModernKeyText)
+        return
+    }
+    val elapsed = formatDuration(rememberElapsedSeconds(status).toDouble())
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Key(onOpenRecording, Modifier.weight(1f).height(56.dp), description = "Open recording, $elapsed") {
+            Box(Modifier.size(12.dp).background(WheelColors.Accent, CircleShape))
+            Spacer(Modifier.width(10.dp))
+            Text(elapsed, Modifier.clearAndSetSemantics {}, style = ModernKeyText, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+            Icon(WheelIcons.Chevron, contentDescription = null, Modifier.size(20.dp))
+        }
+        LabelKey(
+            if (status.isFinalizing) "Saving trip" else "Stop trip",
+            { RecordingController.stop(context) },
+            Modifier.weight(1.15f),
+            WheelIcons.Stop,
+            KeyTone.Primary,
+            textStyle = ModernKeyText,
+            enabled = !status.isFinalizing,
+        )
+    }
 }
 
 /** The start key of the W204 and W206 designs. While recording it stops the trip, and the right key opens the recording. */
@@ -311,6 +370,16 @@ private fun RecentTrips(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SectionTitle("Recent trips")
+            if (!trips.isNullOrEmpty() && ClusterStyle.isModern) {
+                Row(
+                    Modifier.height(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onAllTrips).padding(start = 10.dp, end = 2.dp),
+                    Arrangement.spacedBy(2.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    Text("All trips", style = WheelType.RowBold.copy(fontSize = 15.sp), color = WheelColors.Accent)
+                    Icon(WheelIcons.Chevron, contentDescription = null, Modifier.size(18.dp), WheelColors.Accent)
+                }
+            }
             if (!trips.isNullOrEmpty() && ClusterStyle.isW201) {
                 KeyTray {
                     Key(onAllTrips, Modifier.height(36.dp)) {
@@ -355,7 +424,11 @@ private fun TripRows(
             formatTripDate(trip, short = true),
             loadRoute,
             onClick = { onOpenTrip(trip.id) },
-            modifier = if (index > 0) Modifier.topDivider() else Modifier,
+            modifier = when {
+                index == 0 -> Modifier
+                ClusterStyle.isModern -> Modifier.padding(top = 8.dp)
+                else -> Modifier.topDivider()
+            },
             divider = false,
             background = Color.Transparent,
         )
@@ -382,12 +455,12 @@ private fun TripTiles(trips: List<Trip>, row: Int, loadRoute: suspend (String) -
 
 @Composable
 private fun LimitHintCard(hint: LimitHint, modifier: Modifier) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
     Row(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(WheelColors.Tile)
+            .background(if (ClusterStyle.isModern) WheelColors.Panel else WheelColors.Tile)
             .border(1.dp, WheelColors.Divider, shape)
             .padding(start = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -75,7 +75,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import com.shennarwp.wheel.ui.formatDuration
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.FigureFont
+import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -964,9 +966,15 @@ private fun DrawScope.drawWheelPanel(panel: Size) {
     drawRoundRect(WheelColors.WellBorder, size = panel, cornerRadius = corner, style = Stroke(1.dp.toPx()))
 }
 
-/** The W206 look of a [Thumbwheel]: a value between a red arrow up and a blue arrow down, dim at the ends of the range. */
+/** The W206 and modern look of a [Thumbwheel]: a value between an arrow up and an arrow down, dim at the ends of the range. */
 internal fun InstrumentScope.arrowStepper(width: Float, height: Float, text: String, textSize: Float, canRaise: Boolean, canLower: Boolean, framed: Boolean) {
-    if (framed) draw.drawWheelPanel(draw.size.toRect().size)
+    val modern = ClusterStyle.isModern
+    val lettering = if (modern) Lettering.Text else Lettering.Wide
+    if (modern) {
+        draw.drawRoundRect(ModernColors.Tonal, cornerRadius = CornerRadius(16f * unit))
+    } else if (framed) {
+        draw.drawWheelPanel(draw.size.toRect().size)
+    }
     val reach = (width * 0.16f).coerceAtMost(10f)
     fun arrow(y: Float, up: Boolean, color: Color) {
         val rise = reach * 0.4f * if (up) -1f else 1f
@@ -977,10 +985,10 @@ internal fun InstrumentScope.arrowStepper(width: Float, height: Float, text: Str
         }
         draw.drawPath(path, color, style = Stroke(2.8f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
-    arrow(height * 0.19f, up = true, NeedleRed.copy(alpha = if (canRaise) 1f else 0.3f))
+    arrow(height * 0.19f, up = true, (if (modern) WheelColors.Accent else NeedleRed).copy(alpha = if (canRaise) 1f else 0.3f))
     arrow(height * 0.81f, up = false, WheelColors.Accent.copy(alpha = if (canLower) 1f else 0.3f))
-    val fitted = fitTextSize(text, textSize, width - 10f, Lettering.Wide)
-    label(text, width / 2f, height / 2f + fitted * Lettering.Wide.digitCentre, fitted, lettering = Lettering.Wide)
+    val fitted = fitTextSize(text, textSize, width - 10f, lettering)
+    label(text, width / 2f, height / 2f + fitted * lettering.digitCentre, fitted, bold = modern, lettering = lettering)
 }
 
 // Bars and lines

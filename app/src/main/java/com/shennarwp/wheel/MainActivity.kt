@@ -1,5 +1,10 @@
 package com.shennarwp.wheel
 
+import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.SystemBarIcons
+import androidx.core.graphics.drawable.toDrawable
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.LaunchedEffect
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -40,6 +45,10 @@ class MainActivity : ComponentActivity() {
         val repository = (application as WheelApplication).repository
         setContent {
             WheelTheme {
+                SystemBarIcons(window)
+                val page = WheelColors.Background.toArgb()
+                // Shows while the keyboard or the phone's rotation resizes the page.
+                LaunchedEffect(page) { window.setBackgroundDrawable(page.toDrawable()) }
                 if (ClusterStyle.isLoaded) WheelApp(repository = repository, initialAction = initialAction)
             }
         }

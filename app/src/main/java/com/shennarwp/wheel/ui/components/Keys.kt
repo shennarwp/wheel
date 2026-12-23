@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.ui.theme.ByDesign
 import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
 
@@ -88,6 +90,12 @@ private val W206PrimaryFace = KeyFace(
     Color(0xFF123A75), Color(0xFF1B56A8),
 )
 
+/** The flat keys of the modern designs. Only the ripple shows that they are held. */
+private fun flatFace(color: Color) = KeyFace(color, color, color, color, color, color)
+
+/** True for keys that lie on a photo or a map, where a tonal face would be hard to see. */
+internal val LocalKeysOnPicture = compositionLocalOf { false }
+
 enum class KeyTone(private val w201Face: KeyFace) {
     Neutral(DarkFace),
     Primary(
@@ -109,21 +117,32 @@ enum class KeyTone(private val w201Face: KeyFace) {
             ClusterDesign.W201 -> w201Face
             ClusterDesign.W204 -> W204Face
             ClusterDesign.W206 -> if (this == Primary) W206PrimaryFace else W206Face
+            ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> flatFace(
+                when (this) {
+                    Neutral -> ModernColors.Tonal
+                    Primary -> ModernColors.Filled
+                    Danger -> WheelColors.Red
+                },
+            )
         }
 
     val content: Color
         get() = when (this) {
-            Neutral -> WheelColors.Ink
+            Neutral -> if (ClusterStyle.isModern) WheelColors.Accent else WheelColors.Ink
             Primary -> if (ClusterStyle.isW204) WheelColors.Accent else WheelColors.OnAccent
-            Danger -> if (ClusterStyle.isW201) Color.White else WheelColors.Red
+            Danger -> when {
+                ClusterStyle.isW201 -> Color.White
+                ClusterStyle.isModern -> ModernColors.OnDanger
+                else -> WheelColors.Red
+            }
         }
 }
 
-private val KeyShape: Shape by ByDesign(RoundedCornerShape(9.dp), RectangleShape, RectangleShape)
-private val TrayShape: Shape by ByDesign(RoundedCornerShape(13.dp), RoundedCornerShape(4.dp), RoundedCornerShape(14.dp))
+private val KeyShape: Shape by ByDesign(RoundedCornerShape(9.dp), RectangleShape, RectangleShape, CircleShape)
+private val TrayShape: Shape by ByDesign(RoundedCornerShape(13.dp), RoundedCornerShape(4.dp), RoundedCornerShape(14.dp), RoundedCornerShape(14.dp))
 
-/** The dark recess that keys sit in. */
-fun Modifier.well(shape: Shape = TrayShape): Modifier = this
+/** The dark recess that keys sit in. A card in the modern designs. */
+fun Modifier.well(shape: Shape = TrayShape): Modifier = if (ClusterStyle.isModern) card(shape) else this
     .clip(shape)
     .background(WheelColors.Well)
     .drawBehind {
@@ -132,7 +151,9 @@ fun Modifier.well(shape: Shape = TrayShape): Modifier = this
     .border(1.dp, WheelColors.WellBorder, shape)
 
 internal fun Modifier.keyFace(tone: KeyTone, pressed: Boolean): Modifier = drawBehind {
-    if (ClusterStyle.isW206) {
+    if (ClusterStyle.isModern) {
+        drawRect(tone.face.top)
+    } else if (ClusterStyle.isW206) {
         val face = tone.face
         drawRect(
             if (pressed) {
@@ -171,12 +192,17 @@ private fun Modifier.keyTray(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W201 -> well().padding(4.dp)
     ClusterDesign.W204 -> chromeBar()
     ClusterDesign.W206 -> glassBar()
+    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> this
 }
 
 /** A tray for keys above each other. The keys share its height. */
 @Composable
 fun KeyColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val w206 = ClusterStyle.isW206
+    if (ClusterStyle.isModern) {
+        Column(modifier, Arrangement.spacedBy(8.dp), content = content)
+        return
+    }
     Column(
         modifier.then(if (w206) Modifier.glassBar() else Modifier.well().padding(4.dp)),
         Arrangement.spacedBy(if (w206) 1.dp else 4.dp),
@@ -188,18 +214,18 @@ fun KeyColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 fun KeyTray(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(
         modifier = modifier.keyTray(),
-        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isW206) 1.dp else 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else if (ClusterStyle.isW206) 1.dp else 3.dp),
         content = content,
     )
 }
 
-/** Holds [IconKey]s: a tray, or loose round buttons in the W204 and W206 designs. */
+/** Holds [IconKey]s: a tray in the W201 design, or else loose buttons. */
 @Composable
 fun IconKeyTray(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     if (ClusterStyle.isW201) {
         KeyTray(modifier, content)
     } else {
-        Row(modifier, Arrangement.spacedBy(10.dp), content = content)
+        Row(modifier, Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 10.dp), content = content)
     }
 }
 
@@ -261,28 +287,29 @@ fun LabelKey(
     }
 }
 
-/** A single small key, such as one at the end of a row. A pill in the W206 design. */
+/** A single small key, such as one at the end of a row. A pill in the W206 and modern designs. */
 @Composable
 fun SmallKey(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    contentColor: Color = WheelColors.Ink,
+    contentColor: Color = KeyTone.Neutral.content,
     height: Dp = 40.dp,
     enabled: Boolean = true,
 ) {
-    if (!ClusterStyle.isW206) {
+    val w206 = ClusterStyle.isW206
+    if (!w206 && !ClusterStyle.isModern) {
         KeyTray(modifier) { LabelKey(label, onClick, icon = icon, contentColor = contentColor, height = height, enabled = enabled) }
         return
     }
-    Key(onClick, modifier.height(44.dp), contentColor = contentColor, enabled = enabled, shape = CircleShape, outlined = true) {
+    Key(onClick, modifier.height(44.dp), contentColor = contentColor, enabled = enabled, shape = CircleShape, outlined = w206) {
         Spacer(Modifier.width(if (icon == null) 18.dp else 13.dp))
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
         }
-        KeyLabel(label, WheelType.Body.copy(fontWeight = FontWeight.Medium))
+        KeyLabel(label, if (w206) WheelType.Body.copy(fontWeight = FontWeight.Medium) else WheelType.BodyBold)
         Spacer(Modifier.width(18.dp))
     }
 }
@@ -301,7 +328,7 @@ fun StackedKey(
     textStyle: TextStyle = WheelType.RowBold,
     enabled: Boolean = true,
 ) {
-    Key(onClick, modifier.height(height), tone, enabled = enabled) {
+    Key(onClick, modifier.height(height), tone, enabled = enabled, shape = if (ClusterStyle.isModern) CardShape else KeyShape) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize))
             KeyLabel(label, textStyle)
@@ -321,14 +348,43 @@ fun IconKey(
     contentColor: Color = tone.content,
     enabled: Boolean = true,
 ) {
+    if (ClusterStyle.isModern) {
+        ModernIconKey(icon, description, onClick, modifier, if (LocalKeysOnPicture.current) WheelColors.Panel else tone.face.top, contentColor, enabled)
+        return
+    }
     val frame = when (ClusterStyle.design) {
         ClusterDesign.W201 -> modifier.size(width, height)
         ClusterDesign.W204 -> modifier.size(50.dp).roundKeyFrame()
-        ClusterDesign.W206 -> modifier.size(46.dp)
+        else -> modifier.size(46.dp)
     }
     val shape = if (ClusterStyle.isW201) KeyShape else CircleShape
     Key(onClick, frame, tone, contentColor, enabled, description, shape, outlined = ClusterStyle.isW206) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+internal fun ModernIconKey(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    face: Color,
+    contentColor: Color,
+    enabled: Boolean = true,
+    shape: Shape = RoundedCornerShape(16.dp),
+) {
+    Box(
+        modifier
+            .size(48.dp)
+            .clip(shape)
+            .background(face)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description }
+            .alpha(if (enabled) 1f else 0.45f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, Modifier.size(23.dp), contentColor)
     }
 }
 
@@ -348,6 +404,10 @@ fun <T> SelectorKeys(
 ) {
     if (ClusterStyle.isW206) {
         StarSelector(options, selected, onSelect, modifier, height - 6.dp)
+        return
+    }
+    if (ClusterStyle.isModern) {
+        PillSelector(options, selected, onSelect, modifier, height)
         return
     }
     KeyTray(modifier.selectableGroup()) {
@@ -404,6 +464,10 @@ fun TabKey(label: String, icon: ImageVector, selected: Boolean, onClick: () -> U
         BallTab(label, icon, selected, onClick, modifier)
         return
     }
+    if (ClusterStyle.isModern) {
+        PillTab(label, icon, selected, onClick, modifier)
+        return
+    }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Column(
@@ -429,7 +493,7 @@ private fun selectableInk(selected: Boolean): Color = when {
     else -> if (selected) WheelColors.Accent else WheelColors.Ink
 }
 
-private val UnlitLamp by ByDesign(Color(0xFF0A0B0C), Color(0xFF45494C), Color(0xFF2C3850))
+private val UnlitLamp by ByDesign(Color(0xFF0A0B0C), Color(0xFF45494C), Color(0xFF2C3850), Color(0xFFDCE5F2), Color(0xFF2C3233))
 
 @Composable
 internal fun KeyLamp(lit: Boolean) {
@@ -454,5 +518,6 @@ internal fun KeyLamp(lit: Boolean) {
     )
 }
 
+internal val ModernKeyText get() = WheelType.BodyBold.copy(fontSize = 17.sp, lineHeight = 22.sp)
 val LargeKeyText get() = WheelType.BodyBold.copy(fontSize = 18.sp)
 val SmallKeyText get() = WheelType.Lamp.copy(fontWeight = FontWeight.Bold)
