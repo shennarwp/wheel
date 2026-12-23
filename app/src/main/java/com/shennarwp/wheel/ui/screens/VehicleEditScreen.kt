@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +40,7 @@ import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.CancelAndSaveKeys
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.DefaultVehiclePicture
 import com.shennarwp.wheel.ui.components.KeyColumn
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
@@ -328,10 +328,10 @@ private fun AddPhotoPanel(onPhoto: (ByteArray) -> Unit, onError: (String) -> Uni
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(WheelIcons.Car, null, Modifier.size(34.dp), WheelColors.Muted)
+            DefaultVehiclePicture(Modifier.size(96.dp, 64.dp).clip(RoundedCornerShape(8.dp)))
             Column {
                 Text("Add a photo", style = WheelType.BodyBold)
-                Caption("Optional. Shown on the vehicle page.")
+                Caption("Optional. Without one, the vehicle gets this picture.")
             }
         }
         KeyTray(Modifier.fillMaxWidth()) {

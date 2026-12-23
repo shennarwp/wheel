@@ -194,10 +194,8 @@ private fun VehicleCard(
             }
         } else {
             Column(openable) {
-                if (summary.photo != null) {
-                    val frame = (if (carded) Modifier else Modifier.overMargins()).photoFrame()
-                    VehiclePhoto(summary.photo, description, frame.fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO))
-                }
+                val frame = (if (carded) Modifier else Modifier.overMargins()).photoFrame()
+                VehiclePhoto(summary.photo, description, frame.fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO))
                 VehicleFigures(summary)
             }
             if (!ClusterStyle.isModern) RowDivider()
@@ -453,10 +451,17 @@ internal fun VehicleContent(
         Column(Modifier.fillMaxSize().pageBackground()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Box {
-                    if (summary.photo != null) {
-                        VehiclePhoto(summary.photo, description, Modifier.photoFrame().then(HeroClip.takeIf { ClusterStyle.isModern } ?: Modifier).fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO), photoVersion)
-                    }
-                    CompositionLocalProvider(LocalKeysOnPicture provides (summary.photo != null), content = keys)
+                    VehiclePhoto(
+                        summary.photo,
+                        description,
+                        Modifier
+                            .photoFrame()
+                            .then(if (ClusterStyle.isModern) HeroClip else Modifier)
+                            .fillMaxWidth()
+                            .aspectRatio(PhotoCrop.ASPECT_RATIO),
+                        photoVersion,
+                    )
+                    CompositionLocalProvider(LocalKeysOnPicture provides true, content = keys)
                 }
                 details()
             }
