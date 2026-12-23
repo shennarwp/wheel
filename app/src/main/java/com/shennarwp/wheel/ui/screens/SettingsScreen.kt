@@ -41,6 +41,7 @@ import com.shennarwp.wheel.core.model.TriggerSettings
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.AutoBackup
+import com.shennarwp.wheel.data.TripLookup
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
@@ -49,6 +50,7 @@ import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.CardShape
 import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.KeyTray
+import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LampStrip
 import com.shennarwp.wheel.ui.components.LampTone
 import com.shennarwp.wheel.ui.components.LinkRow
@@ -67,6 +69,7 @@ import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.wheelPanel
+import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatSeconds
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
@@ -87,6 +90,11 @@ fun SettingsScreen(
     val autoBackup by AutoBackup.state.collectAsStateWithLifecycle()
     val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository) { value = repository.listVehicles() }
     LaunchedEffect(repository) { settings = repository.loadSettings() }
+    val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
+    val lookup by repository.tripLookup.collectAsStateWithLifecycle()
+    val incomplete by produceState<Int?>(null, repository, dataVersion, lookup?.isRunning) {
+        value = runCatching { repository.countIncompleteTrips() }.getOrNull()
+    }
 
     fun update(change: (AppSettings) -> AppSettings) {
         val updated = change(settings ?: return)
@@ -112,6 +120,9 @@ fun SettingsScreen(
         onGps = onGps,
         onBackup = onBackup,
         backupFailed = autoBackup.hasFailed,
+        incompleteTrips = incomplete,
+        lookup = lookup,
+        onLookup = repository::lookUpIncompleteTrips,
     )
 }
 
@@ -130,6 +141,9 @@ internal fun SettingsContent(
     onGps: () -> Unit,
     onBackup: () -> Unit,
     backupFailed: Boolean = false,
+    incompleteTrips: Int? = null,
+    lookup: TripLookup? = null,
+    onLookup: () -> Unit = {},
 ) {
     var choosingVehicle by remember { mutableStateOf(false) }
     WheelPage(
@@ -206,6 +220,19 @@ internal fun SettingsContent(
                 val backupSummary = if (backupFailed) "Automatic backup failed" else "ZIP, GPX or Fuelio"
                 LinkRow("Backup and import", backupSummary, onBackup, divider = false, icon = WheelIcons.Upload)
             }
+
+            SectionTitle("Trip details", Modifier.padding(top = 18.dp))
+            Caption(lookupSummary(incompleteTrips, lookup), Modifier.padding(top = 2.dp, bottom = 10.dp))
+            KeyTray(Modifier.edgeToEdge().fillMaxWidth()) {
+                LabelKey(
+                    "Look up missing details",
+                    onLookup,
+                    Modifier.weight(1f),
+                    WheelIcons.Place,
+                    height = 50.dp,
+                    enabled = lookup?.isRunning != true && incompleteTrips != null && incompleteTrips > 0,
+                )
+            }
         },
     ) {
         permissions()
@@ -226,6 +253,21 @@ internal fun SettingsContent(
                 Modifier.padding(top = 12.dp),
             )
         }
+    }
+}
+
+private fun lookupSummary(incomplete: Int?, lookup: TripLookup?): String {
+    if (lookup?.isRunning == true) return "Looking up trip ${lookup.done + 1} of ${lookup.total}"
+    val missing = when (incomplete) {
+        null -> return "Addresses, ETA and countries"
+        0 -> "All trips are complete."
+        1 -> "1 trip lacks an address, ETA or other details."
+        else -> "$incomplete trips lack an address, ETA or other details."
+    }
+    return when {
+        lookup == null || lookup.total == 0 -> missing
+        lookup.changed == 0 && incomplete > 0 -> "Nothing found. Check your internet connection. $missing"
+        else -> "Updated ${formatCount(lookup.changed, "trip")}. $missing"
     }
 }
 

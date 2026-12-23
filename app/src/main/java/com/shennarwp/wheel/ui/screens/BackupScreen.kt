@@ -108,14 +108,16 @@ fun BackupScreen(repository: WheelRepository, onBack: () -> Unit) {
     val gpxLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             run("Importing", "Could not import the files") { directory ->
-                importSummary(repository.importGpxFiles(uris.map { copy(context, it, directory) }))
+                val result = repository.importGpxFiles(uris.map { copy(context, it, directory) })
+                importSummary(result) + if (repository.hasLookup && result.imported.isNotEmpty()) LOOKUP_NOTE else ""
             }
         }
     }
     val fuelioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             run("Importing", "Could not import the Fuelio backup") { directory ->
-                fuelioSummary(repository.importFuelioBackup(copy(context, uri, directory)))
+                val result = repository.importFuelioBackup(copy(context, uri, directory))
+                fuelioSummary(result) + if (repository.hasLookup && result.importedTrips.isNotEmpty()) LOOKUP_NOTE else ""
             }
         }
     }
@@ -154,6 +156,8 @@ fun BackupScreen(repository: WheelRepository, onBack: () -> Unit) {
         )
     }
 }
+
+private const val LOOKUP_NOTE = " Addresses and ETAs follow in the next minutes."
 
 private suspend fun copy(context: Context, uri: Uri, directory: File): File = withContext(Dispatchers.IO) {
     SafFiles.copyToTempFile(context, uri, directory)

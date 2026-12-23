@@ -11,6 +11,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -62,6 +64,28 @@ class GoogleRoutesProviderTest {
         assertEquals("\"DRIVE\"", body["travelMode"].toString())
         assertEquals("\"TRAFFIC_AWARE\"", body["routingPreference"].toString())
         assertEquals("2023-11-14T22:14:20Z", body["departureTime"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun asksForTheSameTimeOfTheWeekForOlderTrips(): Unit = runBlocking {
+        val transport = FakeTransport { HttpResponse(200, """{"routes":[{"duration":"60s"}]}""") }
+        val provider = GoogleRoutesProvider(
+            apiKey = "test-key",
+            endpointUrl = "https://routes.test/computeRoutes",
+            transport = transport,
+            nowProvider = { Instant.parse("2026-12-23T19:00:00Z").toEpochMilli() },
+            zone = ZoneId.of("Europe/Berlin"),
+        )
+        suspend fun departureFor(start: String): String {
+            provider.estimateEta(origin, destination, Instant.parse(start).toEpochMilli())
+            val body = Json.parseToJsonElement(transport.requests.last().body!!) as JsonObject
+            return body["departureTime"]!!.jsonPrimitive.content
+        }
+
+        // A Tuesday at 16:07 in winter, and one at the same local time in summer.
+        assertEquals("2026-12-29T15:07:02Z", departureFor("2026-03-24T15:07:02Z"))
+        assertEquals("2026-12-29T15:07:02Z", departureFor("2026-06-23T14:07:02Z"))
+        assertEquals("2026-12-23T19:30:00Z", departureFor("2026-12-16T19:30:00Z"))
     }
 
     @Test

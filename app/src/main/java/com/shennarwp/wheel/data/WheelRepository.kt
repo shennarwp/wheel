@@ -1,5 +1,6 @@
 package com.shennarwp.wheel.data
 
+import android.os.SystemClock
 import android.util.Log
 import com.shennarwp.wheel.BuildConfig
 import com.shennarwp.wheel.core.geo.CountryPolygons
@@ -44,6 +45,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** Progress of looking up what [total] trips are missing. */
+data class TripLookup(val total: Int, val done: Int = 0, val changed: Int = 0, val isRunning: Boolean = true)
+
 class WheelRepository(
     rootDir: File,
     mapsApiKey: String = BuildConfig.MAPS_API_KEY,
@@ -57,10 +61,15 @@ class WheelRepository(
     private val settingsScope = CoroutineScope(SupervisorJob() + settingsDispatcher)
     private val lookupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val indexMutex = Mutex()
+    private val incompleteMutex = Mutex()
     private var cachedIndex: RoadSpeedIndex? = null
     private var indexLoaded = false
     private val _dataVersion = MutableStateFlow(0L)
     val dataVersion: StateFlow<Long> = _dataVersion.asStateFlow()
+    private val _tripLookup = MutableStateFlow<TripLookup?>(null)
+
+    /** The lookup that is running or ran last since the app started. */
+    val tripLookup: StateFlow<TripLookup?> = _tripLookup.asStateFlow()
     @Volatile
     private var cachedSummaries: List<Trip>? = null
     private val tripCache = ConcurrentHashMap<String, Trip>()
@@ -85,6 +94,9 @@ class WheelRepository(
     } else {
         null
     }
+
+    /** Whether addresses and ETAs can be looked up. */
+    val hasLookup: Boolean get() = enricher != null
 
     suspend fun listTrips(): List<Trip> = withContext(Dispatchers.IO) { store.listTrips() }
 
@@ -373,33 +385,77 @@ class WheelRepository(
     }
 
     suspend fun importBackup(file: File, mode: BackupImportMode): BackupImportResult = withContext(Dispatchers.IO) {
-        store.importBackup(file, mode).also { notifyDataChanged() }
+        store.importBackup(file, mode).also {
+            notifyDataChanged()
+            lookUpIncompleteTrips()
+        }
     }
 
     suspend fun importGpxFiles(files: List<File>): GpxImportResult = withContext(Dispatchers.IO) {
-        store.importGpxFiles(files).also { if (it.imported.isNotEmpty()) notifyDataChanged() }
+        store.importGpxFiles(files).also {
+            if (it.imported.isNotEmpty()) {
+                notifyDataChanged()
+                lookUpIncompleteTrips()
+            }
+        }
     }
 
     suspend fun importFuelioBackup(file: File): FuelioImportResult = withContext(Dispatchers.IO) {
         store.importFuelioBackup(file).also {
             if (it.importedTrips.isNotEmpty() || it.vehiclesAdded > 0 || it.vehiclesUpdated > 0) {
                 notifyDataChanged()
+                lookUpIncompleteTrips()
             }
         }
     }
 
-    suspend fun enrichPendingTrips() {
-        val summaries = listTripSummaries()
-        if (summaries.isEmpty()) return
-        if (summaries.count { enrichPendingTrip(it) } > 0) notifyDataChanged()
+    /** How many trips lack an address, an ETA or anything else that can be looked up. */
+    suspend fun countIncompleteTrips(): Int = withContext(Dispatchers.IO) { listTripSummaries().count(::isIncomplete) }
+
+    /** Looks up what trips are missing. Goes on when the calling screen closes, because many trips can take minutes. */
+    fun lookUpIncompleteTrips() {
+        lookupScope.launch {
+            runCatching { incompleteMutex.withLock { lookUpAll(listTripSummaries().filter(::isIncomplete)) } }
+                .onFailure {
+                    Log.w(TAG, "Could not look up the trips", it)
+                    _tripLookup.value = _tripLookup.value?.copy(isRunning = false)
+                }
+        }
     }
+
+    private suspend fun lookUpAll(trips: List<Trip>) {
+        var lookup = TripLookup(total = trips.size)
+        var isShown = true
+        var shownAt = SystemClock.elapsedRealtime()
+        for (trip in trips) {
+            _tripLookup.value = lookup
+            val isChanged = enrichPendingTrip(trip)
+            lookup = lookup.copy(done = lookup.done + 1, changed = lookup.changed + if (isChanged) 1 else 0)
+            if (isChanged) isShown = false
+            // Results show up on the way, but not so often that the pages keep reloading.
+            if (!isShown && SystemClock.elapsedRealtime() - shownAt > 5_000) {
+                notifyDataChanged()
+                isShown = true
+                shownAt = SystemClock.elapsedRealtime()
+            }
+        }
+        if (!isShown) notifyDataChanged()
+        _tripLookup.value = lookup.copy(isRunning = false)
+    }
+
+    private fun lacksPlaces(summary: Trip) = enricher != null &&
+        (summary.etaSeconds == null || summary.startAddress == null || summary.endAddress == null)
+
+    private fun lacksCountries(summary: Trip) = countryDetector != null && summary.countries.isEmpty()
+
+    private fun isIncomplete(summary: Trip) =
+        lacksPlaces(summary) || lacksCountries(summary) || (summary.overspeed == null && hasMaxspeedIndex())
 
     /** Looks up what [summary] is missing. Returns whether the trip changed. */
     private suspend fun enrichPendingTrip(summary: Trip): Boolean {
-        val needsMeta = enricher != null &&
-            (summary.etaSeconds == null || summary.startAddress == null || summary.endAddress == null)
+        val needsMeta = enricher != null && lacksPlaces(summary)
         val needsOverspeed = summary.overspeed == null
-        val needsCountries = countryDetector != null && summary.countries.isEmpty()
+        val needsCountries = lacksCountries(summary)
         if (!needsMeta && !needsOverspeed && !needsCountries) return false
         val trip = loadTrip(summary.id) ?: return false
         if (trip.segments.isEmpty() || trip.allPoints.isEmpty()) return false

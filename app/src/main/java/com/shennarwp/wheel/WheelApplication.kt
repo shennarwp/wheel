@@ -65,13 +65,6 @@ class WheelApplication : Application() {
             }
         }
         appScope.launch { WheelWidget.keepUpdated(this@WheelApplication) }
-        appScope.launch {
-            try {
-                repository.enrichPendingTrips()
-            } catch (error: Exception) {
-                Log.w(TAG, "Pending trip enrichment failed", error)
-            }
-        }
     }
 
     private companion object {
