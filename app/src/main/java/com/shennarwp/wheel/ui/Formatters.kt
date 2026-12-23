@@ -5,6 +5,7 @@ import com.shennarwp.wheel.core.model.Vehicle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -61,6 +62,13 @@ fun formatTripDate(trip: Trip, short: Boolean = false, today: LocalDate = LocalD
         else -> "d MMM yyyy, HH:mm"
     }
     return DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH).format(start)
+}
+
+/** A moment on the phone's own clock, such as "Today, 10:21". */
+fun formatMoment(utcMs: Long, today: LocalDate = LocalDate.now()): String {
+    val time = Instant.ofEpochMilli(utcMs).atZone(ZoneId.systemDefault()).toLocalDateTime()
+    val pattern = if (time.toLocalDate() == today) "'Today', HH:mm" else "EEE d MMM, HH:mm"
+    return DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH).format(time)
 }
 
 fun formatTripMonth(trip: Trip, today: LocalDate = LocalDate.now()): String {

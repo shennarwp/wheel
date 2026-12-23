@@ -52,7 +52,9 @@ import com.shennarwp.wheel.ui.screens.BackupScreen
 import com.shennarwp.wheel.ui.screens.DashboardScreen
 import com.shennarwp.wheel.ui.screens.GpsScreen
 import com.shennarwp.wheel.ui.screens.RecordingScreen
+import com.shennarwp.wheel.ui.screens.RestoreScreen
 import com.shennarwp.wheel.ui.screens.SettingsScreen
+import com.shennarwp.wheel.ui.screens.SetupCheckScreen
 import com.shennarwp.wheel.ui.screens.StatsScreen
 import com.shennarwp.wheel.ui.screens.TripDetailScreen
 import com.shennarwp.wheel.ui.screens.VehicleEditScreen
@@ -71,9 +73,11 @@ object Routes {
     const val VEHICLES = "vehicles"
     const val SETTINGS = "settings"
     const val SETTINGS_AUTOMATIC = "settings/automatic"
+    const val SETTINGS_CHECK = "settings/automatic/check"
     const val SETTINGS_GPS = "settings/gps"
     const val SETTINGS_BACKUP = "settings/backup"
     const val TRIPS = "trips?vehicleId={vehicleId}"
+    const val RESTORE = "restore"
     const val TRIP_DETAIL = "trip/{tripId}"
     const val VEHICLE = "vehicle/{vehicleId}"
     const val VEHICLE_EDIT = "vehicle-edit?vehicleId={vehicleId}"
@@ -198,6 +202,16 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                         repository = repository,
                         vehicleId = entry.argument("vehicleId"),
                         onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                        onRestore = { navController.navigate(Routes.RESTORE) },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(Routes.RESTORE) {
+                    RestoreScreen(
+                        repository = repository,
+                        onOpenTrip = {
+                            navController.navigate(Routes.tripDetail(it)) { popUpTo(Routes.RESTORE) { inclusive = true } }
+                        },
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -251,7 +265,14 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                     )
                 }
                 composable(Routes.SETTINGS_AUTOMATIC) {
-                    AutomaticRecordingScreen(repository, onBack = { navController.popBackStack() })
+                    AutomaticRecordingScreen(
+                        repository = repository,
+                        onSetupCheck = { navController.navigate(Routes.SETTINGS_CHECK) },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(Routes.SETTINGS_CHECK) {
+                    SetupCheckScreen(repository, onBack = { navController.popBackStack() })
                 }
                 composable(Routes.SETTINGS_GPS) {
                     GpsScreen(repository, onBack = { navController.popBackStack() })

@@ -204,6 +204,6 @@ private fun CutRuler(label: String, trip: Trip, startMs: Long, seconds: Double, 
 
 @Composable
 private fun CutKeys(label: String, enabled: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit) {
-    Caption("This can’t be undone. To keep the original, save it as a GPX file first.", Modifier.padding(top = 10.dp, bottom = 16.dp))
+    Caption("You can undo this for 30 days.", Modifier.padding(top = 10.dp, bottom = 16.dp))
     CancelAndSaveKeys(label, onCancel, onConfirm, enabled)
 }

@@ -39,6 +39,7 @@ object WheelIcons {
     val Share = line("M12 15V4M8 8l4-4 4 4M5 13v7h14v-7")
     val Slower = line("M11 6l-7 6 7 6zM20 6l-7 6 7 6z")
     val Trash = line("M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13")
+    val Undo = line("M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3")
     val Upload = line("M12 16V5M7 9l5-5 5 5M5 20h14")
 
     val Pause = solid("M6 4h4v16H6zM14 4h4v16h-4z")

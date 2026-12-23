@@ -32,6 +32,11 @@ import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.recording.RecordingEngine
 import com.shennarwp.wheel.core.recording.TripFinalizer
+import com.shennarwp.wheel.triggers.AutomationEvents
+import com.shennarwp.wheel.triggers.RecordingAutomation
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,9 +46,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import java.util.TimeZone
-import java.util.UUID
 
 class RecordingService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -116,6 +118,21 @@ class RecordingService : Service() {
                 return START_NOT_STICKY
             }
 
+            ACTION_ASSIGN_VEHICLE -> {
+                val vehicleId = intent.getStringExtra(EXTRA_VEHICLE)
+                val current = engine
+                if (current == null || finalizing) {
+                    if (!finalizing) stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                if (vehicleId != null) {
+                    current.assignVehicle(vehicleId)
+                    RecordingController.onVehicleAssigned(vehicleId)
+                    saveCheckpointAsync()
+                }
+                return START_STICKY
+            }
+
             ACTION_DISCARD -> {
                 if (!finalizing) {
                     discardRecording()
@@ -182,7 +199,7 @@ class RecordingService : Service() {
                 startUtcMs = startUtcMs,
                 startUtcOffsetMinutes = TimeZone.getDefault().getOffset(startUtcMs) / 60_000,
                 triggerSource = requestedSource,
-                vehicleId = settings.defaultVehicleId,
+                vehicleId = RecordingAutomation.vehicleForNewTrip(this, settings),
                 rawPoints = emptyList(),
             )
         } else {
@@ -270,6 +287,7 @@ class RecordingService : Service() {
                     stationaryTicks++
                     if (stationaryTicks >= stationaryLimit) {
                         Log.i(TAG, "Stationary auto-stop triggered")
+                        AutomationEvents.add(this@RecordingService, "Trip stopped, the car stood still")
                         stopRecordingAndFinalize()
                         return@launch
                     }
@@ -481,7 +499,9 @@ class RecordingService : Service() {
         const val ACTION_START = "com.shennarwp.wheel.recording.START"
         const val ACTION_STOP = "com.shennarwp.wheel.recording.STOP"
         const val ACTION_DISCARD = "com.shennarwp.wheel.recording.DISCARD"
+        const val ACTION_ASSIGN_VEHICLE = "com.shennarwp.wheel.recording.ASSIGN_VEHICLE"
         const val EXTRA_SOURCE = "source"
+        const val EXTRA_VEHICLE = "vehicle"
         private const val TAG = "RecordingService"
         private const val CHANNEL_ID = "wheel_recording"
         private const val NOTIFICATION_ID = 1001

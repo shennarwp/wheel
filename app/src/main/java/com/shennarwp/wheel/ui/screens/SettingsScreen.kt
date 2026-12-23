@@ -281,8 +281,11 @@ internal enum class PermissionLamp(
     ),
 }
 
+/** The missing permissions, and how to ask for each of them. */
+internal class PermissionRequests(val missing: List<PermissionLamp>, val request: (PermissionLamp) -> Unit)
+
 @Composable
-private fun PermissionLamps() {
+internal fun rememberPermissionRequests(): PermissionRequests {
     val context = LocalContext.current
     fun missing() = PermissionLamp.entries.filterNot { it.isGranted(context) }
     var missing by remember { mutableStateOf(missing()) }
@@ -295,7 +298,7 @@ private fun PermissionLamps() {
         // Android stops showing its dialog after repeated refusals; app info still works.
         if (results.isNotEmpty() && results.values.none { it }) WheelPermissions.openAppSettings(context)
     }
-    PermissionStrip(missing) { lamp ->
+    return PermissionRequests(missing) { lamp ->
         when (lamp) {
             PermissionLamp.Location, PermissionLamp.Alerts ->
                 launcher.launch(WheelPermissions.missingForegroundPermissions(context).toTypedArray())
@@ -311,6 +314,12 @@ private fun PermissionLamps() {
             PermissionLamp.Battery -> WheelPermissions.requestIgnoreBatteryOptimizations(context)
         }
     }
+}
+
+@Composable
+private fun PermissionLamps() {
+    val permissions = rememberPermissionRequests()
+    PermissionStrip(permissions.missing, permissions.request)
 }
 
 /** Green lamps are granted. Amber ones are missing and can be tapped. */

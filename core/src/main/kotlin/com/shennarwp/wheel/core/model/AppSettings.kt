@@ -22,6 +22,13 @@ enum class MapProvider {
     GOOGLE,
 }
 
+/** What is known about a linked Bluetooth device. Its trips go to [vehicleId], or to the default vehicle. */
+@Serializable
+data class LinkedCar(
+    val name: String? = null,
+    val vehicleId: String? = null,
+)
+
 @Serializable
 data class TriggerSettings(
     val carBluetoothEnabled: Boolean = false,
@@ -30,7 +37,29 @@ data class TriggerSettings(
     val autoStopDelaySeconds: Int = 30,
     val stationaryStopSeconds: Int? = null,
     val discardWindowSeconds: Int = 30,
-)
+    /** Details by the addresses in [carBluetoothDeviceIds]. Older versions stored only the addresses. */
+    val carBluetoothCars: Map<String, LinkedCar> = emptyMap(),
+) {
+    fun isLinked(address: String): Boolean = carBluetoothDeviceIds.any { it.equals(address, ignoreCase = true) }
+
+    fun car(address: String): LinkedCar =
+        carBluetoothCars.entries.firstOrNull { it.key.equals(address, ignoreCase = true) }?.value ?: LinkedCar()
+
+    fun withCar(address: String, car: LinkedCar): TriggerSettings = copy(
+        carBluetoothDeviceIds = if (isLinked(address)) carBluetoothDeviceIds else carBluetoothDeviceIds + address,
+        carBluetoothCars = carBluetoothCars.filterKeys { !it.equals(address, ignoreCase = true) } + (address to car),
+    )
+
+    fun withoutCar(address: String): TriggerSettings = copy(
+        carBluetoothDeviceIds = carBluetoothDeviceIds.filterNot { it.equals(address, ignoreCase = true) },
+        carBluetoothCars = carBluetoothCars.filterKeys { !it.equals(address, ignoreCase = true) },
+    )
+
+    /** Unlinks a deleted vehicle from its Bluetooth devices, which then use the default vehicle. */
+    fun withoutVehicle(vehicleId: String): TriggerSettings = copy(
+        carBluetoothCars = carBluetoothCars.mapValues { (_, car) -> if (car.vehicleId == vehicleId) car.copy(vehicleId = null) else car },
+    )
+}
 
 @Serializable
 data class GpsFilterSettings(
@@ -88,4 +117,8 @@ data class AppSettings(
     val nightDimming: Boolean = true,
     /** Whether the suggestion on Home to download speed limits was closed. */
     val speedLimitHintClosed: Boolean = false,
-)
+) {
+    /** The vehicle for a new trip while the Bluetooth devices with these addresses are connected. */
+    fun vehicleFor(connectedDevices: Set<String>): String? =
+        connectedDevices.firstNotNullOfOrNull { triggers.car(it).vehicleId } ?: defaultVehicleId
+}

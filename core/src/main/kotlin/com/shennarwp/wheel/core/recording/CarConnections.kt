@@ -4,12 +4,17 @@ import com.shennarwp.wheel.core.model.TriggerSource
 
 /**
  * Tracks how the phone is connected to the car, to tell when an automatic trip has lost its last connection.
- * [restored] holds the connections from before the app was restarted.
+ * [restored] and [restoredDevices] hold the connections from before the app was restarted.
  */
-class CarConnections(restored: Set<TriggerSource> = emptySet()) {
+class CarConnections(restored: Set<TriggerSource> = emptySet(), restoredDevices: Set<String> = emptySet()) {
     private val connected = restored.toMutableSet()
 
+    private val connectedDevices = restoredDevices.toMutableSet()
+
     val sources: Set<TriggerSource> get() = connected.toSet()
+
+    /** Addresses of the connected Bluetooth devices, the longest connected one first. */
+    val devices: Set<String> get() = connectedDevices.toSet()
 
     fun connect(source: TriggerSource) {
         connected.add(source)
@@ -18,6 +23,23 @@ class CarConnections(restored: Set<TriggerSource> = emptySet()) {
     /** Forgets a source that was switched off, without ending the trip. */
     fun forget(source: TriggerSource) {
         connected.remove(source)
+        if (source == TriggerSource.CAR_BLUETOOTH) connectedDevices.clear()
+    }
+
+    fun connectDevice(address: String) {
+        connectedDevices.add(address)
+        connect(TriggerSource.CAR_BLUETOOTH)
+    }
+
+    /** As [disconnect], for one Bluetooth device. The car stays connected while another linked device is. */
+    fun disconnectDevice(address: String, tripSource: TriggerSource?): Boolean {
+        connectedDevices.remove(address)
+        return connectedDevices.isEmpty() && disconnect(TriggerSource.CAR_BLUETOOTH, tripSource)
+    }
+
+    /** Forgets a device that is no longer linked, without ending the trip. */
+    fun forgetDevice(address: String) {
+        if (connectedDevices.remove(address) && connectedDevices.isEmpty()) forget(TriggerSource.CAR_BLUETOOTH)
     }
 
     /**

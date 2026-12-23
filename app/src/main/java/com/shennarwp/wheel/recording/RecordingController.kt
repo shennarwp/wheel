@@ -62,6 +62,26 @@ object RecordingController {
         }
     }
 
+    /** Gives the running trip to another vehicle. */
+    fun assignVehicle(context: Context, vehicleId: String) {
+        val current = _status.value
+        if (!current.isRecording || current.isFinalizing) return
+        val appContext = context.applicationContext
+        try {
+            appContext.startService(
+                Intent(appContext, RecordingService::class.java)
+                    .setAction(RecordingService.ACTION_ASSIGN_VEHICLE)
+                    .putExtra(RecordingService.EXTRA_VEHICLE, vehicleId),
+            )
+        } catch (error: IllegalStateException) {
+            Log.w(TAG, "Could not change the vehicle of the trip", error)
+        }
+    }
+
+    internal fun onVehicleAssigned(vehicleId: String) {
+        _status.update { if (it.isRecording) it.copy(vehicleId = vehicleId) else it }
+    }
+
     internal fun onStarted(source: TriggerSource, startUtcMs: Long, vehicleId: String?) {
         _status.update { current ->
             if (current.isRecording && !current.isFinalizing) {

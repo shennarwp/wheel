@@ -20,6 +20,7 @@ import com.shennarwp.wheel.core.storage.BackupImportResult
 import com.shennarwp.wheel.core.storage.FuelioImportResult
 import com.shennarwp.wheel.core.storage.GpxImportResult
 import com.shennarwp.wheel.core.storage.RecordingCheckpointStore
+import com.shennarwp.wheel.core.storage.TripChangeRecord
 import com.shennarwp.wheel.core.storage.TripStore
 import java.io.File
 import java.io.IOException
@@ -143,13 +144,21 @@ class WheelRepository(
     }
 
     /** Puts cut or joined trips in the place of the originals, then looks up their addresses and speed limits. */
-    suspend fun replaceTrips(originalIds: List<String>, results: List<Trip>) = withContext(Dispatchers.IO) {
-        store.replaceTrips(originalIds, results)
+    suspend fun replaceTrips(originalIds: List<String>, results: List<Trip>): Long = withContext(Dispatchers.IO) {
+        val change = store.replaceTrips(originalIds, results)
         notifyDataChanged()
         lookupScope.launch {
             runCatching { if (results.count { enrichPendingTrip(it) } > 0) notifyDataChanged() }
                 .onFailure { Log.w(TAG, "Could not look up the changed trips", it) }
         }
+        change
+    }
+
+    suspend fun listTripChanges(): List<TripChangeRecord> = withContext(Dispatchers.IO) { store.listChanges() }
+
+    /** Returns the ids of the trips that are back. */
+    suspend fun undoTripChange(changeId: Long): List<String> = withContext(Dispatchers.IO) {
+        store.undoChange(changeId).also { notifyDataChanged() }
     }
 
     suspend fun deleteTrip(tripId: String) = withContext(Dispatchers.IO) {
@@ -166,9 +175,11 @@ class WheelRepository(
         store.saveVehicles(store.loadVehicles().filterNot { it.id == vehicleId })
         store.deleteVehiclePhoto(vehicleId)
         val settings = store.loadSettings()
-        if (settings.defaultVehicleId == vehicleId) {
-            store.saveSettings(settings.copy(defaultVehicleId = null))
-        }
+        val updated = settings.copy(
+            defaultVehicleId = settings.defaultVehicleId.takeIf { it != vehicleId },
+            triggers = settings.triggers.withoutVehicle(vehicleId),
+        )
+        if (updated != settings) store.saveSettings(updated)
         notifyDataChanged()
     }
 

@@ -59,6 +59,17 @@ data class FuelioImportResult(
     val warnings: List<String>,
 )
 
+enum class TripChangeKind { DELETE, TRIM, SPLIT, JOIN }
+
+/** A change that took [originals] away. It can be undone unless a later change took its results away in turn. */
+data class TripChangeRecord(
+    val id: Long,
+    val kind: TripChangeKind,
+    val atUtcMs: Long,
+    val originals: List<Trip>,
+    val canUndo: Boolean,
+)
+
 private val STRING_LIST_SERIALIZER = ListSerializer(String.serializer())
 private val POINT_LIST_SERIALIZER = ListSerializer(TrackPoint.serializer())
 
@@ -78,6 +89,7 @@ class TripStore(
         rootDir.mkdirs()
         createSchema()
         migrateLegacyFilesIfNeeded()
+        db.transaction { forgetOldChanges() }
     }
 
     /** Saves a trip. If it was counted on an odometer and changes vehicle, its distance moves along. */
@@ -120,15 +132,21 @@ class TripStore(
 
     /**
      * Puts [results] in the place of [originalIds], for trips that were cut or joined. The originals are remembered,
-     * so that importing their files again still skips them.
+     * so that importing their files again still skips them. Returns the change, for [undoChange].
      */
-    fun replaceTrips(originalIds: List<String>, results: List<Trip>) {
+    fun replaceTrips(originalIds: List<String>, results: List<Trip>): Long {
         (originalIds + results.map { it.id }).forEach(::validateTripId)
         val thresholds = loadSettings().speedThresholds
-        db.transaction {
+        return db.transaction {
             val originals = originalIds.map { loadTrip(it) ?: throw WheelFormatException("Trip $it is gone") }
             val counted = originals.map { countedOnOdometer(it.id) }
             val end = originals.maxOf(::endOf)
+            val kind = when {
+                originals.size > 1 -> TripChangeKind.JOIN
+                results.size > 1 -> TripChangeKind.SPLIT
+                else -> TripChangeKind.TRIM
+            }
+            val change = keepForUndo(kind, originalIds, results.map { it.id })
             originals.forEach { original ->
                 val hash = original.trackHash ?: TrackHash.compute(original.allPoints)
                 db.prepare("INSERT OR REPLACE INTO replaced_tracks(start_utc_ms, track_hash) VALUES (?, ?)").use { st ->
@@ -150,6 +168,106 @@ class TripStore(
                 if (meters != null) correctOdometer(result.vehicleId, meters, end)
             }
             writeManifestInternal()
+            change
+        }
+    }
+
+    /** The changes of the last 30 days that took trips away, newest first. */
+    fun listChanges(): List<TripChangeRecord> {
+        val originals = db.query("SELECT * FROM removed_trips ORDER BY start_utc_ms").groupBy { it.long("change_id") }
+        val takenLater = mutableSetOf<String>()
+        return db.query("SELECT * FROM trip_changes WHERE at_utc_ms >= ? ORDER BY id DESC", listOf(oldestChange())).map { row ->
+            val id = row.long("id")
+            val trips = originals[id].orEmpty().map(::tripFromRow)
+            val results = resultIds(row)
+            TripChangeRecord(
+                id = id,
+                kind = TripChangeKind.valueOf(row.requiredStr("kind")),
+                atUtcMs = row.long("at_utc_ms"),
+                originals = trips,
+                canUndo = results.none { it in takenLater },
+            ).also { takenLater += trips.map { it.id } }
+        }
+    }
+
+    /** Brings back the trips that a change took away, in the place of its results. Returns their ids. */
+    fun undoChange(changeId: Long): List<String> = db.transaction {
+        val record = listChanges().firstOrNull { it.id == changeId } ?: throw WheelFormatException("The change is no longer kept")
+        if (!record.canUndo) throw WheelFormatException("Undo the later change first")
+        val results = resultIds(db.query("SELECT * FROM trip_changes WHERE id = ?", listOf(changeId)).first())
+        val counted = results.mapNotNull(::countedOnOdometer)
+        results.forEach(::deleteTripInternal)
+        for (original in record.originals) {
+            // A backup may have brought it back already.
+            if (tripExists(original.id)) continue
+            copyRows("removed_trips", "trips", "change_id = ? AND id = ?", changeId, original.id)
+            copyRows("removed_points", "trip_points", "change_id = ? AND trip_id = ?", changeId, original.id)
+        }
+        val restored = record.originals.mapNotNull { loadTrip(it.id) }
+        // Deleting a trip leaves the odometer alone, and so does bringing it back.
+        if (record.kind != TripChangeKind.DELETE && restored.isNotEmpty()) {
+            val end = restored.maxOf(::endOf)
+            counted.forEach { correctOdometer(it.vehicleId, -it.meters, end) }
+            restored.mapNotNull { countedOnOdometer(it.id) }.forEach { correctOdometer(it.vehicleId, it.meters, end) }
+            for (trip in restored) {
+                db.prepare("DELETE FROM replaced_tracks WHERE start_utc_ms = ? AND track_hash = ?").use { st ->
+                    st.bind(1, trip.startUtcMs)
+                    st.bind(2, trip.trackHash ?: TrackHash.compute(trip.allPoints))
+                    st.executeUpdate()
+                }
+            }
+        }
+        forgetChanges("id = ?", changeId)
+        writeManifestInternal()
+        restored.map { it.id }
+    }
+
+    private fun resultIds(row: Map<String, Any?>): List<String> =
+        wheelJson.decodeFromString(STRING_LIST_SERIALIZER, row.requiredStr("result_ids_json"))
+
+    private fun oldestChange(): Long = clock() - CHANGE_KEPT_MS
+
+    /** Copies trips exactly as they are stored, so that undoing brings back every detail. */
+    private fun keepForUndo(kind: TripChangeKind, tripIds: List<String>, resultIds: List<String>): Long {
+        forgetOldChanges()
+        db.prepare("INSERT INTO trip_changes(kind, at_utc_ms, result_ids_json) VALUES (?, ?, ?)").use { st ->
+            st.bind(1, kind.name)
+            st.bind(2, clock())
+            st.bind(3, wheelJson.encodeToString(STRING_LIST_SERIALIZER, resultIds))
+            st.executeInsert()
+        }
+        val changeId = db.query("SELECT MAX(id) AS id FROM trip_changes").first().long("id")
+        for (id in tripIds) {
+            copyRows("trips", "removed_trips", "id = ?", id, extra = "change_id" to changeId)
+            copyRows("trip_points", "removed_points", "trip_id = ?", id, extra = "change_id" to changeId)
+        }
+        return changeId
+    }
+
+    private fun copyRows(from: String, to: String, where: String, vararg args: Any, extra: Pair<String, Long>? = null) {
+        val columns = columnsOf(if (extra == null) to else from).joinToString()
+        val target = if (extra == null) columns else "$columns, ${extra.first}"
+        val source = if (extra == null) columns else "$columns, ${extra.second}"
+        db.prepare("INSERT INTO $to ($target) SELECT $source FROM $from WHERE $where").use { st ->
+            args.forEachIndexed { index, value -> st.bind(index + 1, value) }
+            st.executeUpdate()
+        }
+    }
+
+    private fun columnsOf(table: String): List<String> = db.query("PRAGMA table_info($table)").map { it.requiredStr("name") }
+
+    private fun forgetOldChanges() = forgetChanges("at_utc_ms < ?", oldestChange())
+
+    private fun forgetChanges(where: String, value: Long) {
+        for (statement in listOf(
+            "DELETE FROM removed_points WHERE change_id IN (SELECT id FROM trip_changes WHERE $where)",
+            "DELETE FROM removed_trips WHERE change_id IN (SELECT id FROM trip_changes WHERE $where)",
+            "DELETE FROM trip_changes WHERE $where",
+        )) {
+            db.prepare(statement).use { st ->
+                st.bind(1, value)
+                st.executeUpdate()
+            }
         }
     }
 
@@ -189,9 +307,11 @@ class TripStore(
         }
     }
 
+    /** Deletes a trip. [undoChange] can bring it back for 30 days. */
     fun deleteTrip(id: String) {
         validateTripId(id)
         db.transaction {
+            if (tripExists(id)) keepForUndo(TripChangeKind.DELETE, listOf(id), emptyList())
             deleteTripInternal(id)
             writeManifestInternal()
         }
@@ -740,7 +860,9 @@ class TripStore(
     private fun deleteAllTripsInternal() {
         db.prepare("DELETE FROM trip_points").use { it.executeUpdate() }
         db.prepare("DELETE FROM trips").use { it.executeUpdate() }
-        db.prepare("DELETE FROM replaced_tracks").use { it.executeUpdate() }
+        for (table in listOf("replaced_tracks", "removed_points", "removed_trips", "trip_changes")) {
+            db.prepare("DELETE FROM $table").use { it.executeUpdate() }
+        }
     }
 
     private fun tripExists(id: String): Boolean =
@@ -888,6 +1010,20 @@ class TripStore(
             )
             """.trimIndent(),
         )
+        // A column added to trips or trip_points has to be added to its copy here as well.
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS trip_changes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL,
+                at_utc_ms INTEGER NOT NULL,
+                result_ids_json TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execute("CREATE TABLE IF NOT EXISTS removed_trips AS SELECT 0 AS change_id, * FROM trips WHERE 0")
+        db.execute("CREATE TABLE IF NOT EXISTS removed_points AS SELECT 0 AS change_id, * FROM trip_points WHERE 0")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_removed_points ON removed_points(change_id, trip_id)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_trips_start ON trips(start_utc_ms DESC)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_trip_points_trip ON trip_points(trip_id, segment_index, point_index)")
         db.execute(
@@ -1033,6 +1169,7 @@ class TripStore(
     private companion object {
         const val LEGACY_MIGRATION_KEY = "legacy_files_migrated"
         const val MANIFEST_KEY = "manifest"
+        const val CHANGE_KEPT_MS = 30L * 24 * 60 * 60 * 1_000
         const val ODOMETER_READ_KEY = "odometer_read_at:"
         val SAFE_ID_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9._-]*$")
         val TRIP_SIDECAR_PATTERN = Regex("^trips/([^/]+)\\.json$")

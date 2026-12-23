@@ -15,7 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.TriggerSettings
-import com.shennarwp.wheel.core.model.TriggerSource
+import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.triggers.PairedBluetoothDevice
@@ -42,6 +44,7 @@ import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.formatSeconds
+import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.DisplayFont
 import com.shennarwp.wheel.ui.theme.WheelColors
@@ -52,11 +55,14 @@ private val stationaryChoices = listOf(null, 60, 120, 180, 300, 600, 900, 1_800)
 private val discardChoices = listOf(0, 10, 20, 30, 45, 60, 120, 180, 300)
 
 @Composable
-fun AutomaticRecordingScreen(repository: WheelRepository, onBack: () -> Unit) {
+fun AutomaticRecordingScreen(repository: WheelRepository, onSetupCheck: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     var settings by remember { mutableStateOf<AppSettings?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var pairedDevices by remember { mutableStateOf<List<PairedBluetoothDevice>?>(null) }
+    var editedCar by rememberSaveable { mutableStateOf<String?>(null) }
+    val vehicles by produceState(emptyList<Vehicle>(), repository) { value = repository.listVehicles() }
+    val permissions = rememberPermissionRequests()
     LaunchedEffect(repository) { settings = repository.loadSettings() }
 
     fun update(change: (TriggerSettings) -> TriggerSettings) {
@@ -83,7 +89,8 @@ fun AutomaticRecordingScreen(repository: WheelRepository, onBack: () -> Unit) {
     val triggers = settings?.triggers ?: return
     AutomaticRecordingContent(
         triggers = triggers,
-        linkedCount = triggers.carBluetoothDeviceIds.size,
+        vehicles = vehicles,
+        setupSummary = setupSummary(checkSetup(context, triggers, permissions.missing)),
         message = message,
         onTriggers = { changed -> update { changed } },
         onUpdate = ::update,
@@ -91,11 +98,8 @@ fun AutomaticRecordingScreen(repository: WheelRepository, onBack: () -> Unit) {
             val missing = WheelPermissions.missingBluetoothPermissions(context)
             if (missing.isEmpty()) addDevice() else permissionLauncher.launch(missing.toTypedArray())
         },
-        onForgetDevices = {
-            update { it.copy(carBluetoothDeviceIds = emptyList()) }
-            RecordingAutomation.onSourceDisabled(context, TriggerSource.CAR_BLUETOOTH)
-            message = "Linked devices removed"
-        },
+        onCar = { editedCar = it },
+        onSetupCheck = onSetupCheck,
         onOpenAppInfo = { WheelPermissions.openAppSettings(context) },
         onBack = onBack,
     )
@@ -111,15 +115,39 @@ fun AutomaticRecordingScreen(repository: WheelRepository, onBack: () -> Unit) {
                     subtitle = device.address,
                     onClick = {
                         update {
-                            it.copy(
-                                carBluetoothEnabled = true,
-                                carBluetoothDeviceIds = (it.carBluetoothDeviceIds + device.address).distinct(),
-                            )
+                            it.withCar(device.address, it.car(device.address).copy(name = device.name))
+                                .copy(carBluetoothEnabled = true)
                         }
                         message = "${device.name ?: device.address} linked. Trips start the next time it connects."
                         pairedDevices = null
+                        if (vehicles.isNotEmpty()) editedCar = device.address
                     },
                     divider = index < devices.lastIndex,
+                )
+            }
+        }
+    }
+
+    editedCar?.takeIf(triggers::isLinked)?.let { address ->
+        val car = triggers.car(address)
+        WheelSheet(car.name ?: address, onDismiss = { editedCar = null }) {
+            Caption("Trips with this car go to", Modifier.padding(bottom = 6.dp))
+            VehicleKeys(vehicles, car.vehicleId, noneLabel = "Default vehicle") { vehicleId ->
+                update { it.withCar(address, it.car(address).copy(vehicleId = vehicleId)) }
+                editedCar = null
+            }
+            KeyTray(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                LabelKey(
+                    "Forget this car",
+                    {
+                        update { it.withoutCar(address) }
+                        RecordingAutomation.onDeviceUnlinked(context, address)
+                        message = "${car.name ?: address} is no longer linked"
+                        editedCar = null
+                    },
+                    Modifier.weight(1f),
+                    WheelIcons.Trash,
+                    contentColor = WheelColors.RedInk,
                 )
             }
         }
@@ -129,12 +157,14 @@ fun AutomaticRecordingScreen(repository: WheelRepository, onBack: () -> Unit) {
 @Composable
 internal fun AutomaticRecordingContent(
     triggers: TriggerSettings,
-    linkedCount: Int,
+    vehicles: List<Vehicle>,
+    setupSummary: String,
     message: String?,
     onTriggers: (TriggerSettings) -> Unit,
     onUpdate: ((TriggerSettings) -> TriggerSettings) -> Unit,
     onAddDevice: () -> Unit,
-    onForgetDevices: () -> Unit,
+    onCar: (String) -> Unit,
+    onSetupCheck: () -> Unit,
     onOpenAppInfo: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -203,27 +233,15 @@ internal fun AutomaticRecordingContent(
         },
     ) {
         SectionTitle("Start", Modifier.padding(top = 18.dp))
+        LinkRow("Setup check", setupSummary, onSetupCheck)
         TriggerSwitches(triggers, onTriggers)
         KeyTray(Modifier.edgeToEdge().fillMaxWidth().padding(top = 12.dp)) {
             LabelKey("Add car Bluetooth device", onAddDevice, Modifier.weight(1f), WheelIcons.Plus, height = 50.dp)
         }
-        if (linkedCount > 0) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Caption(if (linkedCount == 1) "1 car linked" else "$linkedCount cars linked")
-                KeyTray {
-                    LabelKey(
-                        "Forget",
-                        onForgetDevices,
-                        icon = WheelIcons.Trash,
-                        contentColor = WheelColors.RedInk,
-                        height = 38.dp,
-                    )
-                }
-            }
+        triggers.carBluetoothDeviceIds.forEachIndexed { index, address ->
+            val car = triggers.car(address)
+            val vehicle = vehicles.firstOrNull { it.id == car.vehicleId }?.let(::formatVehicleName) ?: "Default vehicle"
+            LinkRow(car.name ?: address, vehicle, { onCar(address) }, divider = index < triggers.carBluetoothDeviceIds.lastIndex)
         }
         message?.let { Caption(it, Modifier.padding(top = 8.dp), WheelColors.Ink) }
     }

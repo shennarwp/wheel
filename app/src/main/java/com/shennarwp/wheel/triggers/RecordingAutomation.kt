@@ -4,10 +4,12 @@ import android.content.Context
 import android.provider.Settings
 import androidx.core.content.edit
 import com.shennarwp.wheel.WheelApplication
+import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.TriggerSettings
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.recording.CarConnections
 import com.shennarwp.wheel.data.WheelRepository
+import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.recording.RecordingController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,15 +29,17 @@ object RecordingAutomation {
      */
     private fun connections(context: Context): CarConnections = loadedConnections ?: run {
         val stored = preferences(context)
-        val names = stored.getStringSet(KEY_SOURCES, null).orEmpty()
-            .takeIf { stored.getInt(KEY_BOOT, UNKNOWN_BOOT) == bootCount(context) }
-            .orEmpty()
-        CarConnections(TriggerSource.entries.filter { it.name in names }.toSet()).also { loadedConnections = it }
+        val isSameBoot = stored.getInt(KEY_BOOT, UNKNOWN_BOOT) == bootCount(context)
+        fun names(key: String) = if (isSameBoot) stored.getStringSet(key, null).orEmpty() else emptySet()
+        val sources = names(KEY_SOURCES)
+        CarConnections(TriggerSource.entries.filter { it.name in sources }.toSet(), names(KEY_DEVICES)).also { loadedConnections = it }
     }
 
     private fun saveConnections(context: Context) {
+        val connections = connections(context)
         preferences(context).edit {
-            putStringSet(KEY_SOURCES, connections(context).sources.map { it.name }.toSet())
+            putStringSet(KEY_SOURCES, connections.sources.map { it.name }.toSet())
+            putStringSet(KEY_DEVICES, connections.devices)
             putInt(KEY_BOOT, bootCount(context))
         }
     }
@@ -46,21 +50,25 @@ object RecordingAutomation {
     private fun bootCount(context: Context): Int =
         Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, UNKNOWN_BOOT - 1)
 
+    /** The vehicle for a trip that starts now: the one of the connected car, or else the default. */
+    fun vehicleForNewTrip(context: Context, settings: AppSettings): String? =
+        settings.vehicleFor(if (settings.triggers.carBluetoothEnabled) connections(context).devices else emptySet())
+
     fun onSourceConnectionChanged(context: Context, source: TriggerSource, connected: Boolean) {
         val appContext = context.applicationContext
         scope.launch {
+            val name = if (source == TriggerSource.ANDROID_AUTO) "Android Auto" else "Car"
             if (connected) {
                 val settings = runCatching { repository(appContext).loadSettings() }.getOrNull()
                     ?: return@launch
                 if (!isEnabled(settings.triggers, source)) return@launch
+                // Android Auto reports its state again whenever the app starts.
+                if (source !in connections(appContext).sources) AutomationEvents.add(appContext, "$name connected")
                 connections(appContext).connect(source)
                 saveConnections(appContext)
-                pendingStopJob?.cancel()
-                pendingStopJob = null
-                if (!RecordingController.status.value.isRecording) {
-                    RecordingController.start(appContext, source)
-                }
+                startTrip(appContext, source)
             } else {
+                if (source in connections(appContext).sources) AutomationEvents.add(appContext, "$name disconnected")
                 val isLast = connections(appContext).disconnect(source, tripSource())
                 saveConnections(appContext)
                 if (!isLast) return@launch
@@ -77,26 +85,37 @@ object RecordingAutomation {
         saveConnections(context)
     }
 
+    fun onDeviceUnlinked(context: Context, address: String) {
+        connections(context).forgetDevice(address)
+        saveConnections(context)
+    }
+
     fun onBluetoothAclEvent(context: Context, address: String, connected: Boolean, onHandled: () -> Unit = {}) {
         val appContext = context.applicationContext
         val job = scope.launch {
             val settings = runCatching { repository(appContext).loadSettings() }.getOrNull()
                 ?: return@launch
             val triggers = settings.triggers
-            if (!triggers.carBluetoothEnabled) return@launch
-            if (triggers.carBluetoothDeviceIds.none { it.equals(address, ignoreCase = true) }) {
+            if (!triggers.isLinked(address)) return@launch
+            val name = triggers.car(address).name ?: "Car"
+            if (!triggers.carBluetoothEnabled) {
+                if (connected) AutomationEvents.add(appContext, "$name connected, but Car Bluetooth is off", isProblem = true)
                 return@launch
             }
             if (connected) {
-                connections(appContext).connect(TriggerSource.CAR_BLUETOOTH)
+                AutomationEvents.add(appContext, "$name connected")
+                connections(appContext).connectDevice(address)
                 saveConnections(appContext)
-                pendingStopJob?.cancel()
-                pendingStopJob = null
-                if (!RecordingController.status.value.isRecording) {
-                    RecordingController.start(appContext, TriggerSource.CAR_BLUETOOTH)
+                val recording = RecordingController.status.value
+                val vehicleId = triggers.car(address).vehicleId
+                // The trip began before the car was known, for example by Android Auto or by hand.
+                if (recording.isRecording && vehicleId != null && recording.vehicleId in listOf(null, settings.defaultVehicleId)) {
+                    RecordingController.assignVehicle(appContext, vehicleId)
                 }
+                startTrip(appContext, TriggerSource.CAR_BLUETOOTH)
             } else {
-                val isLast = connections(appContext).disconnect(TriggerSource.CAR_BLUETOOTH, tripSource())
+                AutomationEvents.add(appContext, "$name disconnected")
+                val isLast = connections(appContext).disconnectDevice(address, tripSource())
                 saveConnections(appContext)
                 if (!isLast) return@launch
                 scheduleAutoStop(appContext, triggers.autoStopDelaySeconds)
@@ -105,12 +124,33 @@ object RecordingAutomation {
         job.invokeOnCompletion { onHandled() }
     }
 
+    /** Starts a trip unless one is running, and notes down what came of it. */
+    private fun startTrip(context: Context, source: TriggerSource) {
+        pendingStopJob?.cancel()
+        pendingStopJob = null
+        val status = RecordingController.status.value
+        if (status.isRecording && !status.isFinalizing) return
+        val problem = when {
+            status.isFinalizing -> "the last one was still being saved"
+            !WheelPermissions.hasForegroundLocation(context) -> "location isn’t allowed"
+            // Android then gives no location in the background, and newer versions refuse the start.
+            !WheelPermissions.hasBackgroundLocation(context) && !(context as WheelApplication).isVisible ->
+                "location isn’t set to “Allow all the time”"
+            !RecordingController.start(context, source) -> "Android didn’t allow it in the background"
+            else -> null
+        }
+        AutomationEvents.add(context, if (problem == null) "Trip started" else "Trip not started: $problem", problem != null)
+    }
+
     private fun scheduleAutoStop(context: Context, delaySeconds: Int) {
         pendingStopJob?.cancel()
         val delayMs = delaySeconds.coerceAtLeast(0) * 1_000L
         pendingStopJob = scope.launch {
             if (delayMs > 0) delay(delayMs)
-            if (connections(context).canStop(tripSource())) RecordingController.stop(context)
+            if (connections(context).canStop(tripSource())) {
+                AutomationEvents.add(context, "Trip stopped after disconnecting")
+                RecordingController.stop(context)
+            }
         }
     }
 
@@ -127,6 +167,7 @@ object RecordingAutomation {
     }
 
     private const val KEY_SOURCES = "sources"
+    private const val KEY_DEVICES = "devices"
     private const val KEY_BOOT = "boot"
     private const val UNKNOWN_BOOT = -1
 }

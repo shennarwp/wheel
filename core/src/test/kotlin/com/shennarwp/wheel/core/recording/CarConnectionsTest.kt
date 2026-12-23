@@ -49,6 +49,18 @@ class CarConnectionsTest {
     }
 
     @Test
+    fun theCarStaysConnectedUntilItsLastDeviceIsGone() {
+        val connections = CarConnections()
+        connections.connectDevice("a")
+        connections.connectDevice("b")
+        assertFalse(connections.disconnectDevice("a", CAR_BLUETOOTH))
+        val restarted = CarConnections(connections.sources, connections.devices)
+        assertTrue(restarted.disconnectDevice("b", CAR_BLUETOOTH))
+        connections.forgetDevice("b")
+        assertTrue(connections.sources.isEmpty() && connections.devices.isEmpty())
+    }
+
+    @Test
     fun manualTripsAreNotStopped() {
         connections.connect(CAR_BLUETOOTH)
         assertFalse(connections.disconnect(CAR_BLUETOOTH, MANUAL))

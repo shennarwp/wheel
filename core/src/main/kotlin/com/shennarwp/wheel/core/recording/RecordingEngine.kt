@@ -13,7 +13,7 @@ class RecordingEngine(
     active: ActiveRecording,
     private val config: GpsFilterConfig = GpsFilterConfig(),
 ) {
-    private val identity = active.copy(rawPoints = emptyList())
+    private var identity = active.copy(rawPoints = emptyList())
     private val gate = GpsGate(config)
     private val rawPoints = mutableListOf<TrackPoint>()
     private val acceptedSegments = mutableListOf<MutableList<TrackPoint>>()
@@ -42,6 +42,10 @@ class RecordingEngine(
         val decision = gate.process(point)
         applyDecision(decision)
         return decision
+    }
+
+    fun assignVehicle(vehicleId: String) {
+        identity = identity.copy(vehicleId = vehicleId)
     }
 
     fun snapshot(): ActiveRecording = identity.copy(rawPoints = rawPoints.toList())

@@ -47,6 +47,8 @@ import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.DeleteDialog
+import com.shennarwp.wheel.ui.components.IconKey
+import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.SectionTitle
@@ -68,6 +70,7 @@ fun AllTripsScreen(
     repository: WheelRepository,
     vehicleId: String?,
     onOpenTrip: (String) -> Unit,
+    onRestore: () -> Unit,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -79,6 +82,9 @@ fun AllTripsScreen(
     var editing by remember { mutableStateOf<Trip?>(null) }
     val vehicles by produceState(emptyList<Vehicle>(), repository, dataVersion) {
         value = runCatching { repository.listVehicles() }.getOrDefault(emptyList())
+    }
+    val canRestore by produceState(false, repository, dataVersion) {
+        value = runCatching { repository.listTripChanges().isNotEmpty() }.getOrDefault(false)
     }
     LaunchedEffect(editingId) {
         // The rows carry no route, so the whole trip is needed to save it.
@@ -108,6 +114,7 @@ fun AllTripsScreen(
             }
         },
         onBack = onBack,
+        onRestore = onRestore.takeIf { canRestore },
     )
     editing?.let { trip ->
         EditTripSheet(
@@ -136,6 +143,7 @@ internal fun AllTripsContent(
     onEdit: (Trip) -> Unit,
     onDelete: (Trip) -> Unit,
     onBack: () -> Unit,
+    onRestore: (() -> Unit)? = null,
 ) {
     var deleting by remember { mutableStateOf<Trip?>(null) }
     val months = remember(trips) { trips.orEmpty().groupBy { formatTripMonth(it) } }
@@ -148,7 +156,11 @@ internal fun AllTripsContent(
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
     ) {
-        Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) { BackHeader(title, onBack) }
+        Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
+            BackHeader(title, onBack) {
+                if (onRestore != null) IconKeyTray { IconKey(WheelIcons.Undo, "Restore trips", onRestore) }
+            }
+        }
         error?.let { Caption(it, Modifier.padding(vertical = 6.dp), WheelColors.RedInk) }
         if (trips != null && trips.isEmpty()) Caption("No trips yet.", Modifier.padding(top = 12.dp))
         val columns = if (isLandscape()) 2 else 1
@@ -194,7 +206,7 @@ internal fun DeleteTripDialog(trip: Trip, onDelete: () -> Unit, onDismiss: () ->
     val date = formatTripDate(trip).replaceFirst("Today", "today")
     DeleteDialog(
         title = "Delete this trip?",
-        text = "“${tripTitle(trip)}” from $date will be deleted. This can’t be undone.",
+        text = "“${tripTitle(trip)}” from $date will be deleted. You can restore it from All trips for 30 days.",
         keepLabel = "Keep trip",
         onDelete = onDelete,
         onDismiss = onDismiss,

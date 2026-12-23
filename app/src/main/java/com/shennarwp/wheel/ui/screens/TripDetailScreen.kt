@@ -101,6 +101,7 @@ fun TripDetailScreen(
     var trip by remember { mutableStateOf<Trip?>(null) }
     var missing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var lastChange by rememberSaveable { mutableStateOf<Long?>(null) }
     val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository) {
         value = runCatching { repository.listVehicles() }.getOrDefault(emptyList())
     }
@@ -123,11 +124,23 @@ fun TripDetailScreen(
             runCatching {
                 val thresholds = repository.loadSettings().speedThresholds
                 val (originals, results) = withContext(Dispatchers.Default) { change.apply(before, thresholds, repository::loadTrip) }
-                repository.replaceTrips(originals, results)
+                lastChange = repository.replaceTrips(originals, results)
                 shownId = results.first().id
                 trip = repository.loadTrip(shownId)
                 message = change.doneMessage
             }.onFailure { message = "Could not change the trip: ${it.message}" }
+        }
+    }
+
+    fun undo(change: Long) {
+        scope.launch {
+            runCatching {
+                shownId = repository.undoTripChange(change).first()
+                trip = repository.loadTrip(shownId)
+            }.onSuccess {
+                lastChange = null
+                message = "Undone"
+            }.onFailure { message = "Could not undo the change: ${it.message}" }
         }
     }
 
@@ -141,6 +154,7 @@ fun TripDetailScreen(
                     withContext(Dispatchers.IO) { SafFiles.writeTextToUri(context, uri, GpxCodec.write(exported)) }
                 }.onSuccess {
                     message = "GPX saved"
+                    lastChange = null
                 }.onFailure {
                     message = "Could not save the GPX file: ${it.message}"
                 }
@@ -162,6 +176,7 @@ fun TripDetailScreen(
         neighbours = neighbours,
         message = message,
         onChange = ::change,
+        onUndo = lastChange?.let { change -> { undo(change) } },
         onShare = {
             scope.launch {
                 runCatching {
@@ -177,6 +192,7 @@ fun TripDetailScreen(
                     .onSuccess {
                         trip = updated
                         message = null
+                        lastChange = null
                     }
                     .onFailure { message = "Could not save the trip: ${it.message}" }
             }
@@ -206,6 +222,7 @@ internal fun TripDetailContent(
     onBack: () -> Unit,
     neighbours: Neighbours = Neighbours(null, null),
     onChange: (TripChange) -> Unit = {},
+    onUndo: (() -> Unit)? = null,
 ) {
     var panel by rememberSaveable { mutableStateOf<TripPanel?>(null) }
     val timeline = remember(trip) { buildReplayTimeline(trip) }
@@ -281,7 +298,12 @@ internal fun TripDetailContent(
             DistanceDrums(stats.distanceMeters, digits = 4, size = DrumSize.Medium)
         }
         if (trip.notes.isNotBlank()) Text(trip.notes, Modifier.padding(top = 8.dp))
-        message?.let { Caption(it, Modifier.padding(top = 8.dp), WheelColors.Ink) }
+        message?.let {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Caption(it, Modifier.weight(1f), WheelColors.Ink)
+                if (onUndo != null) KeyTray { LabelKey("Undo", onUndo, icon = WheelIcons.Undo, height = 40.dp) }
+            }
+        }
 
         val mapShape = RoundedCornerShape(10.dp)
         RouteMap(
@@ -537,8 +559,13 @@ internal fun EditTripSheet(
 
 /** Vehicle choice as keys, two to a row so names stay readable. */
 @Composable
-internal fun VehicleKeys(vehicles: List<Vehicle>, selected: String?, onSelect: (String?) -> Unit) {
-    val options = listOf<Pair<String?, String>>(null to "None") + vehicles.map { it.id to formatVehicleName(it) }
+internal fun VehicleKeys(
+    vehicles: List<Vehicle>,
+    selected: String?,
+    noneLabel: String = "None",
+    onSelect: (String?) -> Unit,
+) {
+    val options = listOf<Pair<String?, String>>(null to noneLabel) + vehicles.map { it.id to formatVehicleName(it) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         options.chunked(2).forEach { SelectorKeys(it, selected, onSelect) }
     }

@@ -567,6 +567,64 @@ class TripStoreTest {
     }
 
     @Test
+    fun undoingACutBringsBackTheTripAndTheOdometer() {
+        val store = odometerStore("undo-cut")
+        val thresholds = SpeedThresholds()
+        store.saveRecordedTrip(drive("1", 10.0, "a").copy(title = "Whole", notes = "Kept"))
+        val original = store.loadTrip("1")!!
+        val split = store.replaceTrips(listOf("1"), TripEditor.split(original, 1_300_000L, "2", thresholds)!!.toList())
+        store.saveTrip(store.loadTrip("2")!!.copy(vehicleId = "b"))
+        val trim = store.replaceTrips(listOf("2"), listOf(TripEditor.trim(store.loadTrip("2")!!, 0L, 1_480_000L, thresholds)!!))
+        assertEquals(listOf(true, false), store.listChanges().map { it.canUndo })
+        assertFailsWith<WheelFormatException> { store.undoChange(split) }
+        store.undoChange(trim)
+        assertOdometers(store, 105.0, 505.0, null)
+        assertEquals(listOf("1"), store.undoChange(split))
+        assertEquals(original, store.loadTrip("1"))
+        assertEquals(1, store.listTrips().size)
+        assertOdometers(store, 110.0, 500.0, null)
+        assertEquals(emptyList(), store.listChanges())
+        // It counts as recorded again, so it still moves with its vehicle.
+        store.saveTrip(store.loadTrip("1")!!.copy(vehicleId = "b"))
+        assertOdometers(store, 100.0, 510.0, null)
+    }
+
+    @Test
+    fun undoingAJoinBringsBackBothTrips() {
+        val store = odometerStore("undo-join")
+        store.saveRecordedTrip(drive("1", 10.0, "a"))
+        store.saveTrip(drive("2", 10.0, "a", 5_000_000L))
+        val before = store.listTrips()
+        val change = store.replaceTrips(listOf("1", "2"), listOf(TripEditor.join(before[1], before[0], SpeedThresholds())!!))
+        assertEquals(TripChangeKind.JOIN, store.listChanges().single().kind)
+        assertEquals(listOf("1", "2"), store.undoChange(change))
+        assertEquals(before, store.listTrips())
+        assertOdometers(store, 110.0, 500.0, null)
+    }
+
+    @Test
+    fun aDeletedTripCanBeRestoredForThirtyDays() {
+        var now = 100_000_000L
+        val store = odometerStore("undo-delete") { now }
+        store.saveRecordedTrip(drive("1", 10.0, "a", 200_000_000L))
+        store.saveRecordedTrip(drive("2", 10.0, "a", 300_000_000L))
+        val original = store.loadTrip("1")
+        store.deleteTrip("1")
+        store.deleteTrip("missing")
+        assertOdometers(store, 120.0, 500.0, null)
+        assertEquals("1", store.listChanges().single().originals.single().id)
+        store.undoChange(store.listChanges().single().id)
+        assertEquals(original, store.loadTrip("1"))
+        assertOdometers(store, 120.0, 500.0, null)
+
+        store.deleteTrip("1")
+        now += 31L * 24 * 60 * 60 * 1_000
+        assertEquals(emptyList(), store.listChanges())
+        store.deleteTrip("2")
+        assertEquals(listOf("2"), store.listChanges().flatMap { it.originals }.map { it.id })
+    }
+
+    @Test
     fun importingAgainSkipsTripsThatWereCut() {
         val store = newStore("replaced")
         val gpx = File(temp.root, "cut.gpx").apply { writeText(GpxCodec.write(drive("x", 10.0, null))) }
