@@ -113,7 +113,14 @@ fun VehicleEditScreen(repository: WheelRepository, vehicleId: String?, onBack: (
                     val existing = repository.listVehicles()
                     repository.saveVehicles(
                         if (existing.any { it.id == vehicle.id }) {
-                            existing.map { if (it.id == vehicle.id) vehicle else it }
+                            existing.map {
+                                when {
+                                    it.id != vehicle.id -> it
+                                    // Keeps what a trip added meanwhile, unless the odometer was set here.
+                                    vehicle.odometerKm == original?.odometerKm -> vehicle.copy(odometerKm = it.odometerKm)
+                                    else -> vehicle
+                                }
+                            }
                         } else {
                             existing + vehicle
                         },
@@ -213,6 +220,7 @@ internal fun VehicleEditContent(
                 Column {
                     Caption("Odometer, km", Modifier.padding(bottom = 6.dp))
                     OdometerWheels(odometer, onChange = { change -> odometer = change(odometer) })
+                    Caption("New trips are added automatically. Imported trips are not.", Modifier.padding(top = 8.dp))
                 }
                 WheelTextField("Notes", notes, { notes = it }, placeholder = "Add a note", singleLine = false)
             }

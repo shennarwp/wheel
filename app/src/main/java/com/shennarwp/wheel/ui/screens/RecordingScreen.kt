@@ -1,7 +1,13 @@
 package com.shennarwp.wheel.ui.screens
 
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.location.LocationManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,17 +28,22 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -40,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.geo.Geodesic
+import com.shennarwp.wheel.core.geo.Sun
+import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.TriggerSource
@@ -65,7 +78,10 @@ import com.shennarwp.wheel.ui.components.LampStrip
 import com.shennarwp.wheel.ui.components.LampTone
 import com.shennarwp.wheel.ui.components.LargeKeyText
 import com.shennarwp.wheel.ui.components.LiveMap
+import com.shennarwp.wheel.ui.components.LocalBacklight
+import com.shennarwp.wheel.ui.components.LocalNeedleSweep
 import com.shennarwp.wheel.ui.components.MapField
+import com.shennarwp.wheel.ui.components.NEEDLE_SWEEP_MS
 import com.shennarwp.wheel.ui.components.SideAction
 import com.shennarwp.wheel.ui.components.SmallKeyText
 import com.shennarwp.wheel.ui.components.Speedometer
@@ -80,9 +96,16 @@ import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.withContext
 
 private const val GPS_TIMEOUT_MS = 10_000L
+private const val NEW_RECORDING_MS = 3_000L
+
+/** How much light the page loses at night. It can only get darker than the phone's own brightness, never brighter. */
+private const val NIGHT_SHADE = 0.4f
 
 /** Seconds since the recording started, updated every second. */
 @Composable
@@ -99,10 +122,75 @@ internal fun rememberElapsedSeconds(status: RecordingStatus): Long {
     return seconds
 }
 
+/** Whether the sun is down where the phone is, checked every minute. Without a known position it counts as day. */
+@Composable
+private fun rememberIsNight(enabled: Boolean, status: RecordingStatus): Boolean {
+    val context = LocalContext.current
+    val livePosition by rememberUpdatedState(status.liveSegments.lastOrNull()?.points?.lastOrNull()?.geoPoint)
+    val isNight by produceState(false, enabled) {
+        while (enabled) {
+            val position = livePosition ?: lastKnownPosition(context)
+            if (position != null) value = Sun.isDown(System.currentTimeMillis(), position)
+            // Before the first fix there may be no position yet.
+            delay(if (position == null) 5_000L else 60_000L)
+        }
+        value = false
+    }
+    return isNight
+}
+
+@SuppressLint("MissingPermission")
+private fun lastKnownPosition(context: Context): GeoPoint? {
+    if (!WheelPermissions.hasForegroundLocation(context)) return null
+    val manager = context.getSystemService(LocationManager::class.java) ?: return null
+    return try {
+        manager.getProviders(true).mapNotNull { manager.getLastKnownLocation(it) }.maxByOrNull { it.time }
+            ?.let { GeoPoint(it.latitude, it.longitude) }
+    } catch (_: SecurityException) {
+        null
+    }
+}
+
+/** True for a moment after a recording starts while this page is open. A rotation doesn't repeat it. */
+@Composable
+private fun rememberNeedleSweep(startedAtUtcMs: Long?): Boolean {
+    var sweptFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    var isSweeping by remember { mutableStateOf(false) }
+    LaunchedEffect(startedAtUtcMs) {
+        if (startedAtUtcMs == null || startedAtUtcMs == sweptFor) return@LaunchedEffect
+        sweptFor = startedAtUtcMs
+        val isNew = System.currentTimeMillis() - startedAtUtcMs < NEW_RECORDING_MS
+        if (!isNew || !ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect
+        try {
+            isSweeping = true
+            delay(NEEDLE_SWEEP_MS + 50L)
+        } finally {
+            isSweeping = false
+        }
+    }
+    return isSweeping
+}
+
+/** The speed limit of the current road, or null while it is unknown. */
+@Composable
+private fun rememberSpeedLimit(repository: WheelRepository, status: RecordingStatus): Int? {
+    val latest by rememberUpdatedState(status.liveSegments.lastOrNull()?.points?.lastOrNull())
+    val limit by produceState<Int?>(null, repository, status.isRecording) {
+        value = null
+        if (!status.isRecording) return@produceState
+        val limits = repository.liveSpeedLimit() ?: return@produceState
+        snapshotFlow { latest }.filterNotNull().collect { point ->
+            value = withContext(Dispatchers.Default) { limits.update(point) }
+        }
+    }
+    return limit
+}
+
 /** What the vehicle and settings contribute to the dials. */
 internal data class DialSetup(
     val thresholds: SpeedThresholds = SpeedThresholds(),
     val odometerKm: Double? = null,
+    val nightDimming: Boolean = false,
 )
 
 @Composable
@@ -121,8 +209,10 @@ fun RecordingScreen(
 
     val setup by produceState(DialSetup(), repository, status.vehicleId) {
         value = runCatching {
+            val settings = repository.loadSettings()
             DialSetup(
-                thresholds = repository.loadSettings().speedThresholds,
+                thresholds = settings.speedThresholds,
+                nightDimming = settings.nightDimming,
                 odometerKm = repository.listVehicles().firstOrNull { it.id == status.vehicleId }?.odometerKm,
             )
         }.getOrDefault(DialSetup())
@@ -174,6 +264,8 @@ fun RecordingScreen(
         onStart = { requestStart(TriggerSource.MANUAL) },
         onStop = { RecordingController.stop(context) },
         onBack = onClosed,
+        isNight = rememberIsNight(setup.nightDimming, status),
+        limitKmh = rememberSpeedLimit(repository, status),
     )
 }
 
@@ -185,6 +277,36 @@ internal fun RecordingContent(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onBack: () -> Unit,
+    isNight: Boolean = false,
+    limitKmh: Int? = null,
+) {
+    val backlight by animateFloatAsState(if (isNight) 1f else 0f, tween(800))
+    CompositionLocalProvider(
+        LocalBacklight provides backlight,
+        LocalNeedleSweep provides rememberNeedleSweep(status.startedAtUtcMs),
+    ) {
+        Box(
+            Modifier
+                .then(if (status.isRecording) Modifier.keepScreenOn() else Modifier)
+                .drawWithContent {
+                    drawContent()
+                    if (backlight > 0f) drawRect(Color.Black.copy(alpha = NIGHT_SHADE * backlight))
+                },
+        ) {
+            RecordingPage(status, setup, limitKmh, message, onStart, onStop, onBack)
+        }
+    }
+}
+
+@Composable
+private fun RecordingPage(
+    status: RecordingStatus,
+    setup: DialSetup,
+    recordedLimitKmh: Int?,
+    message: String?,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onBack: () -> Unit,
 ) {
     var showMap by rememberSaveable { mutableStateOf(false) }
     val elapsed = rememberElapsedSeconds(status)
@@ -192,6 +314,8 @@ internal fun RecordingContent(
         // Reads the clock again on every elapsed tick.
         elapsed >= 0 && System.currentTimeMillis() - it < GPS_TIMEOUT_MS
     } ?: false
+    // Without a signal the car may be on another road by now.
+    val limitKmh = recordedLimitKmh.takeIf { hasGps }
     val distance = remember(status.liveSegments) { trackMeters(status.liveSegments) }
     val w204 = ClusterStyle.isW204
 
@@ -213,7 +337,7 @@ internal fun RecordingContent(
                         Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, top = 8.dp, bottom = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        MainSpeedometer(status, setup, hasGps, distance)
+                        MainSpeedometer(status, setup, hasGps, distance, limitKmh)
                     }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp)) {
@@ -228,10 +352,10 @@ internal fun RecordingContent(
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.Center) {
                             if (w204) {
                                 Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                                    MapInstruments(status, hasGps, distance, elapsed)
+                                    MapInstruments(status, hasGps, distance, elapsed, limitKmh)
                                 }
                             } else {
-                                MapReadout(status, distance, elapsed)
+                                MapReadout(status, distance, elapsed, limitKmh)
                             }
                         }
                     } else {
@@ -248,11 +372,11 @@ internal fun RecordingContent(
                     keysModifier = Modifier.padding(end = 20.dp, bottom = 40.dp),
                 )
                 HorizontalDivider(color = WheelColors.WellBorder)
-                if (!w204) MapReadout(status, distance, elapsed)
+                if (!w204) MapReadout(status, distance, elapsed, limitKmh)
                 Footer(status, showMap, { showMap = !showMap }, onStart, onStop)
             }
             Box(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp)) {
-                if (w204) MapInstruments(status, hasGps, distance, elapsed) else StatusLamps(status, hasGps)
+                if (w204) MapInstruments(status, hasGps, distance, elapsed, limitKmh) else StatusLamps(status, hasGps)
             }
         } else {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -267,13 +391,13 @@ internal fun RecordingContent(
                         // The lamps sit in the corners beside the top of the dial.
                         Box {
                             val dial = Modifier.edgeToEdge(12.dp).fillMaxWidth().padding(top = 26.dp)
-                            MainSpeedometer(status, setup, hasGps, distance, dial)
+                            MainSpeedometer(status, setup, hasGps, distance, limitKmh, dial)
                             if (status.isRecording) StatusLamps(status, hasGps) else BackKey(onBack)
                         }
                     } else {
                         if (status.isRecording) StatusLamps(status, hasGps) else BackKey(onBack)
                         message?.let { Caption(it, Modifier.padding(top = 12.dp), WheelColors.RedInk) }
-                        MainSpeedometer(status, setup, hasGps, distance, Modifier.fillMaxWidth().padding(top = 12.dp))
+                        MainSpeedometer(status, setup, hasGps, distance, limitKmh, Modifier.fillMaxWidth().padding(top = 12.dp))
                     }
                     SmallDials(status, hasGps, elapsed)
                 }
@@ -289,6 +413,7 @@ private fun MainSpeedometer(
     setup: DialSetup,
     hasGps: Boolean,
     distance: Double,
+    limitKmh: Int?,
     modifier: Modifier = Modifier,
 ) {
     Speedometer(
@@ -298,6 +423,7 @@ private fun MainSpeedometer(
         thresholdsKmh = setup.thresholds.thresholdsKmh,
         modifier = modifier,
         note = triggerLabel(status.triggerSource).first.takeIf { status.isRecording },
+        limitKmh = limitKmh,
     )
 }
 
@@ -346,9 +472,14 @@ private fun CornerLamp(label: String, icon: ImageVector, color: Color) {
 
 /** What the W204 design shows over the map: a small speedometer, and the lamps and the time beside it. */
 @Composable
-private fun MapInstruments(status: RecordingStatus, hasGps: Boolean, distance: Double, elapsed: Long) {
+private fun MapInstruments(status: RecordingStatus, hasGps: Boolean, distance: Double, elapsed: Long, limitKmh: Int?) {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-        W204CompactSpeedometer(if (hasGps) status.liveSpeedKmh else 0.0, distance, Modifier.weight(1f, fill = false).widthIn(max = 212.dp))
+        W204CompactSpeedometer(
+            if (hasGps) status.liveSpeedKmh else 0.0,
+            distance,
+            Modifier.weight(1f, fill = false).widthIn(max = 212.dp),
+            limitKmh,
+        )
         Column(Modifier.padding(start = 16.dp, top = 6.dp).width(112.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MapField { CornerLamp(gpsLabel(hasGps), WheelIcons.Gps, if (hasGps) WheelColors.Green else WheelColors.Amber) }
             MapField {
@@ -408,13 +539,13 @@ private fun DialCaption(value: String, label: String) {
 }
 
 @Composable
-private fun MapReadout(status: RecordingStatus, distance: Double, elapsed: Long) {
+private fun MapReadout(status: RecordingStatus, distance: Double, elapsed: Long, limitKmh: Int?) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompactSpeedometer(status.liveSpeedKmh, Modifier.weight(1f))
+        CompactSpeedometer(status.liveSpeedKmh, Modifier.weight(1f), limitKmh)
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(

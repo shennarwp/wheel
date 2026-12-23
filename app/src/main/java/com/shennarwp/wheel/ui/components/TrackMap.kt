@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -98,12 +99,12 @@ private fun DarkMap(
 
 @Composable
 @GoogleMapComposable
-private fun RouteLines(segments: List<TrackSegment>, width: Float) {
+private fun RouteLines(segments: List<TrackSegment>, width: Float, color: Color = WheelColors.Amber) {
     segments.forEach { segment ->
         if (segment.points.size >= 2) {
             Polyline(
                 points = remember(segment) { segment.points.map { LatLng(it.lat, it.lng) } },
-                color = WheelColors.Amber,
+                color = color,
                 width = width,
                 jointType = JointType.ROUND,
                 startCap = RoundCap(),
@@ -121,7 +122,7 @@ private fun StartMarker(position: LatLng) {
     }
 }
 
-/** The whole route of a saved trip. [replayPosition] adds the replay marker. */
+/** The whole route of a saved trip. [replayPosition] adds the replay marker. With [kept], the rest of the route is grey. */
 @Composable
 fun RouteMap(
     segments: List<TrackSegment>,
@@ -129,6 +130,7 @@ fun RouteMap(
     endLabel: String?,
     modifier: Modifier = Modifier,
     replayPosition: LatLng? = null,
+    kept: List<TrackSegment>? = null,
 ) {
     val points = remember(segments) { segments.flatMap { it.points }.map { LatLng(it.lat, it.lng) } }
     if (points.isEmpty()) {
@@ -136,8 +138,9 @@ fun RouteMap(
         return
     }
     val context = LocalContext.current
-    val start = points.first()
-    val end = points.last()
+    val shown = kept?.flatMap { it.points }?.takeIf { it.isNotEmpty() }
+    val start = shown?.first()?.let { LatLng(it.lat, it.lng) } ?: points.first()
+    val end = shown?.last()?.let { LatLng(it.lat, it.lng) } ?: points.last()
     val bounds = remember(points) {
         LatLngBounds.builder().apply { points.forEach { include(it) } }.build()
     }
@@ -150,7 +153,8 @@ fun RouteMap(
         }
     }
     DarkMap(camera, modifier) {
-        RouteLines(segments, width = 12f)
+        if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
+        RouteLines(kept ?: segments, width = 12f)
         StartMarker(start)
         MarkerComposable(state = rememberUpdatedMarkerState(end), anchor = Offset(0.5f, 0.5f), title = "End") {
             Box(Modifier.size(14.dp).background(WheelColors.Ink, CircleShape))
@@ -193,6 +197,25 @@ private fun PlaceLabel(text: String, position: LatLng, bounds: LatLngBounds) {
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 14.dp),
         )
+    }
+}
+
+/** Many routes at once, such as those of a year. */
+@Composable
+fun RoutesMap(routes: List<List<TrackSegment>>, modifier: Modifier = Modifier) {
+    val points = remember(routes) { routes.flatten().flatMap { it.points } }
+    if (points.isEmpty()) {
+        Box(modifier.background(WheelColors.Tile), contentAlignment = Alignment.Center) { Caption("No GPS tracks") }
+        return
+    }
+    val context = LocalContext.current
+    val bounds = remember(points) {
+        LatLngBounds.builder().apply { points.forEach { include(LatLng(it.lat, it.lng)) } }.build()
+    }
+    val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(bounds.center, 8f) }
+    LaunchedEffect(bounds) { camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(bounds, 60) } }
+    DarkMap(camera, modifier) {
+        routes.forEach { RouteLines(it, width = 6f) }
     }
 }
 

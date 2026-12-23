@@ -66,6 +66,7 @@ class TripStore(
     private val rootDir: File,
     private val db: SqliteConnection,
     private val offsetProvider: (Long) -> Int = { TimeZone.getDefault().getOffset(it) / 60_000 },
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val photosDir = File(rootDir, "vehicle-photos")
     private val legacyTripsDir = File(rootDir, "trips")
@@ -79,13 +80,76 @@ class TripStore(
         migrateLegacyFilesIfNeeded()
     }
 
+    /** Saves a trip. If it was counted on an odometer and changes vehicle, its distance moves along. */
     fun saveTrip(trip: Trip): Trip {
         validateTripId(trip.id)
         val thresholds = loadSettings().speedThresholds
         return db.transaction {
-            val saved = upsertTrip(trip, thresholds)
+            val before = countedOnOdometer(trip.id)
+            val saved = upsertTrip(trip, thresholds, before?.meters)
+            if (before != null && before.vehicleId != saved.vehicleId) {
+                correctOdometer(before.vehicleId, -before.meters, endOf(saved))
+                correctOdometer(saved.vehicleId, before.meters, endOf(saved))
+            }
             writeManifestInternal()
             saved
+        }
+    }
+
+    /** Saves a trip recorded just now and adds its distance to its vehicle, once even if it is saved again. */
+    fun saveRecordedTrip(trip: Trip): Trip {
+        validateTripId(trip.id)
+        if (countedOnOdometer(trip.id) != null) return saveTrip(trip)
+        val thresholds = loadSettings().speedThresholds
+        return db.transaction {
+            val meters = (trip.stats ?: StatsCalculator.compute(trip.segments, thresholds)).distanceMeters
+            val saved = upsertTrip(trip, thresholds, meters)
+            addToOdometer(saved.vehicleId, meters)
+            writeManifestInternal()
+            saved
+        }
+    }
+
+    /** Saves [updated] only if the trip is still as in [before], so that a slow lookup never undoes an edit. */
+    fun saveIfUnchanged(before: Trip, updated: Trip): Boolean = db.transaction {
+        if (loadTrip(before.id) != before) return@transaction false
+        upsertTrip(updated, loadSettings().speedThresholds, countedOnOdometer(before.id)?.meters)
+        writeManifestInternal()
+        true
+    }
+
+    /**
+     * Puts [results] in the place of [originalIds], for trips that were cut or joined. The originals are remembered,
+     * so that importing their files again still skips them.
+     */
+    fun replaceTrips(originalIds: List<String>, results: List<Trip>) {
+        (originalIds + results.map { it.id }).forEach(::validateTripId)
+        val thresholds = loadSettings().speedThresholds
+        db.transaction {
+            val originals = originalIds.map { loadTrip(it) ?: throw WheelFormatException("Trip $it is gone") }
+            val counted = originals.map { countedOnOdometer(it.id) }
+            val end = originals.maxOf(::endOf)
+            originals.forEach { original ->
+                val hash = original.trackHash ?: TrackHash.compute(original.allPoints)
+                db.prepare("INSERT OR REPLACE INTO replaced_tracks(start_utc_ms, track_hash) VALUES (?, ?)").use { st ->
+                    st.bind(1, original.startUtcMs)
+                    st.bind(2, hash)
+                    st.executeInsert()
+                }
+                deleteTripInternal(original.id)
+            }
+            counted.filterNotNull().forEach { correctOdometer(it.vehicleId, -it.meters, end) }
+            for (result in results) {
+                val meters = when {
+                    counted.all { it == null } -> null
+                    // A joined trip counts only for the part that was recorded here.
+                    counted.any { it == null } -> counted.filterNotNull().sumOf { it.meters }
+                    else -> result.stats?.distanceMeters ?: StatsCalculator.compute(result.segments, thresholds).distanceMeters
+                }
+                upsertTrip(result, thresholds, meters)
+                if (meters != null) correctOdometer(result.vehicleId, meters, end)
+            }
+            writeManifestInternal()
         }
     }
 
@@ -128,12 +192,16 @@ class TripStore(
     fun deleteTrip(id: String) {
         validateTripId(id)
         db.transaction {
-            deleteTripPoints(id)
-            db.prepare("DELETE FROM trips WHERE id = ?").use { st ->
-                st.bind(1, id)
-                st.executeUpdate()
-            }
+            deleteTripInternal(id)
             writeManifestInternal()
+        }
+    }
+
+    private fun deleteTripInternal(id: String) {
+        deleteTripPoints(id)
+        db.prepare("DELETE FROM trips WHERE id = ?").use { st ->
+            st.bind(1, id)
+            st.executeUpdate()
         }
     }
 
@@ -161,26 +229,46 @@ class TripStore(
 
     fun loadVehicles(): List<Vehicle> = loadVehiclesInternal()
 
+    /** Saves the vehicles. An odometer that changes here is a reading from the car, which earlier trips don't alter. */
     fun saveVehicles(vehicles: List<Vehicle>) {
         db.transaction {
+            val before = loadVehiclesInternal().associate { it.id to it.odometerKm }
+            vehicles.filter { it.odometerKm != before[it.id] }.forEach(::markOdometerRead)
             replaceVehiclesInternal(vehicles)
             writeManifestInternal()
         }
     }
 
-    /** Adds a finished trip to the odometer of a vehicle that has a reading. */
-    fun advanceOdometer(vehicleId: String, distanceMeters: Double) {
-        if (distanceMeters <= 0.0) return
-        db.transaction {
-            db.prepare(
-                "UPDATE vehicles SET odometer_km = odometer_km + ? WHERE id = ? AND odometer_km IS NOT NULL",
-            ).use { st ->
-                st.bind(1, distanceMeters / 1_000.0)
-                st.bind(2, vehicleId)
-                st.executeUpdate()
-            }
+    private class CountedDistance(val vehicleId: String?, val meters: Double)
+
+    /** What a trip recorded by Wheel has added to an odometer. Null for imported trips and those from before Wheel kept track. */
+    private fun countedOnOdometer(tripId: String): CountedDistance? =
+        db.query("SELECT vehicle_id, odometer_meters FROM trips WHERE id = ?", listOf(tripId)).firstOrNull()
+            ?.let { row -> row.doubleOrNull("odometer_meters")?.let { CountedDistance(row.str("vehicle_id"), it) } }
+
+    /** Changes the odometer of a vehicle. One without a reading is shown as zero, and starts counting from there. */
+    private fun addToOdometer(vehicleId: String?, meters: Double) {
+        if (vehicleId == null || meters == 0.0) return
+        db.prepare(
+            "UPDATE vehicles SET odometer_km = MAX(0.0, COALESCE(odometer_km, 0.0) + ?) WHERE id = ?",
+        ).use { st ->
+            st.bind(1, meters / 1_000.0)
+            st.bind(2, vehicleId)
+            st.executeUpdate()
         }
     }
+
+    /** Changes the odometer for a trip that ended at [tripEndMs], unless the car's own odometer was read since. */
+    private fun correctOdometer(vehicleId: String?, meters: Double, tripEndMs: Long) {
+        if (vehicleId == null) return
+        val readAt = metadataValue(ODOMETER_READ_KEY + vehicleId)?.toLongOrNull()
+        if (readAt == null || readAt < tripEndMs) addToOdometer(vehicleId, meters)
+    }
+
+    private fun markOdometerRead(vehicle: Vehicle) = setMetadata(ODOMETER_READ_KEY + vehicle.id, clock().toString())
+
+    private fun endOf(trip: Trip): Long =
+        maxOf(trip.endUtcMs, trip.startUtcMs + ((trip.stats?.durationSeconds ?: 0.0) * 1_000).toLong())
 
     /** The stored JPEG of a vehicle, or null when it has none. */
     fun vehiclePhoto(vehicleId: String): File? = photoFile(vehicleId)?.takeIf { it.isFile }
@@ -369,11 +457,21 @@ class TripStore(
                 val index = existingVehicles.indexOfFirst { it.id == vehicle.id }
                 if (index >= 0) {
                     val existing = existingVehicles[index]
-                    // Recorded trips may have advanced the odometer past the backup's reading.
-                    val merged = vehicle.copy(
+                    // Details may have been edited in Wheel, so only empty ones are filled in. Recorded
+                    // trips may have advanced the odometer past the backup's reading.
+                    val merged = existing.copy(
+                        make = existing.make.ifBlank { vehicle.make },
+                        model = existing.model.ifBlank { vehicle.model },
+                        year = existing.year ?: vehicle.year,
+                        plate = existing.plate.ifBlank { vehicle.plate },
+                        nickname = existing.nickname.ifBlank { vehicle.nickname },
+                        fuelType = existing.fuelType.ifBlank { vehicle.fuelType },
+                        notes = existing.notes.ifBlank { vehicle.notes },
+                        guid = existing.guid ?: vehicle.guid,
                         odometerKm = listOfNotNull(existing.odometerKm, vehicle.odometerKm).maxOrNull(),
                     )
                     if (existing != merged) {
+                        if (existing.odometerKm != merged.odometerKm) markOdometerRead(merged)
                         existingVehicles[index] = merged
                         vehiclesUpdated++
                     }
@@ -423,6 +521,9 @@ class TripStore(
                 hash = TrackHash.compute(points)
             }
             keys.add(startUtcMs to hash)
+        }
+        db.query("SELECT start_utc_ms, track_hash FROM replaced_tracks").forEach { row ->
+            keys.add(row.long("start_utc_ms") to row.requiredStr("track_hash"))
         }
         return keys
     }
@@ -489,7 +590,7 @@ class TripStore(
         )
     }
 
-    private fun upsertTrip(trip: Trip, thresholds: SpeedThresholds): Trip {
+    private fun upsertTrip(trip: Trip, thresholds: SpeedThresholds, odometerMeters: Double? = null): Trip {
         validateTripId(trip.id)
         val withStats = if (trip.stats == null) {
             trip.copy(stats = StatsCalculator.compute(trip.segments, thresholds))
@@ -502,8 +603,8 @@ class TripStore(
                 id, title, notes, tags_json, vehicle_id, trigger_source, start_utc_ms,
                 start_utc_offset_minutes, start_address, end_address, eta_seconds, eta_source,
                 countries_json, stats_json, anomalies_json, overspeed_json, raw_points_json,
-                track_hash, schema_version
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                track_hash, schema_version, odometer_meters
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
         ).use { st ->
             var index = 1
@@ -528,7 +629,8 @@ class TripStore(
                 withStats.rawPoints?.let { wheelJson.encodeToString(POINT_LIST_SERIALIZER, it) },
             )
             st.bind(index++, withStats.trackHash)
-            st.bind(index, withStats.schemaVersion)
+            st.bind(index++, withStats.schemaVersion)
+            st.bind(index, odometerMeters)
             st.executeInsert()
         }
         deleteTripPoints(withStats.id)
@@ -638,6 +740,7 @@ class TripStore(
     private fun deleteAllTripsInternal() {
         db.prepare("DELETE FROM trip_points").use { it.executeUpdate() }
         db.prepare("DELETE FROM trips").use { it.executeUpdate() }
+        db.prepare("DELETE FROM replaced_tracks").use { it.executeUpdate() }
     }
 
     private fun tripExists(id: String): Boolean =
@@ -769,6 +872,19 @@ class TripStore(
                 elapsed_realtime_nanos INTEGER,
                 PRIMARY KEY (trip_id, segment_index, point_index),
                 FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE CASCADE
+            )
+            """.trimIndent(),
+        )
+        // Null for every trip that is already there, so that those are never added to an odometer.
+        if (db.query("PRAGMA table_info(trips)").none { it.str("name") == "odometer_meters" }) {
+            db.execute("ALTER TABLE trips ADD COLUMN odometer_meters REAL")
+        }
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS replaced_tracks (
+                start_utc_ms INTEGER NOT NULL,
+                track_hash TEXT NOT NULL,
+                PRIMARY KEY (start_utc_ms, track_hash)
             )
             """.trimIndent(),
         )
@@ -917,6 +1033,7 @@ class TripStore(
     private companion object {
         const val LEGACY_MIGRATION_KEY = "legacy_files_migrated"
         const val MANIFEST_KEY = "manifest"
+        const val ODOMETER_READ_KEY = "odometer_read_at:"
         val SAFE_ID_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9._-]*$")
         val TRIP_SIDECAR_PATTERN = Regex("^trips/([^/]+)\\.json$")
     }

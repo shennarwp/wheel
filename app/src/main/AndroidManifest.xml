@@ -11,12 +11,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
     <uses-permission
         android:name="android.permission.BLUETOOTH"
-        android:maxSdkVersion="30" />
-    <uses-permission
-        android:name="android.permission.BLUETOOTH_ADMIN"
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.INTERNET" />
 
@@ -92,7 +88,6 @@
 
         <receiver
             android:name=".triggers.BluetoothAclReceiver"
-            android:enabled="@bool/bluetooth_acl_receiver_enabled"
             android:exported="true"
             tools:ignore="ExportedReceiver">
             <intent-filter>
@@ -121,17 +116,6 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-
-        <service
-            android:name=".triggers.BluetoothCarTriggerService"
-            android:enabled="@bool/companion_device_service_enabled"
-            android:exported="true"
-            android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE"
-            tools:targetApi="31">
-            <intent-filter>
-                <action android:name="android.companion.CompanionDeviceService" />
             </intent-filter>
         </service>
     </application>

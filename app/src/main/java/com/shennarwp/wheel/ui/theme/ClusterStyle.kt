@@ -5,13 +5,28 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.shennarwp.wheel.core.model.ClusterDesign
 import kotlin.reflect.KProperty
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** The design chosen in Settings. Everything that reads it, drawings included, is redrawn when it changes. */
 object ClusterStyle {
-    var design by mutableStateOf(ClusterDesign.W201)
+    private val _designs = MutableStateFlow<ClusterDesign?>(null)
+
+    /** The design for code outside of the app's pages. Null until it has been read from the settings. */
+    val designs: StateFlow<ClusterDesign?> = _designs.asStateFlow()
+
+    private var current by mutableStateOf<ClusterDesign?>(null)
+
+    var design: ClusterDesign
+        get() = current ?: ClusterDesign.W201
+        set(value) {
+            current = value
+            _designs.value = value
+        }
 
     /** False until the design has been read from the settings, so that the app never starts in the wrong one. */
-    var isLoaded by mutableStateOf(false)
+    val isLoaded: Boolean get() = current != null
 
     val isW204: Boolean get() = design == ClusterDesign.W204
 }

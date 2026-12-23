@@ -20,6 +20,8 @@ class BluetoothAclReceiver : BroadcastReceiver() {
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
         } ?: return
         val address = device.address ?: return
-        RecordingAutomation.onBluetoothAclEvent(context.applicationContext, address, connected)
+        // Keeps the app awake until the recording has started or the stop is planned.
+        val pending = goAsync()
+        RecordingAutomation.onBluetoothAclEvent(context.applicationContext, address, connected) { pending?.finish() }
     }
 }

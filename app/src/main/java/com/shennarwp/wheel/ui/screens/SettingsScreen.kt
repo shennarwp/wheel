@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -23,12 +24,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GpsSensitivity
 import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TriggerSettings
 import com.shennarwp.wheel.core.model.TriggerSource
+import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.data.AutoBackup
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
@@ -44,8 +48,10 @@ import com.shennarwp.wheel.ui.components.StackedLamp
 import com.shennarwp.wheel.ui.components.SwitchRow
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.formatSeconds
+import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
@@ -60,6 +66,8 @@ fun SettingsScreen(
     onBackup: () -> Unit,
 ) {
     var settings by remember { mutableStateOf<AppSettings?>(null) }
+    val autoBackup by AutoBackup.state.collectAsStateWithLifecycle()
+    val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository) { value = repository.listVehicles() }
     LaunchedEffect(repository) { settings = repository.loadSettings() }
 
     fun update(change: (AppSettings) -> AppSettings) {
@@ -70,18 +78,22 @@ fun SettingsScreen(
 
     SettingsContent(
         settings = settings ?: return,
+        vehicles = vehicles,
         permissions = { PermissionLamps() },
         onTriggers = { triggers -> update { it.copy(triggers = triggers) } },
         onDesign = { design ->
             ClusterStyle.design = design
             update { it.copy(design = design) }
         },
+        onNightDimming = { on -> update { it.copy(nightDimming = on) } },
         onThresholdStep = { index, direction ->
             update { it.copy(speedThresholds = SpeedThresholds(stepThreshold(it.speedThresholds.thresholdsKmh, index, direction))) }
         },
+        onDefaultVehicle = { id -> update { it.copy(defaultVehicleId = id) } },
         onAutomatic = onAutomatic,
         onGps = onGps,
         onBackup = onBackup,
+        backupFailed = autoBackup.hasFailed,
     )
 }
 
@@ -89,14 +101,19 @@ fun SettingsScreen(
 @Composable
 internal fun SettingsContent(
     settings: AppSettings,
+    vehicles: List<Vehicle>,
     permissions: @Composable () -> Unit,
     onTriggers: (TriggerSettings) -> Unit,
     onDesign: (ClusterDesign) -> Unit,
+    onNightDimming: (Boolean) -> Unit,
     onThresholdStep: (Int, Int) -> Unit,
+    onDefaultVehicle: (String?) -> Unit,
     onAutomatic: () -> Unit,
     onGps: () -> Unit,
     onBackup: () -> Unit,
+    backupFailed: Boolean = false,
 ) {
+    var choosingVehicle by remember { mutableStateOf(false) }
     WheelPage(
         header = { PageTitle("Settings") },
         second = {
@@ -110,6 +127,14 @@ internal fun SettingsContent(
             Caption(
                 if (settings.design == ClusterDesign.W204) "Silver rings and a display" else "Classic dials with a rolling odometer",
                 Modifier.padding(top = 8.dp),
+            )
+            SwitchRow(
+                title = "Dim at night",
+                subtitle = "Recording page, after sunset",
+                icon = WheelIcons.Moon,
+                checked = settings.nightDimming,
+                onCheckedChange = onNightDimming,
+                divider = false,
             )
 
             SectionTitle("Speed thresholds, km/h", Modifier.padding(top = 18.dp, bottom = 10.dp))
@@ -135,15 +160,34 @@ internal fun SettingsContent(
             }
 
             SectionTitle("Recording and data", Modifier.padding(top = 18.dp))
+            LinkRow(
+                title = "Default vehicle",
+                subtitle = vehicles.firstOrNull { it.id == settings.defaultVehicleId }?.let(::formatVehicleName) ?: "Not set",
+                onClick = { choosingVehicle = true },
+            )
             val sensitivity = if (settings.gpsFilter.sensitivity == GpsSensitivity.STRICT) "Strict" else "Normal"
             LinkRow("GPS and maps", "$sensitivity sensitivity", onGps)
-            LinkRow("Backup and import", "ZIP, GPX or Fuelio", onBackup, divider = false)
+            val backupSummary = if (backupFailed) "Automatic backup failed" else "ZIP, GPX or Fuelio"
+            LinkRow("Backup and import", backupSummary, onBackup, divider = false)
         },
     ) {
         permissions()
         SectionTitle("Start automatically", Modifier.padding(top = 14.dp))
         TriggerSwitches(settings.triggers, onTriggers)
         LinkRow("Auto-stop", autoStopSummary(settings.triggers), onAutomatic, divider = false)
+    }
+
+    if (choosingVehicle) {
+        WheelSheet("Default vehicle", onDismiss = { choosingVehicle = false }) {
+            VehicleKeys(vehicles, settings.defaultVehicleId) {
+                onDefaultVehicle(it)
+                choosingVehicle = false
+            }
+            Caption(
+                if (vehicles.isEmpty()) "Add a vehicle first, under Vehicles." else "Used for new trips.",
+                Modifier.padding(top = 12.dp),
+            )
+        }
     }
 }
 

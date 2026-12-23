@@ -40,7 +40,7 @@ object SafFiles {
         output.use { sink -> sink.write(text.toByteArray(Charsets.UTF_8)) }
     }
 
-    private fun displayName(context: Context, uri: Uri): String? = try {
+    fun displayName(context: Context, uri: Uri): String? = try {
         context.contentResolver.query(
             uri,
             arrayOf(OpenableColumns.DISPLAY_NAME),

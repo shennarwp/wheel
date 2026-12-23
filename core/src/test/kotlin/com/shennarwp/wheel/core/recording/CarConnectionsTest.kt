@@ -37,6 +37,18 @@ class CarConnectionsTest {
     }
 
     @Test
+    fun afterRestartARestoredConnectionKeepsTheTrip() {
+        val before = CarConnections()
+        before.connect(CAR_BLUETOOTH)
+        before.connect(ANDROID_AUTO)
+        for (tripSource in listOf(CAR_BLUETOOTH, ANDROID_AUTO)) {
+            val restarted = CarConnections(before.sources)
+            assertFalse(restarted.disconnect(ANDROID_AUTO, tripSource), "$tripSource trip, still on Bluetooth")
+            assertTrue(restarted.disconnect(CAR_BLUETOOTH, tripSource), "$tripSource trip, all gone")
+        }
+    }
+
+    @Test
     fun manualTripsAreNotStopped() {
         connections.connect(CAR_BLUETOOTH)
         assertFalse(connections.disconnect(CAR_BLUETOOTH, MANUAL))

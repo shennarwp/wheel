@@ -1,5 +1,6 @@
 package com.shennarwp.wheel
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -26,10 +27,15 @@ class MainActivity : ComponentActivity() {
         } else {
             null
         }
-        val action = actionFromExtra ?: actionFromLink
-        if (action == ACTION_STOP) {
+        // Android hands over the same intent again after a rotation, and when the app is reopened from the
+        // recent apps. The action must not run a second time then.
+        val isRestored = savedInstanceState != null
+        val isFromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        val action = (actionFromExtra ?: actionFromLink).takeIf { isRestored || !isFromHistory }
+        if (action == ACTION_STOP && !isRestored) {
             RecordingController.stop(this)
         }
+        // The recording page remembers across a rotation that it has already started.
         val initialAction = if (action == ACTION_START) ACTION_START else null
         val repository = (application as WheelApplication).repository
         setContent {

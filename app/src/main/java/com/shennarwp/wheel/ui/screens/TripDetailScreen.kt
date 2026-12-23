@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.model.LatLng
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
@@ -94,15 +95,40 @@ fun TripDetailScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
+    // Joining with an earlier trip keeps the id of that one.
+    var shownId by rememberSaveable(tripId) { mutableStateOf(tripId) }
     var trip by remember { mutableStateOf<Trip?>(null) }
     var missing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository) {
         value = runCatching { repository.listVehicles() }.getOrDefault(emptyList())
     }
-    LaunchedEffect(repository, tripId) {
-        trip = runCatching { repository.loadTrip(tripId) }.getOrNull()
+    val neighbours by produceState(Neighbours(null, null), repository, shownId, dataVersion) {
+        value = runCatching {
+            val trips = repository.listTripSummaries().sortedBy { it.startUtcMs }
+            val index = trips.indexOfFirst { it.id == shownId }
+            if (index < 0) Neighbours(null, null) else Neighbours(trips.getOrNull(index - 1), trips.getOrNull(index + 1))
+        }.getOrDefault(Neighbours(null, null))
+    }
+    LaunchedEffect(repository, shownId, dataVersion) {
+        // A trip that was just deleted stays on screen until the page has closed.
+        runCatching { repository.loadTrip(shownId) }.getOrNull()?.let { trip = it }
         missing = trip == null
+    }
+
+    fun change(change: TripChange) {
+        val before = trip ?: return
+        scope.launch {
+            runCatching {
+                val thresholds = repository.loadSettings().speedThresholds
+                val (originals, results) = withContext(Dispatchers.Default) { change.apply(before, thresholds, repository::loadTrip) }
+                repository.replaceTrips(originals, results)
+                shownId = results.first().id
+                trip = repository.loadTrip(shownId)
+                message = change.doneMessage
+            }.onFailure { message = "Could not change the trip: ${it.message}" }
+        }
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -111,7 +137,7 @@ fun TripDetailScreen(
         if (uri != null) {
             scope.launch {
                 runCatching {
-                    val exported = checkNotNull(repository.loadTrip(tripId)) { "the trip is gone" }
+                    val exported = checkNotNull(repository.loadTrip(shownId)) { "the trip is gone" }
                     withContext(Dispatchers.IO) { SafFiles.writeTextToUri(context, uri, GpxCodec.write(exported)) }
                 }.onSuccess {
                     message = "GPX saved"
@@ -133,7 +159,9 @@ fun TripDetailScreen(
     TripDetailContent(
         trip = current,
         vehicles = vehicles,
+        neighbours = neighbours,
         message = message,
+        onChange = ::change,
         onShare = {
             scope.launch {
                 runCatching {
@@ -155,7 +183,7 @@ fun TripDetailScreen(
         },
         onDelete = {
             scope.launch {
-                runCatching { repository.deleteTrip(tripId) }
+                runCatching { repository.deleteTrip(shownId) }
                     .onSuccess { onBack() }
                     .onFailure { message = "Could not delete the trip: ${it.message}" }
             }
@@ -164,7 +192,7 @@ fun TripDetailScreen(
     )
 }
 
-private enum class TripPanel { Share, Edit, Delete }
+private enum class TripPanel { Share, Edit, Cut, Delete }
 
 @Composable
 internal fun TripDetailContent(
@@ -176,6 +204,8 @@ internal fun TripDetailContent(
     onSave: (Trip) -> Unit,
     onDelete: () -> Unit,
     onBack: () -> Unit,
+    neighbours: Neighbours = Neighbours(null, null),
+    onChange: (TripChange) -> Unit = {},
 ) {
     var panel by rememberSaveable { mutableStateOf<TripPanel?>(null) }
     val timeline = remember(trip) { buildReplayTimeline(trip) }
@@ -226,6 +256,7 @@ internal fun TripDetailContent(
                     IconKeyTray {
                         IconKey(WheelIcons.Share, "Share trip", { panel = TripPanel.Share })
                         IconKey(WheelIcons.Edit, "Edit trip", { panel = TripPanel.Edit })
+                        IconKey(WheelIcons.Cut, "Trim, split or join trip", { panel = TripPanel.Cut })
                         IconKey(
                             WheelIcons.Trash,
                             "Delete trip",
@@ -330,6 +361,15 @@ internal fun TripDetailContent(
             onSave = {
                 panel = null
                 onSave(it)
+            },
+            onDismiss = { panel = null },
+        )
+        TripPanel.Cut -> CutTripSheet(
+            trip = trip,
+            neighbours = neighbours,
+            onChange = {
+                panel = null
+                onChange(it)
             },
             onDismiss = { panel = null },
         )
@@ -457,7 +497,7 @@ private fun OverspeedDetails(trip: Trip) {
 }
 
 @Composable
-private fun EditTripSheet(
+internal fun EditTripSheet(
     trip: Trip,
     vehicles: List<Vehicle>,
     onSave: (Trip) -> Unit,

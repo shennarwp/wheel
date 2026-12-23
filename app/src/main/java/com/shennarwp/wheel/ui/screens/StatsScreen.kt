@@ -3,7 +3,9 @@ package com.shennarwp.wheel.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +26,7 @@ import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.EtaTrendChart
 import com.shennarwp.wheel.ui.components.LabeledFigure
+import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.PeriodSpeedometer
 import com.shennarwp.wheel.ui.components.SectionTitle
@@ -50,7 +53,7 @@ private enum class StatsPeriod(val label: String, val days: Long?) {
 }
 
 @Composable
-fun StatsScreen(repository: WheelRepository) {
+fun StatsScreen(repository: WheelRepository, onYearReview: () -> Unit) {
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
     val trips by produceState<List<Trip>?>(initialValue = null, repository, dataVersion) {
         value = repository.listTripSummaries()
@@ -61,7 +64,7 @@ fun StatsScreen(repository: WheelRepository) {
     val thresholds by produceState(SpeedThresholds(), repository) {
         value = runCatching { repository.loadSettings().speedThresholds }.getOrDefault(SpeedThresholds())
     }
-    StatsContent(trips, vehicles, thresholds)
+    StatsContent(trips, vehicles, thresholds, onYearReview)
 }
 
 @Composable
@@ -69,6 +72,7 @@ internal fun StatsContent(
     allTrips: List<Trip>?,
     vehicles: List<Vehicle>,
     thresholds: SpeedThresholds = SpeedThresholds(),
+    onYearReview: () -> Unit = {},
 ) {
     var period by rememberSaveable { mutableStateOf(StatsPeriod.All) }
     val trips = remember(allTrips, period) {
@@ -115,6 +119,10 @@ internal fun StatsContent(
         }
         if (trips.isNotEmpty()) {
             StartTimes(trips, byWeekdayAndHour)
+        }
+        if (!allTrips.isNullOrEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            LinkRow("Year in review", "Everywhere you drove, the longest trip and more", onYearReview, divider = false)
         }
     }
 }

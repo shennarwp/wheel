@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,11 +25,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -38,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
@@ -70,6 +75,16 @@ fun AllTripsScreen(
     var trips by remember { mutableStateOf<List<Trip>?>(null) }
     var title by remember { mutableStateOf(if (vehicleId == null) "All trips" else "Trips") }
     var error by remember { mutableStateOf<String?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<Trip?>(null) }
+    val vehicles by produceState(emptyList<Vehicle>(), repository, dataVersion) {
+        value = runCatching { repository.listVehicles() }.getOrDefault(emptyList())
+    }
+    LaunchedEffect(editingId) {
+        // The rows carry no route, so the whole trip is needed to save it.
+        editing = editingId?.let { id -> runCatching { repository.loadTrip(id) }.getOrNull() }
+        if (editing == null) editingId = null
+    }
 
     LaunchedEffect(repository, vehicleId, dataVersion) {
         trips = repository.listTripSummaries().filter { vehicleId == null || it.vehicleId == vehicleId }
@@ -84,6 +99,7 @@ fun AllTripsScreen(
         error = error,
         loadRoute = repository::loadRoutePreview,
         onOpenTrip = onOpenTrip,
+        onEdit = { editingId = it.id },
         onDelete = { trip ->
             scope.launch {
                 runCatching { repository.deleteTrip(trip.id) }
@@ -93,6 +109,21 @@ fun AllTripsScreen(
         },
         onBack = onBack,
     )
+    editing?.let { trip ->
+        EditTripSheet(
+            trip = trip,
+            vehicles = vehicles,
+            onSave = { updated ->
+                editingId = null
+                scope.launch {
+                    runCatching { repository.saveTrip(updated) }
+                        .onSuccess { error = null }
+                        .onFailure { error = "Could not save the trip: ${it.message}" }
+                }
+            },
+            onDismiss = { editingId = null },
+        )
+    }
 }
 
 @Composable
@@ -102,6 +133,7 @@ internal fun AllTripsContent(
     error: String?,
     loadRoute: suspend (String) -> List<TrackSegment>,
     onOpenTrip: (String) -> Unit,
+    onEdit: (Trip) -> Unit,
     onDelete: (Trip) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -130,7 +162,7 @@ internal fun AllTripsContent(
                     SectionTitle(month, Modifier.padding(top = 6.dp, bottom = 2.dp))
                 }
                 itemsIndexed(monthTrips, key = { _, trip -> trip.id }) { index, trip ->
-                    SwipeToDelete(onDelete = { deleting = trip }) { rowModifier ->
+                    SwipeKeys(onEdit = { onEdit(trip) }, onDelete = { deleting = trip }) { rowModifier ->
                         TripRow(
                             trip,
                             formatTripDate(trip),
@@ -169,46 +201,60 @@ internal fun DeleteTripDialog(trip: Trip, onDelete: () -> Unit, onDismiss: () ->
     )
 }
 
-/** Slides the row left to uncover a delete key. */
+/** Slides the row left to uncover a delete key, and right for an edit key. */
 @Composable
-private fun SwipeToDelete(onDelete: () -> Unit, row: @Composable (Modifier) -> Unit) {
+private fun SwipeKeys(onEdit: () -> Unit, onDelete: () -> Unit, row: @Composable (Modifier) -> Unit) {
     val scope = rememberCoroutineScope()
     val reveal = with(LocalDensity.current) { 96.dp.toPx() }
     val offset = remember { Animatable(0f) }
-    Box(Modifier.fillMaxWidth()) {
-        if (offset.value < 0f) {
-            KeyTray(Modifier.align(Alignment.CenterEnd)) {
-                StackedKey(
-                    label = "Delete",
-                    icon = WheelIcons.Trash,
-                    onClick = {
-                        scope.launch { offset.animateTo(0f) }
-                        onDelete()
-                    },
-                    modifier = Modifier.width(74.dp),
-                    height = 47.dp,
-                    iconSize = 22.dp,
-                    gap = 2.dp,
-                    tone = KeyTone.Danger,
-                    textStyle = SmallKeyText,
-                )
-            }
+
+    @Composable
+    fun BoxScope.UncoveredKey(label: String, icon: ImageVector, tone: KeyTone, alignment: Alignment, onClick: () -> Unit) {
+        KeyTray(Modifier.align(alignment)) {
+            StackedKey(
+                label = label,
+                icon = icon,
+                onClick = {
+                    scope.launch { offset.animateTo(0f) }
+                    onClick()
+                },
+                modifier = Modifier.width(74.dp),
+                height = 47.dp,
+                iconSize = 22.dp,
+                gap = 2.dp,
+                tone = tone,
+                textStyle = SmallKeyText,
+            )
         }
+    }
+    Box(Modifier.fillMaxWidth()) {
+        if (offset.value < 0f) UncoveredKey("Delete", WheelIcons.Trash, KeyTone.Danger, Alignment.CenterEnd, onDelete)
+        if (offset.value > 0f) UncoveredKey("Edit", WheelIcons.Edit, KeyTone.Neutral, Alignment.CenterStart, onEdit)
         row(
             Modifier
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .draggable(
                     state = rememberDraggableState { delta ->
-                        scope.launch { offset.snapTo((offset.value + delta).coerceIn(-reveal, 0f)) }
+                        scope.launch { offset.snapTo((offset.value + delta).coerceIn(-reveal, reveal)) }
                     },
                     orientation = Orientation.Horizontal,
                     onDragStopped = { velocity ->
-                        val open = offset.value + velocity * 0.1f < -reveal / 2
-                        offset.animateTo(if (open) -reveal else 0f)
+                        val end = offset.value + velocity * 0.1f
+                        offset.animateTo(
+                            when {
+                                end < -reveal / 2 && offset.value < 0f -> -reveal
+                                end > reveal / 2 && offset.value > 0f -> reveal
+                                else -> 0f
+                            },
+                        )
                     },
                 )
                 .semantics {
                     customActions = listOf(
+                        CustomAccessibilityAction("Edit trip") {
+                            onEdit()
+                            true
+                        },
                         CustomAccessibilityAction("Delete trip") {
                             onDelete()
                             true

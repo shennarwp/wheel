@@ -7,6 +7,7 @@ import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.overspeed.LiveSpeedLimit
 import com.shennarwp.wheel.core.overspeed.OverspeedAnalyzer
 import com.shennarwp.wheel.core.overspeed.RoadSpeedIndex
 import com.shennarwp.wheel.core.provider.GoogleGeocodingProvider
@@ -20,6 +21,16 @@ import com.shennarwp.wheel.core.storage.FuelioImportResult
 import com.shennarwp.wheel.core.storage.GpxImportResult
 import com.shennarwp.wheel.core.storage.RecordingCheckpointStore
 import com.shennarwp.wheel.core.storage.TripStore
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,16 +42,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URI
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 class WheelRepository(
     rootDir: File,
@@ -53,6 +54,7 @@ class WheelRepository(
     private val maxspeedIndexFile = File(rootDir, "maxspeed/wheel_maxspeed_de.idx.gz")
     private val settingsDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val settingsScope = CoroutineScope(SupervisorJob() + settingsDispatcher)
+    private val lookupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val indexMutex = Mutex()
     private var cachedIndex: RoadSpeedIndex? = null
     private var indexLoaded = false
@@ -114,8 +116,8 @@ class WheelRepository(
         }
     }
 
-    suspend fun advanceOdometer(vehicleId: String, distanceMeters: Double) = withContext(Dispatchers.IO) {
-        store.advanceOdometer(vehicleId, distanceMeters)
+    suspend fun closeSpeedLimitHint() = withContext(settingsDispatcher) {
+        store.saveSettings(store.loadSettings().copy(speedLimitHintClosed = true))
         notifyDataChanged()
     }
 
@@ -133,6 +135,21 @@ class WheelRepository(
 
     suspend fun saveTrip(trip: Trip): Trip = withContext(Dispatchers.IO) {
         store.saveTrip(trip).also { notifyDataChanged() }
+    }
+
+    /** Saves a trip that was just recorded, and adds it to the odometer of its vehicle. */
+    suspend fun saveRecordedTrip(trip: Trip): Trip = withContext(Dispatchers.IO) {
+        store.saveRecordedTrip(trip).also { notifyDataChanged() }
+    }
+
+    /** Puts cut or joined trips in the place of the originals, then looks up their addresses and speed limits. */
+    suspend fun replaceTrips(originalIds: List<String>, results: List<Trip>) = withContext(Dispatchers.IO) {
+        store.replaceTrips(originalIds, results)
+        notifyDataChanged()
+        lookupScope.launch {
+            runCatching { if (results.count { enrichPendingTrip(it) } > 0) notifyDataChanged() }
+                .onFailure { Log.w(TAG, "Could not look up the changed trips", it) }
+        }
     }
 
     suspend fun deleteTrip(tripId: String) = withContext(Dispatchers.IO) {
@@ -200,6 +217,9 @@ class WheelRepository(
             cachedIndex
         }
     }
+
+    /** The speed limits for a drive, or null without downloaded data. */
+    suspend fun liveSpeedLimit(): LiveSpeedLimit? = roadSpeedIndex()?.let(::LiveSpeedLimit)
 
     private suspend fun invalidateIndexCache() {
         indexMutex.withLock {
@@ -321,13 +341,13 @@ class WheelRepository(
             val trip = loadTrip(summary.id) ?: continue
             if (trip.segments.isEmpty()) continue
             val updated = analyzeOverspeed(trip)
-            if (updated != trip) {
-                withContext(Dispatchers.IO) { store.saveTrip(updated) }
-                changed = true
-            }
+            if (updated != trip && saveLookup(trip, updated)) changed = true
         }
         if (changed) notifyDataChanged()
     }
+
+    private suspend fun saveLookup(before: Trip, updated: Trip): Boolean =
+        withContext(Dispatchers.IO) { store.saveIfUnchanged(before, updated) }
 
     private suspend fun analyzeOverspeed(trip: Trip): Trip {
         if (trip.segments.isEmpty() || trip.overspeed != null) return trip
@@ -360,28 +380,22 @@ class WheelRepository(
     suspend fun enrichPendingTrips() {
         val summaries = listTripSummaries()
         if (summaries.isEmpty()) return
-        var changed = false
-        for (summary in summaries) {
-            val needsMeta = enricher != null &&
-                (summary.etaSeconds == null || summary.startAddress == null || summary.endAddress == null)
-            val needsOverspeed = summary.overspeed == null
-            val needsCountries = countryDetector != null && summary.countries.isEmpty()
-            if (!needsMeta && !needsOverspeed && !needsCountries) continue
-            val trip = loadTrip(summary.id) ?: continue
-            if (trip.segments.isEmpty() || trip.allPoints.isEmpty()) continue
-            var updated = if (needsMeta) enricher.enrich(trip) else trip
-            if (needsCountries) {
-                updated = applyCountryDetection(updated)
-            }
-            if (needsOverspeed) {
-                updated = analyzeOverspeed(updated)
-            }
-            if (updated != trip) {
-                withContext(Dispatchers.IO) { store.saveTrip(updated) }
-                changed = true
-            }
-        }
-        if (changed) notifyDataChanged()
+        if (summaries.count { enrichPendingTrip(it) } > 0) notifyDataChanged()
+    }
+
+    /** Looks up what [summary] is missing. Returns whether the trip changed. */
+    private suspend fun enrichPendingTrip(summary: Trip): Boolean {
+        val needsMeta = enricher != null &&
+            (summary.etaSeconds == null || summary.startAddress == null || summary.endAddress == null)
+        val needsOverspeed = summary.overspeed == null
+        val needsCountries = countryDetector != null && summary.countries.isEmpty()
+        if (!needsMeta && !needsOverspeed && !needsCountries) return false
+        val trip = loadTrip(summary.id) ?: return false
+        if (trip.segments.isEmpty() || trip.allPoints.isEmpty()) return false
+        var updated = if (needsMeta) enricher.enrich(trip) else trip
+        if (needsCountries) updated = applyCountryDetection(updated)
+        if (needsOverspeed) updated = analyzeOverspeed(updated)
+        return updated != trip && saveLookup(trip, updated)
     }
 
     private companion object {

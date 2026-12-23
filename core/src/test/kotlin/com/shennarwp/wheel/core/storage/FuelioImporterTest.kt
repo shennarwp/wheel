@@ -104,7 +104,7 @@ class FuelioImporterTest {
         val store = newStore()
         store.importFuelioBackup(backup)
 
-        store.advanceOdometer("veh-guid-1", 55_000.0)
+        store.saveVehicles(store.loadVehicles().map { it.copy(odometerKm = 12400.0) })
         val afterDriving = store.importFuelioBackup(backup)
         assertEquals(0, afterDriving.vehiclesUpdated)
         assertEquals(12400.0, store.loadVehicles().single().odometerKm!!, 1e-6)
@@ -113,6 +113,21 @@ class FuelioImporterTest {
         val withOlderReading = store.importFuelioBackup(backup)
         assertEquals(1, withOlderReading.vehiclesUpdated)
         assertEquals(12345.0, store.loadVehicles().single().odometerKm!!, 1e-6)
+    }
+
+    @Test
+    fun reimportingBackupKeepsEditedDetailsAndFillsEmptyOnes() {
+        val backup = File(temp.root, "backup.fuelio.zip")
+        writeClaimBackup(backup)
+        val store = newStore()
+        store.importFuelioBackup(backup)
+        val imported = store.loadVehicles().single()
+        val edited = imported.copy(nickname = "My car", plate = "", year = null, fuelType = "Diesel", notes = "Winter tyres")
+        store.saveVehicles(listOf(edited))
+
+        assertEquals(1, store.importFuelioBackup(backup).vehiclesUpdated)
+        assertEquals(edited.copy(plate = imported.plate, year = imported.year), store.loadVehicles().single())
+        assertEquals(0, store.importFuelioBackup(backup).vehiclesUpdated)
     }
 
     @Test

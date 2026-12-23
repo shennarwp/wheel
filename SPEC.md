@@ -43,7 +43,7 @@ Status: draft v1 · Target: **Android (Kotlin)** · iOS: later port.
 ## 4. Triggers
 
 - **Manual:** in-app Record/Stop, notification Stop action, **QS tile** (`TileService`), home **widget** (Glance), app **Shortcut**, exported **automation Intent** (start/stop) for Tasker/MacroDroid/Samsung Routines.
-- **Car Bluetooth:** `CompanionDeviceManager` association (user picks car BT device) + `CompanionDeviceService.onDeviceAppeared/Disappeared`; fallback to Bluetooth-profile receivers on older APIs.
+- **Car Bluetooth:** the user picks the car from the paired devices; a manifest receiver for `ACL_CONNECTED/DISCONNECTED` starts and stops trips on every API level (exempt from the background limits with `BLUETOOTH_CONNECT`).
 - **Android Auto:** `CarConnection` (Car App Library) connection state.
 - **Rules:** start on connect; auto-stop when the source disconnects (+ grace / stationary N s); start is idempotent (BT + Auto won't double-start); quick "discard" window after auto-start.
 

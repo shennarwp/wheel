@@ -7,7 +7,10 @@ import java.io.DataInputStream
 import java.io.File
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 class RoadSpeedIndex private constructor(
     private val cellSizeUnits: Int,
@@ -24,9 +27,11 @@ class RoadSpeedIndex private constructor(
 ) {
     val cellCount: Int get() = cellIds.size
 
+    /** The limit of the nearest road. With [bearingDegrees], only roads that run along that direction count. */
     fun nearestMaxSpeedKmh(
         point: GeoPoint,
         maxDistanceMeters: Double = DEFAULT_MATCH_DISTANCE_METERS,
+        bearingDegrees: Double? = null,
     ): Int? {
         if (cellIds.isEmpty() || payload.isEmpty()) return null
         val latUnits = Math.round(point.lat * UNITS_PER_DEGREE).toInt()
@@ -43,6 +48,8 @@ class RoadSpeedIndex private constructor(
         var bestDistanceSquared = Double.MAX_VALUE
         var bestSpeed: Int? = null
         val reader = ByteVarReader(payload)
+        val headingEast = bearingDegrees?.let { sin(Math.toRadians(it)) }
+        val headingNorth = bearingDegrees?.let { cos(Math.toRadians(it)) }
 
         for (rowOffset in -1..1) {
             val cellRow = row + rowOffset
@@ -84,7 +91,10 @@ class RoadSpeedIndex private constructor(
                     val closestX = ax + t * dx
                     val closestY = ay + t * dy
                     val distanceSquared = closestX * closestX + closestY * closestY
-                    if (distanceSquared <= maxDistanceSquared && distanceSquared < bestDistanceSquared) {
+                    // Either way along the road is fine, as the data doesn't tell one-way roads apart.
+                    val isAlong = headingEast == null || headingNorth == null || lengthSquared <= 1e-9 ||
+                        abs(dx * headingEast + dy * headingNorth) >= sqrt(lengthSquared) * MIN_ALONG
+                    if (isAlong && distanceSquared <= maxDistanceSquared && distanceSquared < bestDistanceSquared) {
                         bestDistanceSquared = distanceSquared
                         bestSpeed = speedKmh
                     }
@@ -136,6 +146,9 @@ class RoadSpeedIndex private constructor(
 
     companion object {
         const val DEFAULT_MATCH_DISTANCE_METERS = 30.0
+
+        /** Cosine of the largest angle between a road and the driving direction, about 35 degrees. */
+        private const val MIN_ALONG = 0.82
         private const val MAGIC = 0x57535044 // "WSPD"
         private const val VERSION = 2
         private const val UNITS_PER_DEGREE = 100_000.0

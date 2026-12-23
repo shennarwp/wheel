@@ -18,9 +18,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.shennarwp.wheel.core.storage.AutoBackupFiles
 import com.shennarwp.wheel.core.storage.BackupImportMode
 import com.shennarwp.wheel.core.storage.FuelioImportResult
 import com.shennarwp.wheel.core.storage.GpxImportResult
+import com.shennarwp.wheel.data.AutoBackup
+import com.shennarwp.wheel.data.AutoBackupState
 import com.shennarwp.wheel.data.SafFiles
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
@@ -31,13 +35,16 @@ import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.StackedKey
+import com.shennarwp.wheel.ui.components.SwitchRow
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import java.io.File
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +76,19 @@ fun BackupScreen(repository: WheelRepository, onBack: () -> Unit) {
         }
     }
 
+    val autoBackup by AutoBackup.state.collectAsStateWithLifecycle()
+    val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                message = try {
+                    AutoBackup.enable(context.applicationContext, uri)
+                    null
+                } catch (error: Exception) {
+                    "Could not use this folder: ${error.message}"
+                }
+            }
+        }
+    }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri ->
@@ -110,6 +130,9 @@ fun BackupScreen(repository: WheelRepository, onBack: () -> Unit) {
         onImportGpx = { gpxLauncher.launch(arrayOf("*/*")) },
         onImportFuelio = { fuelioLauncher.launch(arrayOf("*/*")) },
         onBack = onBack,
+        autoBackup = autoBackup,
+        onAutoBackup = { on -> if (on) folderLauncher.launch(null) else AutoBackup.disable(context.applicationContext) },
+        onFolder = { folderLauncher.launch(autoBackup.folder) },
     )
 
     restoreUri?.let { uri ->
@@ -162,6 +185,9 @@ internal fun BackupContent(
     onImportGpx: () -> Unit,
     onImportFuelio: () -> Unit,
     onBack: () -> Unit,
+    autoBackup: AutoBackupState = AutoBackupState(),
+    onAutoBackup: (Boolean) -> Unit = {},
+    onFolder: () -> Unit = {},
 ) {
     WheelPage(
         header = { BackHeader("Backup and import", onBack) },
@@ -182,6 +208,35 @@ internal fun BackupContent(
             StackedKey("Export backup", WheelIcons.Upload, onExport, Modifier.weight(1f), enabled = !busy)
             StackedKey("Restore backup", WheelIcons.Download, onRestore, Modifier.weight(1f), enabled = !busy)
         }
+        SectionTitle("Automatic backup", Modifier.padding(top = 28.dp))
+        val isOn = autoBackup.folder != null
+        SwitchRow(
+            title = "Every week",
+            subtitle = "To a folder you choose",
+            icon = WheelIcons.Automatic,
+            checked = isOn,
+            onCheckedChange = onAutoBackup,
+            divider = isOn,
+        )
+        if (isOn) LinkRow("Folder", autoBackup.folderName, onFolder, divider = false)
+        Caption(
+            autoBackupStatus(autoBackup),
+            Modifier.padding(top = 8.dp),
+            if (autoBackup.hasFailed) WheelColors.RedInk else WheelColors.Muted,
+        )
+    }
+}
+
+private val SavedAtFormat = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH)
+
+private fun autoBackupStatus(state: AutoBackupState): String {
+    val savedAt = state.lastSavedAtUtcMs?.let { SavedAtFormat.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())) }
+    return when {
+        state.folder == null -> "Wheel keeps the last ${AutoBackupFiles.KEEP} and removes older ones."
+        state.hasFailed && savedAt != null -> "The last backup failed. Try choosing the folder again. Last saved $savedAt."
+        state.hasFailed -> "The backup failed. Try choosing the folder again."
+        savedAt == null -> "The first backup is saved shortly."
+        else -> "Last saved $savedAt. Wheel keeps the last ${AutoBackupFiles.KEEP}."
     }
 }
 

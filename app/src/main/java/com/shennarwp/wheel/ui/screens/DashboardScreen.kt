@@ -1,6 +1,8 @@
 package com.shennarwp.wheel.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,13 +15,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -28,6 +33,8 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -65,6 +72,7 @@ import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import kotlinx.coroutines.launch
 
 @Composable
 fun DashboardScreen(
@@ -73,15 +81,37 @@ fun DashboardScreen(
     onOpenRecording: () -> Unit,
     onAllTrips: () -> Unit,
     onAutomatic: () -> Unit,
+    onSpeedLimits: () -> Unit,
     onOpenTrip: (String) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     val status by RecordingController.status.collectAsStateWithLifecycle()
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
     val trips by produceState<List<Trip>?>(initialValue = null, repository, dataVersion) {
         value = repository.listTripSummaries()
     }
-    DashboardContent(trips, status, repository::loadRoutePreview, onStartTrip, onOpenRecording, onAllTrips, onAutomatic, onOpenTrip)
+    val suggestsLimits by produceState(initialValue = false, repository, dataVersion) {
+        value = !repository.hasMaxspeedIndex() && runCatching { !repository.loadSettings().speedLimitHintClosed }.getOrDefault(false)
+    }
+    DashboardContent(
+        trips,
+        status,
+        repository::loadRoutePreview,
+        onStartTrip,
+        onOpenRecording,
+        onAllTrips,
+        onAutomatic,
+        onOpenTrip,
+        limitHint = if (suggestsLimits) {
+            LimitHint(onSpeedLimits) { scope.launch { repository.closeSpeedLimitHint() } }
+        } else {
+            null
+        },
+    )
 }
+
+/** Suggests to download the speed limits until that is done or the suggestion is closed. */
+internal class LimitHint(val onOpen: () -> Unit, val onClose: () -> Unit)
 
 @Composable
 internal fun DashboardContent(
@@ -93,6 +123,7 @@ internal fun DashboardContent(
     onAllTrips: () -> Unit,
     onAutomatic: () -> Unit,
     onOpenTrip: (String) -> Unit,
+    limitHint: LimitHint? = null,
 ) {
     val context = LocalContext.current
     val landscape = isLandscape()
@@ -107,7 +138,7 @@ internal fun DashboardContent(
             footer = if (landscape) null else control,
             scrolls = false,
             second = {
-                RecentTrips(trips, loadRoute, onAllTrips, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 10.dp))
+                RecentTrips(trips, limitHint, loadRoute, onAllTrips, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 10.dp))
                 if (landscape) Box(Modifier.padding(vertical = 10.dp)) { control() }
             },
         ) {
@@ -159,6 +190,7 @@ internal fun DashboardContent(
         second = {
             RecentTrips(
                 trips,
+                limitHint,
                 loadRoute,
                 onAllTrips,
                 onOpenTrip,
@@ -237,12 +269,14 @@ private fun Totals(allTrips: List<Trip>, last30: List<Trip>, modifier: Modifier,
 @Composable
 private fun RecentTrips(
     trips: List<Trip>?,
+    limitHint: LimitHint?,
     loadRoute: suspend (String) -> List<TrackSegment>,
     onAllTrips: () -> Unit,
     onOpenTrip: (String) -> Unit,
     modifier: Modifier,
 ) {
     Column(modifier) {
+        limitHint?.let { LimitHintCard(it, Modifier.padding(bottom = 10.dp)) }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -276,6 +310,36 @@ private fun RecentTrips(
                 divider = false,
                 background = Color.Transparent,
             )
+        }
+    }
+}
+
+@Composable
+private fun LimitHintCard(hint: LimitHint, modifier: Modifier) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(WheelColors.Tile)
+            .border(1.dp, WheelColors.Divider, shape)
+            .padding(start = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            Modifier.weight(1f).clickable(role = Role.Button, onClick = hint.onOpen).padding(vertical = 9.dp),
+        ) {
+            Text("Add speed limits", style = WheelType.RowBold)
+            Caption("Download the data for Germany to see the limit while driving.")
+        }
+        Box(
+            Modifier
+                .size(48.dp)
+                .clickable(role = Role.Button, onClick = hint.onClose)
+                .semantics { contentDescription = "Close suggestion" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(WheelIcons.Close, contentDescription = null, Modifier.size(20.dp), WheelColors.Muted)
         }
     }
 }

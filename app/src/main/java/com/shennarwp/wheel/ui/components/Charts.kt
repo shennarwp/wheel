@@ -337,6 +337,35 @@ fun WeekdayChart(tripsByWeekday: List<Int>, modifier: Modifier = Modifier) {
     }
 }
 
+private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+@Composable
+fun MonthChart(metersByMonth: List<Double>, modifier: Modifier = Modifier) {
+    val km = metersByMonth.map { it / 1_000.0 }
+    val busiest = km.indices.maxByOrNull { km[it] }?.takeIf { km[it] > 0.0 }
+    val description = "Distance by month." + busiest?.let { " ${months[it]} leads with ${km[it].roundToInt()} km" }.orEmpty()
+    Instrument(350f, description, modifier.fillMaxWidth(), aspectRatio = 350f / 150f) {
+        val step = niceStep(km.max().coerceAtLeast(4.0), 3)
+        val top = ceil(km.max().coerceAtLeast(4.0) / step) * step
+        fun y(value: Double) = 118f - 105.6f * (value / top).toFloat()
+        for (index in 0..(top / step).roundToInt()) {
+            val value = index * step
+            draw.drawLine(WheelColors.Divider, Offset(38f * unit, y(value) * unit), Offset(350f * unit, y(value) * unit), unit)
+            label(value.roundToInt().toString(), 32f, y(value) + 5f, 13f, color = WheelColors.Muted, align = 1f)
+        }
+        km.forEachIndexed { index, value ->
+            val center = 52f + index * 26f
+            val leads = index == busiest
+            draw.drawRect(
+                if (leads) WheelColors.Amber else WheelColors.Ink,
+                Offset((center - 6f) * unit, y(value) * unit),
+                Size(12f * unit, (118f - y(value)) * unit),
+            )
+            label(months[index].take(1), center, 140f, 14f, bold = leads, color = if (leads) WheelColors.Ink else WheelColors.Muted)
+        }
+    }
+}
+
 private val heatLevels get() = listOf(
     WheelColors.Track,
     Color(0xFF3E2A10),
@@ -379,7 +408,7 @@ fun WeekdayHourGrid(trips: List<List<Int>>, modifier: Modifier = Modifier) {
 
 /** Replay position on a ruler. Tap or drag to seek. */
 @Composable
-fun ReplayRuler(seconds: Double, totalSeconds: Double, onSeek: (Double) -> Unit, modifier: Modifier = Modifier) {
+fun ReplayRuler(seconds: Double, totalSeconds: Double, onSeek: (Double) -> Unit, modifier: Modifier = Modifier, description: String? = null) {
     val currentOnSeek by rememberUpdatedState(onSeek)
     val total by rememberUpdatedState(totalSeconds)
     val fraction = if (totalSeconds > 0.0) (seconds / totalSeconds).toFloat().coerceIn(0f, 1f) else 0f
@@ -400,7 +429,7 @@ fun ReplayRuler(seconds: Double, totalSeconds: Double, onSeek: (Double) -> Unit,
                 }
             }
             .semantics {
-                contentDescription = "Replay position ${formatDuration(seconds)} of ${formatDuration(totalSeconds)}"
+                contentDescription = description ?: "Replay position ${formatDuration(seconds)} of ${formatDuration(totalSeconds)}"
                 progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
                 setProgress { target ->
                     currentOnSeek(target.coerceIn(0f, 1f) * total)

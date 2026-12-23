@@ -2,11 +2,13 @@ package com.shennarwp.wheel.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -15,12 +17,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -58,6 +62,20 @@ internal val ShadowLayers = listOf(5.dp, 3.dp, 1.5.dp, 0.dp)
 
 /** Four layers add up to about 0.6, between the shade on a key's lower edge and the one inside its well. */
 internal val ShadowLayer = Color.Black.copy(alpha = 0.2f)
+
+/** How far the lighting of the dials is turned up: 0 by day and 1 at night. */
+internal val LocalBacklight = compositionLocalOf { 0f }
+
+/** True while the needles swing to the end of their scales, as when switching on the ignition. */
+internal val LocalNeedleSweep = compositionLocalOf { false }
+
+internal const val NEEDLE_SWEEP_MS = 800
+
+/** Scales and numbers lit from behind. Paler than the amber needles, so that these stand out. */
+internal val NightInk = Color(0xFFFFD49A)
+
+/** Lamp light on the floor of a dial, strongest at its edge. */
+private val NightGlow = Color(0xFFFFA040)
 
 /** The grey of the key faces, light enough for shadows to show on it. */
 private val DialFloor = Color(0xFF212527)
@@ -109,7 +127,10 @@ internal class InstrumentScope(
     private val measurer: TextMeasurer,
     val unit: Float,
     private val lettering: Lettering = Lettering.Text,
+    val backlight: Float = 0f,
 ) {
+    val ink = lerp(WheelColors.Ink, NightInk, backlight)
+
     val digitCentre = lettering.digitCentre
 
     private val shadowDrop = with(draw) { ShadowDrop.toPx() }
@@ -126,7 +147,7 @@ internal class InstrumentScope(
         length: Float,
         angle: Float,
         width: Float,
-        color: Color = WheelColors.Ink,
+        color: Color = ink,
     ) {
         draw.drawLine(color, polar(cx, cy, outer, angle), polar(cx, cy, outer - length, angle), width * unit)
     }
@@ -238,7 +259,7 @@ internal class InstrumentScope(
         baseline: Float,
         size: Float,
         bold: Boolean = false,
-        color: Color = WheelColors.Ink,
+        color: Color = ink,
         align: Float = 0.5f,
         lettering: Lettering = this.lettering,
     ) {
@@ -290,9 +311,11 @@ internal fun Dial(
     onDraw: InstrumentScope.() -> Unit,
 ) {
     val measurer = rememberTextMeasurer(cacheSize = 32)
+    val backlight = LocalBacklight.current
     Canvas(modifier.aspectRatio(1f).clearAndSetSemantics { contentDescription = description }) {
         drawRecess()
-        scale(FLOOR_SCALE) { InstrumentScope(this, measurer, size.width / units, Lettering.Gauge).onDraw() }
+        drawBacklight(size.minDimension / 2f * FLOOR_SCALE, backlight)
+        scale(FLOOR_SCALE) { InstrumentScope(this, measurer, size.width / units, Lettering.Gauge, backlight).onDraw() }
         drawGlass(size.minDimension / 2f * FLOOR_SCALE)
     }
 }
@@ -325,6 +348,21 @@ private fun DrawScope.drawRecess() {
     drawCircle(Color.Black.copy(alpha = 0.7f), floor, style = Stroke(lip))
 }
 
+/** The light that spills from the scale onto the floor of a dial at night. */
+internal fun DrawScope.drawBacklight(floor: Float, backlight: Float) {
+    if (backlight == 0f) return
+    drawCircle(
+        Brush.radialGradient(
+            0.2f to Color.Transparent,
+            0.85f to NightGlow.copy(alpha = 0.2f * backlight),
+            1f to NightGlow.copy(alpha = 0.08f * backlight),
+            center = center,
+            radius = floor,
+        ),
+        floor,
+    )
+}
+
 /** A faint reflection across the upper part of the glass. */
 internal fun DrawScope.drawGlass(radius: Float) {
     clipPath(circlePath(radius)) {
@@ -343,12 +381,20 @@ internal fun DrawScope.drawGlass(radius: Float) {
 
 internal fun DrawScope.circlePath(radius: Float) = Path().apply { addOval(Rect(center, radius)) }
 
-/** Swings a needle from its [rest] position to [target], and on to later targets. */
+/**
+ * Swings a needle from its [rest] position to [target], and on to later targets. A needle with a [full] position
+ * takes part in the sweep at the start of a recording.
+ */
 @Composable
-internal fun rememberNeedle(target: Float, rest: Float): Animatable<Float, *> {
+internal fun rememberNeedle(target: Float, rest: Float, full: Float? = null): Animatable<Float, *> {
     val needle = remember { Animatable(rest) }
-    LaunchedEffect(target) {
-        needle.animateTo(target, tween(durationMillis = 900, easing = CubicBezierEasing(0.3f, 0.9f, 0.3f, 1f)))
+    val sweepTo = full.takeIf { LocalNeedleSweep.current }
+    LaunchedEffect(sweepTo ?: target, sweepTo != null) {
+        if (sweepTo != null) {
+            needle.animateTo(sweepTo, tween(NEEDLE_SWEEP_MS, easing = FastOutSlowInEasing))
+        } else {
+            needle.animateTo(target, tween(durationMillis = 900, easing = CubicBezierEasing(0.3f, 0.9f, 0.3f, 1f)))
+        }
     }
     return needle
 }
@@ -399,6 +445,21 @@ private fun InstrumentScope.townMark(cx: Float, cy: Float, outer: Float, length:
     hatch(cx, cy, outer - length * 0.05f, length * 0.9f, from + 1.4f, to - 1.9f, stripes = 5)
 }
 
+/** A red pointer on the dial floor, just inside the scale, at the speed limit of the current road. */
+internal fun InstrumentScope.limitMark(cx: Float, cy: Float, tip: Float, size: Float, angle: Float) {
+    val center = Offset(cx * unit, cy * unit)
+    val pointer = Path().apply {
+        moveTo(center.x, center.y - tip * unit)
+        lineTo(center.x - size * 0.62f * unit, center.y - (tip - size) * unit)
+        lineTo(center.x + size * 0.62f * unit, center.y - (tip - size) * unit)
+        close()
+    }
+    draw.rotate(angle, center) {
+        drawPath(pointer, Color.Black, style = Stroke(size * 0.22f * unit, join = StrokeJoin.Round))
+        drawPath(pointer, WheelColors.Red)
+    }
+}
+
 /** Everything the large speedometers share: the scale, the threshold marks and the odometer. */
 private fun InstrumentScope.speedometerFace(thresholdsKmh: List<Double>, odometerKm: Double?) {
     for (kmh in 20..220 step 10) {
@@ -419,7 +480,10 @@ private fun InstrumentScope.speedometerFace(thresholdsKmh: List<Double>, odomete
     }
 }
 
-/** The main speedometer. [note] appears only on the W204 display. The yellow marks show the speed thresholds from Settings. */
+/**
+ * The main speedometer. [note] appears only on the W204 display. The yellow marks show the speed thresholds from
+ * Settings, the red one [limitKmh], the limit of the current road.
+ */
 @Composable
 fun Speedometer(
     speedKmh: Double,
@@ -428,21 +492,24 @@ fun Speedometer(
     thresholdsKmh: List<Double>,
     modifier: Modifier = Modifier,
     note: String? = null,
+    limitKmh: Int? = null,
 ) {
-    val needle = rememberNeedle(speedAngle(speedKmh), SPEED_REST)
+    val needle = rememberNeedle(speedAngle(speedKmh), SPEED_REST, full = speedAngle(220.0))
     val speedText = speedKmh.roundToInt().toString()
     val tenths = (tripMeters / 100.0).roundToLong()
     val description = buildString {
         append("Speedometer, $speedText km/h. ")
         if (odometerKm != null) append("Odometer ${odometerKm.toLong()} km, ")
         append("trip ${tenths / 10.0} km")
+        if (limitKmh != null) append(". Speed limit $limitKmh km/h")
     }
     if (ClusterStyle.isW204) {
-        W204Speedometer(speedKmh, tripMeters, odometerKm, thresholdsKmh, note, description, modifier)
+        W204Speedometer(speedKmh, tripMeters, odometerKm, thresholdsKmh, note, limitKmh, description, modifier)
         return
     }
     Dial(350f, description, modifier) {
         speedometerFace(thresholdsKmh, odometerKm)
+        if (limitKmh != null) limitMark(175f, 175f, 143f, 14f, speedAngle(limitKmh.toDouble()))
         centeredDrums(tenths.toString().padStart(4, '0'), true, 209f)
         label(speedText, 175f, 299f, 56f, bold = true)
         label("km/h", 175f, 323f, 16f)
@@ -508,9 +575,10 @@ private fun InstrumentScope.centeredDrums(text: String, lastIsTenths: Boolean, t
 
 /** The small speedometer shown under the live map. */
 @Composable
-fun CompactSpeedometer(speedKmh: Double, modifier: Modifier = Modifier) {
-    val needle = rememberNeedle(speedAngle(speedKmh), SPEED_REST)
-    Dial(166f, "Speedometer, ${speedKmh.roundToInt()} km/h", modifier) {
+fun CompactSpeedometer(speedKmh: Double, modifier: Modifier = Modifier, limitKmh: Int? = null) {
+    val needle = rememberNeedle(speedAngle(speedKmh), SPEED_REST, full = speedAngle(220.0))
+    val limit = limitKmh?.let { ". Speed limit $it km/h" }.orEmpty()
+    Dial(166f, "Speedometer, ${speedKmh.roundToInt()} km/h$limit", modifier) {
         for (kmh in 20..220 step 10) {
             val angle = speedAngle(kmh.toDouble())
             val major = kmh % 40 == 20
@@ -518,6 +586,7 @@ fun CompactSpeedometer(speedKmh: Double, modifier: Modifier = Modifier) {
             if (major) scaleLabel(kmh.toString(), 83f, 83f, 52f, angle, 14f)
         }
         townMark(83f, 83f, 78f, 11f, 3.5f)
+        if (limitKmh != null) limitMark(83f, 83f, 66.5f, 8.5f, speedAngle(limitKmh.toDouble()))
         label("km/h", 83f, 141f, 13f)
         needle(83f, 83f, needle.value, 70f, 5f, 2.5f)
         hub(83f, 83f, 11f)
@@ -530,8 +599,8 @@ fun ElevationDial(elevationMeters: Double?, accuracyMeters: Double?, modifier: M
     val base = floor((elevationMeters ?: 0.0) / 100.0) * 100.0
     val elevationAngle = elevationMeters?.let { ((it - base) * 1.2 - 60.0).toFloat() } ?: -72f
     val accuracyAngle = accuracyMeters?.let { (60.0 - it.coerceIn(0.0, 50.0) * 2.4).toFloat() } ?: -60f
-    val elevationNeedle = rememberNeedle(elevationAngle, -72f)
-    val accuracyNeedle = rememberNeedle(accuracyAngle, -60f)
+    val elevationNeedle = rememberNeedle(elevationAngle, -72f, full = 60f)
+    val accuracyNeedle = rememberNeedle(accuracyAngle, -60f, full = 60f)
     val description = if (accuracyMeters == null) {
         "No GPS signal"
     } else {
@@ -557,7 +626,7 @@ fun ElevationDial(elevationMeters: Double?, accuracyMeters: Double?, modifier: M
         hub(83f, 70f, 7f)
 
         for (index in 0..4) {
-            tick(83f, 136f, 40f, 7f, -60f + index * 30f, 2.5f, if (index == 0) WheelColors.RedZone else WheelColors.Ink)
+            tick(83f, 136f, 40f, 7f, -60f + index * 30f, 2.5f, if (index == 0) WheelColors.RedZone else ink)
         }
         draw.drawArc(
             color = WheelColors.RedZone,

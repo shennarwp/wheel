@@ -2,9 +2,14 @@ package com.shennarwp.wheel.core.recording
 
 import com.shennarwp.wheel.core.model.TriggerSource
 
-/** Tracks how the phone is connected to the car, to tell when an automatic trip has lost its last connection. */
-class CarConnections {
-    private val connected = mutableSetOf<TriggerSource>()
+/**
+ * Tracks how the phone is connected to the car, to tell when an automatic trip has lost its last connection.
+ * [restored] holds the connections from before the app was restarted.
+ */
+class CarConnections(restored: Set<TriggerSource> = emptySet()) {
+    private val connected = restored.toMutableSet()
+
+    val sources: Set<TriggerSource> get() = connected.toSet()
 
     fun connect(source: TriggerSource) {
         connected.add(source)

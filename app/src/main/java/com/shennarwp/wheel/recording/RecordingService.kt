@@ -324,13 +324,8 @@ class RecordingService : Service() {
                     thresholds = settings.speedThresholds,
                 )
                 val enriched = repository.enrichTrip(finalized)
-                val saved = repository.saveTrip(enriched)
+                val saved = repository.saveRecordedTrip(enriched)
                 checkpointStore.clear()
-                // After the checkpoint is gone, so a trip that is finalized twice only counts once.
-                saved.vehicleId?.let { vehicleId ->
-                    runCatching { repository.advanceOdometer(vehicleId, saved.stats?.distanceMeters ?: 0.0) }
-                        .onFailure { Log.w(TAG, "Could not update the vehicle odometer", it) }
-                }
                 saved.id
             }
             withContext(Dispatchers.Main.immediate) {

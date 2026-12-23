@@ -58,6 +58,7 @@ import com.shennarwp.wheel.ui.screens.TripDetailScreen
 import com.shennarwp.wheel.ui.screens.VehicleEditScreen
 import com.shennarwp.wheel.ui.screens.VehicleScreen
 import com.shennarwp.wheel.ui.screens.VehiclesScreen
+import com.shennarwp.wheel.ui.screens.YearReviewScreen
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
@@ -66,6 +67,7 @@ object Routes {
     const val DASHBOARD = "dashboard"
     const val RECORD = "record?start={start}"
     const val STATS = "stats"
+    const val YEAR_REVIEW = "year-review"
     const val VEHICLES = "vehicles"
     const val SETTINGS = "settings"
     const val SETTINGS_AUTOMATIC = "settings/automatic"
@@ -166,6 +168,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                         onOpenRecording = { navController.navigate(Routes.record()) { launchSingleTop = true } },
                         onAllTrips = { navController.navigate(Routes.trips()) },
                         onAutomatic = { navController.navigate(Routes.SETTINGS_AUTOMATIC) },
+                        onSpeedLimits = { navController.navigate(Routes.SETTINGS_GPS) },
                         onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
                     )
                 }
@@ -205,7 +208,16 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                         onBack = { navController.popBackStack() },
                     )
                 }
-                composable(Routes.STATS) { StatsScreen(repository) }
+                composable(Routes.STATS) {
+                    StatsScreen(repository, onYearReview = { navController.navigate(Routes.YEAR_REVIEW) })
+                }
+                composable(Routes.YEAR_REVIEW) {
+                    YearReviewScreen(
+                        repository = repository,
+                        onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
                 composable(Routes.VEHICLES) {
                     VehiclesScreen(
                         repository = repository,

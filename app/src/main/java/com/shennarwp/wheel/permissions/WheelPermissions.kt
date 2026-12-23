@@ -64,13 +64,6 @@ object WheelPermissions {
             ) {
                 add(Manifest.permission.BLUETOOTH_CONNECT)
             }
-            if (ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.BLUETOOTH_SCAN,
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                add(Manifest.permission.BLUETOOTH_SCAN)
-            }
         }
     }
 

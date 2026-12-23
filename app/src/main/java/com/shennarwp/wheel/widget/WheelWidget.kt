@@ -42,14 +42,18 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.shennarwp.wheel.R
+import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.recording.RecordingController
-import com.shennarwp.wheel.recording.RecordingStatus
+import com.shennarwp.wheel.ui.components.KeyTone
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -60,13 +64,16 @@ internal data class WidgetState(
     val isRecording: Boolean = false,
     val isSaving: Boolean = false,
     val startedAtUtcMs: Long? = null,
-)
+    val design: ClusterDesign = ClusterDesign.W201,
+) {
+    val isW204: Boolean get() = design == ClusterDesign.W204
+}
 
-private fun RecordingStatus.toWidgetState() = WidgetState(isRecording, isFinalizing, startedAtUtcMs)
-
-/** Changes when a recording starts, stops or is saved, but not with every GPS fix. */
+/** Changes with the design, and when a recording starts, stops or is saved, but not with every GPS fix. */
 private val widgetStates: Flow<WidgetState> =
-    RecordingController.status.map { it.toWidgetState() }.distinctUntilChanged()
+    combine(RecordingController.status, ClusterStyle.designs.filterNotNull()) { status, design ->
+        WidgetState(status.isRecording, status.isFinalizing, status.startedAtUtcMs, design)
+    }.distinctUntilChanged()
 
 class WheelWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = WheelWidget()
@@ -76,7 +83,7 @@ class WheelWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(Small, Short, Wide, Narrow, Tall))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val initial = RecordingController.status.value.toWidgetState()
+        val initial = widgetStates.first()
         provideContent {
             val state by widgetStates.collectAsState(initial)
             WheelWidgetContent(state)
@@ -90,7 +97,7 @@ class WheelWidget : GlanceAppWidget() {
         internal val Narrow = DpSize(110.dp, 110.dp)
         internal val Tall = DpSize(150.dp, 110.dp)
 
-        /** Redraws the widgets on the home screen whenever a recording starts or stops, however that happened. */
+        /** Redraws the widgets on the home screen whenever their state changes, wherever that happened. */
         suspend fun keepUpdated(context: Context) {
             widgetStates.collect {
                 try {
@@ -112,7 +119,7 @@ internal fun WheelWidgetContent(state: WidgetState) {
     val panel = GlanceModifier
         .fillMaxSize()
         .appWidgetBackground()
-        .background(ImageProvider(R.drawable.widget_panel))
+        .background(ImageProvider(if (state.isW204) R.drawable.widget_panel_w204 else R.drawable.widget_panel))
         .padding(8.dp)
     when {
         size.height >= WheelWidget.Tall.height -> Column(panel) {
@@ -133,7 +140,13 @@ internal fun WheelWidgetContent(state: WidgetState) {
 private fun Status(state: WidgetState, narrow: Boolean, modifier: GlanceModifier) {
     Row(modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Image(
-            ImageProvider(if (state.isRecording) R.drawable.widget_dial_recording else R.drawable.widget_dial_idle),
+            ImageProvider(
+                when {
+                    state.isW204 -> if (state.isRecording) R.drawable.widget_dial_recording_w204 else R.drawable.widget_dial_idle_w204
+                    state.isRecording -> R.drawable.widget_dial_recording
+                    else -> R.drawable.widget_dial_idle
+                },
+            ),
             contentDescription = null,
             modifier = GlanceModifier.size(40.dp),
         )
@@ -161,16 +174,18 @@ private fun Status(state: WidgetState, narrow: Boolean, modifier: GlanceModifier
 private fun RecordKey(state: WidgetState, narrow: Boolean, modifier: GlanceModifier) {
     val (label, face, content) = when {
         state.isSaving -> Triple("Saving", R.drawable.widget_key_saving, WheelColors.Muted)
-        state.isRecording -> Triple(if (narrow) "Stop" else "Stop trip", R.drawable.widget_key_stop, WheelColors.Ink)
-        else -> Triple(if (narrow) "Start" else "Start trip", R.drawable.widget_key_start, WheelColors.OnAmber)
+        state.isRecording -> Triple(if (narrow) "Stop" else "Stop trip", R.drawable.widget_key_stop, KeyTone.Danger.content)
+        else -> Triple(if (narrow) "Start" else "Start trip", R.drawable.widget_key_start, KeyTone.Primary.content)
     }
+    // W204 keys are all dark. Only their symbols are coloured.
+    val background = if (state.isW204) R.drawable.widget_key_w204 else face
     val action = when {
         state.isSaving -> GlanceModifier
         state.isRecording -> GlanceModifier.clickable(actionRunCallback<WidgetStopCallback>())
         else -> GlanceModifier.clickable(actionRunCallback<WidgetStartCallback>())
     }
     Row(
-        modifier.background(ImageProvider(face)).then(action),
+        modifier.background(ImageProvider(background)).then(action),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalAlignment = Alignment.CenterVertically,
     ) {

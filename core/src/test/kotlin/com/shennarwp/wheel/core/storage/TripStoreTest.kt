@@ -11,6 +11,7 @@ import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.recording.TripEditor
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -460,13 +461,132 @@ class TripStoreTest {
         assertNull(store.vehiclePhoto("../settings"))
     }
 
+    private fun drive(id: String, km: Double, vehicleId: String?, startMs: Long = 1_000_000L): Trip {
+        val points = List(11) { point(startMs / 1_000.0 + it * 60, eastMeters = it * km * 100.0) }
+        return Trip(id = id, startUtcMs = startMs, vehicleId = vehicleId, segments = listOf(TrackSegment(points)))
+    }
+
+    private fun TripStore.odometers() = loadVehicles().map { it.odometerKm }
+
+    private fun assertOdometers(store: TripStore, vararg expected: Double?) {
+        store.odometers().zip(expected.toList()).forEach { (actual, wanted) ->
+            if (wanted == null) assertNull(actual) else assertEquals(wanted, actual!!, 0.2)
+        }
+    }
+
+    private fun odometerStore(name: String, now: () -> Long = { 0L }): TripStore {
+        val dir = File(temp.root, name)
+        val store = TripStore(dir, JdbcSqliteConnection(File(dir, "wheel.db")), offsetProvider = { 120 }, clock = now)
+        store.saveVehicles(listOf(Vehicle(id = "a", odometerKm = 100.0), Vehicle(id = "b", odometerKm = 500.0), Vehicle(id = "c")))
+        return store
+    }
+
     @Test
-    fun advanceOdometerOnlyTouchesVehiclesWithAReading() {
-        val store = newStore("odometer")
-        store.saveVehicles(listOf(Vehicle(id = "a", odometerKm = 100.0), Vehicle(id = "b")))
-        store.advanceOdometer("a", 11_400.0)
-        store.advanceOdometer("b", 11_400.0)
-        assertEquals(listOf(111.4, null), store.loadVehicles().map { it.odometerKm })
+    fun recordedTripsCountOnceOnTheirVehicle() {
+        val store = odometerStore("odometer-recorded")
+        store.saveRecordedTrip(drive("1", 11.4, "a"))
+        store.saveRecordedTrip(drive("1", 11.4, "a"))
+        store.saveRecordedTrip(drive("2", 11.4, "c"))
+        store.saveRecordedTrip(drive("3", 11.4, null))
+        assertOdometers(store, 111.4, 500.0, 11.4)
+    }
+
+    @Test
+    fun aRecordedTripMovesWithItsVehicle() {
+        val store = odometerStore("odometer-moved")
+        store.saveRecordedTrip(drive("1", 10.0, "a"))
+        store.saveTrip(store.loadTrip("1")!!.copy(vehicleId = "b"))
+        assertOdometers(store, 100.0, 510.0, null)
+        store.saveTrip(store.loadTrip("1")!!.copy(title = "Renamed"))
+        store.saveTrip(store.loadTrip("1")!!.copy(vehicleId = null))
+        assertOdometers(store, 100.0, 500.0, null)
+        store.saveTrip(store.loadTrip("1")!!.copy(vehicleId = "a"))
+        assertOdometers(store, 110.0, 500.0, null)
+        store.deleteTrip("1")
+        assertOdometers(store, 110.0, 500.0, null)
+    }
+
+    @Test
+    fun existingAndImportedTripsNeverCount() {
+        val dir = File(temp.root, "odometer-old").apply { mkdirs() }
+        // A database from before trips were counted.
+        odometerStore("odometer-old").saveTrip(drive("old", 10.0, null))
+        JdbcSqliteConnection(File(dir, "wheel.db")).use { it.execute("ALTER TABLE trips DROP COLUMN odometer_meters") }
+        val store = newStore("odometer-old")
+        store.saveTrip(store.loadTrip("old")!!.copy(vehicleId = "a"))
+        assertOdometers(store, 100.0, 500.0, null)
+
+        val gpx = File(temp.root, "one.gpx").apply { writeText(GpxCodec.write(drive("x", 10.0, null, 9_000_000L))) }
+        val imported = store.importGpxFiles(listOf(gpx), defaultVehicleId = "a").imported.single()
+        store.saveTrip(store.loadTrip(imported.id)!!.copy(vehicleId = "b"))
+        assertOdometers(store, 100.0, 500.0, null)
+
+        val source = odometerStore("odometer-source")
+        source.saveRecordedTrip(drive("backed-up", 10.0, "a", 5_000_000L))
+        val zip = File(temp.root, "odometer.zip").also { source.exportBackup(it) }
+        store.importBackup(zip, BackupImportMode.MERGE)
+        store.saveTrip(store.loadTrip("backed-up")!!.copy(vehicleId = "b"))
+        assertOdometers(store, 100.0, 500.0, null)
+        store.importBackup(zip, BackupImportMode.REPLACE)
+        assertOdometers(store, 110.0, 500.0, null)
+        store.saveTrip(store.loadTrip("backed-up")!!.copy(vehicleId = "b"))
+        assertOdometers(store, 110.0, 500.0, null)
+    }
+
+    @Test
+    fun aReadingEnteredByHandIsNotChangedByEarlierTrips() {
+        var now = 0L
+        val store = odometerStore("odometer-reading") { now }
+        store.saveRecordedTrip(drive("1", 10.0, null))
+        now = 100_000_000L
+        store.saveVehicles(store.loadVehicles().map { if (it.id == "a") it.copy(odometerKm = 250.0) else it })
+        store.saveTrip(store.loadTrip("1")!!.copy(vehicleId = "a"))
+        assertOdometers(store, 250.0, 500.0, null)
+        store.saveTrip(store.loadTrip("1")!!.copy(vehicleId = "b"))
+        assertOdometers(store, 250.0, 510.0, null)
+        store.saveRecordedTrip(drive("2", 10.0, "a", startMs = 200_000_000L))
+        assertOdometers(store, 260.0, 510.0, null)
+    }
+
+    @Test
+    fun cuttingAndJoiningKeepsTheOdometerInStep() {
+        val store = odometerStore("odometer-edited")
+        val thresholds = SpeedThresholds()
+        store.saveRecordedTrip(drive("1", 10.0, "a"))
+        val (first, second) = TripEditor.split(store.loadTrip("1")!!, 1_300_000L, "2", thresholds)!!
+        store.replaceTrips(listOf("1"), listOf(first, second))
+        assertOdometers(store, 110.0, 500.0, null)
+        store.saveTrip(store.loadTrip("2")!!.copy(vehicleId = "b"))
+        assertOdometers(store, 105.0, 505.0, null)
+        val joined = TripEditor.join(store.loadTrip("1")!!, store.loadTrip("2")!!, thresholds)!!
+        store.replaceTrips(listOf("1", "2"), listOf(joined))
+        assertOdometers(store, 110.0, 500.0, null)
+        assertEquals(listOf("1"), store.listTrips().map { it.id })
+        store.replaceTrips(listOf("1"), listOf(TripEditor.trim(joined, 0L, 1_300_000L, thresholds)!!))
+        assertOdometers(store, 105.0, 500.0, null)
+    }
+
+    @Test
+    fun importingAgainSkipsTripsThatWereCut() {
+        val store = newStore("replaced")
+        val gpx = File(temp.root, "cut.gpx").apply { writeText(GpxCodec.write(drive("x", 10.0, null))) }
+        val trip = store.importGpxFiles(listOf(gpx)).imported.single()
+        store.replaceTrips(listOf(trip.id), listOf(TripEditor.trim(trip, 1_120_000L, 1_480_000L, SpeedThresholds())!!))
+        assertEquals(1, store.importGpxFiles(listOf(gpx)).duplicateCount)
+        assertEquals(1, store.listTrips().size)
+        assertFailsWith<WheelFormatException> { store.replaceTrips(listOf("gone"), listOf(trip)) }
+        assertEquals(1, store.listTrips().size)
+    }
+
+    @Test
+    fun aLookupDoesNotUndoAnEdit() {
+        val store = newStore("lookup")
+        store.saveTrip(drive("1", 10.0, null))
+        val before = store.loadTrip("1")!!
+        assertTrue(store.saveIfUnchanged(before, before.copy(startAddress = "Home")))
+        store.saveTrip(store.loadTrip("1")!!.copy(title = "Edited"))
+        assertEquals(false, store.saveIfUnchanged(before, before.copy(endAddress = "Office")))
+        assertEquals("Edited", store.loadTrip("1")!!.title)
     }
 
     @Test

@@ -17,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -27,19 +26,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.GpsSensitivity
-import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
-import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPage
-import com.shennarwp.wheel.ui.components.WheelSheet
-import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -61,7 +56,6 @@ fun GpsScreen(repository: WheelRepository, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf<AppSettings?>(null) }
     var data by remember { mutableStateOf(SpeedLimitData()) }
-    val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository) { value = repository.listVehicles() }
 
     suspend fun downloadedBytes(): Long? = withContext(Dispatchers.IO) {
         repository.maxspeedIndexBytes().takeIf { repository.hasMaxspeedIndex() }
@@ -79,7 +73,6 @@ fun GpsScreen(repository: WheelRepository, onBack: () -> Unit) {
 
     GpsContent(
         settings = settings ?: return,
-        vehicles = vehicles,
         data = data,
         onSensitivity = { value -> update { it.copy(gpsFilter = it.gpsFilter.withSensitivity(value)) } },
         onDownload = {
@@ -105,7 +98,6 @@ fun GpsScreen(repository: WheelRepository, onBack: () -> Unit) {
                 data = SpeedLimitData(bytes = downloadedBytes(), message = message)
             }
         },
-        onDefaultVehicle = { id -> update { it.copy(defaultVehicleId = id) } },
         onBack = onBack,
     )
 }
@@ -113,15 +105,12 @@ fun GpsScreen(repository: WheelRepository, onBack: () -> Unit) {
 @Composable
 internal fun GpsContent(
     settings: AppSettings,
-    vehicles: List<Vehicle>,
     data: SpeedLimitData,
     onSensitivity: (GpsSensitivity) -> Unit,
     onDownload: () -> Unit,
     onDeleteData: () -> Unit,
-    onDefaultVehicle: (String?) -> Unit,
     onBack: () -> Unit,
 ) {
-    var choosingVehicle by remember { mutableStateOf(false) }
     val filter = settings.gpsFilter
 
     WheelPage(
@@ -129,14 +118,6 @@ internal fun GpsContent(
         second = {
             SectionTitle("Speed limit data", Modifier.padding(top = 18.dp, bottom = 8.dp))
             SpeedLimitSection(data, onDownload, onDeleteData)
-
-            SectionTitle("Defaults", Modifier.padding(top = 18.dp))
-            LinkRow(
-                title = "Default vehicle",
-                subtitle = vehicles.firstOrNull { it.id == settings.defaultVehicleId }?.let(::formatVehicleName) ?: "Not set",
-                onClick = { choosingVehicle = true },
-                divider = false,
-            )
         },
     ) {
         SectionTitle("GPS sensitivity", Modifier.padding(top = 18.dp, bottom = 10.dp))
@@ -149,19 +130,6 @@ internal fun GpsContent(
         ValueRow("Accuracy", "${filter.accMaxMeters.toInt()} m or better")
         ValueRow("Ignore GPS jumps above", "${filter.maxSpeedKmh.toInt()} km/h")
         ValueRow("Counts as a gap after", "${filter.gapSeconds.toInt()} s", divider = false)
-    }
-
-    if (choosingVehicle) {
-        WheelSheet("Default vehicle", onDismiss = { choosingVehicle = false }) {
-            VehicleKeys(vehicles, settings.defaultVehicleId) {
-                onDefaultVehicle(it)
-                choosingVehicle = false
-            }
-            Caption(
-                if (vehicles.isEmpty()) "Add a vehicle first, under Vehicles." else "Used for new trips.",
-                Modifier.padding(top = 12.dp),
-            )
-        }
     }
 }
 
@@ -224,7 +192,8 @@ private fun SpeedLimitSection(data: SpeedLimitData, onDownload: () -> Unit, onDe
     }
     data.message?.let { Caption(it, Modifier.padding(top = 10.dp), WheelColors.Ink) }
     Caption(
-        "Compares each finished trip with the speed limits. Roads without a limit in the data are skipped.",
+        "Compares each finished trip with the speed limits, and marks the current one in red on the speedometer. " +
+            "Limits can be missing or out of date, so the signs on the road always count.",
         Modifier.padding(top = 10.dp),
     )
 }
