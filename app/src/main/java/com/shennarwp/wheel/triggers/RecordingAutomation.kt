@@ -1,6 +1,7 @@
 package com.shennarwp.wheel.triggers
 
 import android.content.Context
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.edit
 import com.shennarwp.wheel.WheelApplication
@@ -32,7 +33,15 @@ object RecordingAutomation {
         val isSameBoot = stored.getInt(KEY_BOOT, UNKNOWN_BOOT) == bootCount(context)
         fun names(key: String) = if (isSameBoot) stored.getStringSet(key, null).orEmpty() else emptySet()
         val sources = names(KEY_SOURCES)
-        CarConnections(TriggerSource.entries.filter { it.name in sources }.toSet(), names(KEY_DEVICES)).also { loadedConnections = it }
+        fun time(key: String) = stored.getLong(key, 0L).takeIf { isSameBoot && it > 0L }
+        CarConnections(
+            restored = TriggerSource.entries.filter { it.name in sources }.toSet(),
+            restoredDevices = names(KEY_DEVICES),
+            // Android Auto can disconnect while the app is closed. So a stop by hand does not count forever.
+            stoppedByHandAt = time(KEY_STOPPED_BY_HAND)?.takeIf { SystemClock.elapsedRealtime() - it < STOPPED_BY_HAND_LIMIT_MS },
+            disconnectedAt = time(KEY_DISCONNECTED),
+            clock = SystemClock::elapsedRealtime,
+        ).also { loadedConnections = it }
     }
 
     private fun saveConnections(context: Context) {
@@ -40,6 +49,8 @@ object RecordingAutomation {
         preferences(context).edit {
             putStringSet(KEY_SOURCES, connections.sources.map { it.name }.toSet())
             putStringSet(KEY_DEVICES, connections.devices)
+            putLong(KEY_STOPPED_BY_HAND, connections.stoppedByHandAt ?: 0L)
+            putLong(KEY_DISCONNECTED, connections.disconnectedAt ?: 0L)
             putInt(KEY_BOOT, bootCount(context))
         }
     }
@@ -63,10 +74,11 @@ object RecordingAutomation {
                     ?: return@launch
                 if (!isEnabled(settings.triggers, source)) return@launch
                 // Android Auto reports its state again whenever the app starts.
-                if (source !in connections(appContext).sources) AutomationEvents.add(appContext, "$name connected")
-                connections(appContext).connect(source)
+                val isNew = source !in connections(appContext).sources
+                if (isNew) AutomationEvents.add(appContext, "$name connected")
+                connections(appContext).connect(source, settings.triggers.autoStopDelaySeconds * 1_000L)
                 saveConnections(appContext)
-                startTrip(appContext, source)
+                startTrip(appContext, source, isNew)
             } else {
                 if (source in connections(appContext).sources) AutomationEvents.add(appContext, "$name disconnected")
                 val isLast = connections(appContext).disconnect(source, tripSource())
@@ -82,6 +94,12 @@ object RecordingAutomation {
 
     fun onSourceDisabled(context: Context, source: TriggerSource) {
         connections(context).forget(source)
+        saveConnections(context)
+    }
+
+    /** Keeps the connections of this drive from starting another trip. */
+    fun onStoppedByHand(context: Context) {
+        connections(context).onStoppedByHand()
         saveConnections(context)
     }
 
@@ -104,7 +122,7 @@ object RecordingAutomation {
             }
             if (connected) {
                 AutomationEvents.add(appContext, "$name connected")
-                connections(appContext).connectDevice(address)
+                connections(appContext).connectDevice(address, triggers.autoStopDelaySeconds * 1_000L)
                 saveConnections(appContext)
                 val recording = RecordingController.status.value
                 val vehicleId = triggers.car(address).vehicleId
@@ -112,7 +130,7 @@ object RecordingAutomation {
                 if (recording.isRecording && vehicleId != null && recording.vehicleId in listOf(null, settings.defaultVehicleId)) {
                     RecordingController.assignVehicle(appContext, vehicleId)
                 }
-                startTrip(appContext, TriggerSource.CAR_BLUETOOTH)
+                startTrip(appContext, TriggerSource.CAR_BLUETOOTH, isNewConnection = true)
             } else {
                 AutomationEvents.add(appContext, "$name disconnected")
                 val isLast = connections(appContext).disconnectDevice(address, tripSource())
@@ -124,12 +142,16 @@ object RecordingAutomation {
         job.invokeOnCompletion { onHandled() }
     }
 
-    /** Starts a trip unless one is running, and notes down what came of it. */
-    private fun startTrip(context: Context, source: TriggerSource) {
+    /** Starts a trip unless one is running or was stopped by hand on this drive, and notes down what came of it. */
+    private fun startTrip(context: Context, source: TriggerSource, isNewConnection: Boolean) {
         pendingStopJob?.cancel()
         pendingStopJob = null
         val status = RecordingController.status.value
         if (status.isRecording && !status.isFinalizing) return
+        if (connections(context).stoppedByHandAt != null) {
+            if (isNewConnection) AutomationEvents.add(context, "Trip not started: you stopped the last one by hand")
+            return
+        }
         val problem = when {
             status.isFinalizing -> "the last one was still being saved"
             !WheelPermissions.hasForegroundLocation(context) -> "location isn’t allowed"
@@ -168,6 +190,9 @@ object RecordingAutomation {
 
     private const val KEY_SOURCES = "sources"
     private const val KEY_DEVICES = "devices"
+    private const val KEY_STOPPED_BY_HAND = "stopped_by_hand"
+    private const val KEY_DISCONNECTED = "disconnected"
     private const val KEY_BOOT = "boot"
+    private const val STOPPED_BY_HAND_LIMIT_MS = 4 * 60 * 60 * 1_000L
     private const val UNKNOWN_BOOT = -1
 }

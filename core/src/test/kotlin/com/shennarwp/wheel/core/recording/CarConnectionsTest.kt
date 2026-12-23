@@ -5,6 +5,8 @@ import com.shennarwp.wheel.core.model.TriggerSource.CAR_BLUETOOTH
 import com.shennarwp.wheel.core.model.TriggerSource.MANUAL
 import org.junit.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CarConnectionsTest {
@@ -65,5 +67,60 @@ class CarConnectionsTest {
         connections.connect(CAR_BLUETOOTH)
         assertFalse(connections.disconnect(CAR_BLUETOOTH, MANUAL))
         assertFalse(connections.disconnect(CAR_BLUETOOTH, null))
+    }
+
+    @Test
+    fun afterAStopByHandTheSameDriveStartsNoTrip() {
+        var now = 100_000L
+        val connections = CarConnections(clock = { now })
+        connections.connect(CAR_BLUETOOTH, AWAY)
+        connections.onStoppedByHand()
+        connections.connect(ANDROID_AUTO, AWAY)
+        assertNotNull(connections.stoppedByHandAt, "Android Auto connected late")
+
+        connections.disconnect(ANDROID_AUTO, null)
+        connections.disconnect(CAR_BLUETOOTH, null)
+        now += AWAY - 1
+        connections.connect(CAR_BLUETOOTH, AWAY)
+        assertNotNull(connections.stoppedByHandAt, "the connection only dropped out")
+
+        connections.disconnect(CAR_BLUETOOTH, null)
+        now += AWAY
+        connections.connect(CAR_BLUETOOTH, AWAY)
+        assertNull(connections.stoppedByHandAt, "the car was away")
+    }
+
+    @Test
+    fun aStopByHandDuringADropoutCounts() {
+        var now = 100_000L
+        val connections = CarConnections(clock = { now })
+        connections.connect(CAR_BLUETOOTH, AWAY)
+        connections.disconnect(CAR_BLUETOOTH, CAR_BLUETOOTH)
+        now += 5_000
+        connections.onStoppedByHand()
+        connections.connect(CAR_BLUETOOTH, AWAY)
+        assertNotNull(connections.stoppedByHandAt)
+    }
+
+    @Test
+    fun aStopByHandWithoutACarHoldsNothingBack() {
+        connections.onStoppedByHand()
+        connections.connect(CAR_BLUETOOTH, AWAY)
+        assertNull(connections.stoppedByHandAt)
+    }
+
+    @Test
+    fun aStopByHandOutlivesARestart() {
+        connections.connect(ANDROID_AUTO, AWAY)
+        connections.onStoppedByHand()
+        val restarted = CarConnections(connections.sources, connections.devices, connections.stoppedByHandAt, connections.disconnectedAt)
+        restarted.connect(ANDROID_AUTO, AWAY)
+        assertNotNull(restarted.stoppedByHandAt)
+        restarted.forget(ANDROID_AUTO)
+        assertNull(restarted.stoppedByHandAt, "switched off")
+    }
+
+    private companion object {
+        const val AWAY = 30_000L
     }
 }

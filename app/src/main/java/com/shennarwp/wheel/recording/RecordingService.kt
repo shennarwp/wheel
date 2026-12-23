@@ -113,6 +113,8 @@ class RecordingService : Service() {
 
             ACTION_STOP -> {
                 if (!finalizing) {
+                    // Also comes from the automatic stop, but by then the car has been away long enough.
+                    RecordingAutomation.onStoppedByHand(this)
                     stopRecordingAndFinalize()
                 }
                 return START_NOT_STICKY
@@ -135,6 +137,7 @@ class RecordingService : Service() {
 
             ACTION_DISCARD -> {
                 if (!finalizing) {
+                    RecordingAutomation.onStoppedByHand(this)
                     discardRecording()
                 }
                 return START_NOT_STICKY
