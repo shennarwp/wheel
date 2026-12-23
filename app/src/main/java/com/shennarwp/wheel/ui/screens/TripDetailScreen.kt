@@ -1,5 +1,7 @@
 package com.shennarwp.wheel.ui.screens
 
+import android.content.ClipData
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -13,13 +15,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -39,8 +47,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.google.android.gms.maps.model.LatLng
+import com.shennarwp.wheel.R
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.Trip
@@ -65,6 +76,7 @@ import com.shennarwp.wheel.ui.formatTripStart
 import com.shennarwp.wheel.ui.formatVehicleName
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 import kotlin.math.max
 
@@ -72,12 +84,14 @@ import kotlin.math.max
 fun TripDetailScreen(
     repository: WheelRepository,
     tripId: String,
+    startEditing: Boolean = false,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var reloadKey by remember { mutableStateOf(0) }
-    var showEdit by remember { mutableStateOf(false) }
+    var showEdit by rememberSaveable { mutableStateOf(startEditing) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var tripForExport by remember { mutableStateOf<Trip?>(null) }
     val trip by produceState<Trip?>(initialValue = null, repository, tripId, reloadKey) {
@@ -121,6 +135,34 @@ fun TripDetailScreen(
         }
     }
 
+    fun shareTrip(tripToShare: Trip) {
+        try {
+            val sharedDir = File(context.cacheDir, "shared").apply { mkdirs() }
+            sharedDir.listFiles()?.forEach { existing ->
+                if (existing.isFile && existing.name.endsWith(".gpx")) {
+                    existing.delete()
+                }
+            }
+            val file = File(sharedDir, formatGpxFileName(tripToShare))
+            file.writeText(GpxCodec.write(tripToShare), Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+            )
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/gpx+xml"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, tripToShare.title.ifBlank { "Wheel trip" })
+                clipData = ClipData.newUri(context.contentResolver, "Wheel trip GPX", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, "Share trip GPX"))
+        } catch (error: Exception) {
+            message = "GPX share failed: ${error.message}"
+        }
+    }
+
     LaunchedEffect(replayPlaying, replaySpeed, totalReplaySeconds) {
         if (!replayPlaying) return@LaunchedEffect
         while (replayPlaying && replaySeconds < totalReplaySeconds) {
@@ -143,8 +185,11 @@ fun TripDetailScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onBack) {
-                Text("Back")
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                )
             }
             Text(
                 trip?.title?.takeIf { it.isNotBlank() } ?: "Trip",
@@ -152,8 +197,18 @@ fun TripDetailScreen(
                 modifier = Modifier.weight(1f),
             )
             if (trip != null) {
-                TextButton(onClick = { showEdit = true }) {
-                    Text("Edit")
+                IconButton(onClick = { showEdit = true }) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Edit trip",
+                    )
+                }
+                IconButton(onClick = { showDeleteConfirm = true }) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Delete trip",
+                        tint = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         }
@@ -177,13 +232,22 @@ fun TripDetailScreen(
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
+            IconButton(
                 onClick = {
                     tripForExport = current
                     exportLauncher.launch(formatGpxFileName(current))
                 },
             ) {
-                Text("Export GPX")
+                Icon(
+                    painter = painterResource(R.drawable.ic_file_download),
+                    contentDescription = "Export GPX",
+                )
+            }
+            IconButton(onClick = { shareTrip(current) }) {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = "Share GPX",
+                )
             }
         }
         message?.let {
@@ -315,6 +379,9 @@ fun TripDetailScreen(
                 }
                 DetailRow("Start address", current.startAddress ?: "—")
                 DetailRow("End address", current.endAddress ?: "—")
+                if (current.countries.isNotEmpty()) {
+                    DetailRow("Countries", current.countries.joinToString(", "))
+                }
                 val vehicleLabel = vehicles.firstOrNull { it.id == current.vehicleId }
                     ?.let { formatVehicleName(it) }
                     ?: current.vehicleId
@@ -402,13 +469,45 @@ fun TripDetailScreen(
         }
         HorizontalDivider()
         Text(
-            "Single-trip share and offline DEM come in later milestones.",
+            "Offline DEM elevation comes in a later milestone.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 
     val currentTrip = trip
+    if (showDeleteConfirm && currentTrip != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete trip?") },
+            text = {
+                Text(
+                    "Delete \"${currentTrip.title.ifBlank { "Untitled trip" }}\"? This cannot be undone.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        scope.launch {
+                            runCatching { repository.deleteTrip(tripId) }
+                                .onSuccess { onBack() }
+                                .onFailure { error ->
+                                    message = "Could not delete trip: ${error.message}"
+                                }
+                        }
+                    },
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
     if (showEdit && currentTrip != null) {
         TripEditDialog(
             trip = currentTrip,

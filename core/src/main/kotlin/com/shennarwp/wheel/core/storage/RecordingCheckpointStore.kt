@@ -5,17 +5,30 @@ import com.shennarwp.wheel.core.model.ActiveRecording
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
-class RecordingCheckpointStore(rootDir: File) {
-    private val file = File(rootDir, "recording/active.json")
+class RecordingCheckpointStore(
+    private val rootDir: File,
+    private val db: SqliteConnection,
+) {
+    private val legacyFile = File(rootDir, "recording/active.json")
+
+    init {
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS recording_checkpoint (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                json TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        migrateLegacyFile()
+    }
 
     fun load(): ActiveRecording? {
-        if (!file.exists()) return null
+        val row = db.query("SELECT json FROM recording_checkpoint WHERE id = 1").firstOrNull() ?: return null
+        val json = row["json"] as? String ?: return null
         val recording = try {
-            wheelJson.decodeFromString<ActiveRecording>(file.readText(Charsets.UTF_8))
+            wheelJson.decodeFromString<ActiveRecording>(json)
         } catch (error: Exception) {
             throw WheelFormatException("Invalid recording checkpoint", error)
         }
@@ -32,23 +45,36 @@ class RecordingCheckpointStore(rootDir: File) {
     }
 
     fun save(recording: ActiveRecording) {
-        val bytes = wheelJson.encodeToString(recording).toByteArray(Charsets.UTF_8)
-        file.parentFile?.mkdirs()
-        val temp = File(file.parentFile, "${file.name}.tmp")
-        temp.writeBytes(bytes)
-        try {
-            Files.move(
-                temp.toPath(),
-                file.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        val json = wheelJson.encodeToString(recording)
+        db.prepare("INSERT OR REPLACE INTO recording_checkpoint(id, json) VALUES (1, ?)").use { st ->
+            st.bind(1, json)
+            st.executeInsert()
         }
     }
 
     fun clear() {
-        file.delete()
+        db.prepare("DELETE FROM recording_checkpoint WHERE id = 1").use { it.executeUpdate() }
+    }
+
+    private fun migrateLegacyFile() {
+        if (!legacyFile.exists()) return
+        if (db.query("SELECT 1 AS present FROM recording_checkpoint WHERE id = 1").isNotEmpty()) {
+            legacyFile.delete()
+            return
+        }
+        val recording = runCatching {
+            val json = legacyFile.readText(Charsets.UTF_8)
+            val decoded = wheelJson.decodeFromString<ActiveRecording>(json)
+            if (decoded.schemaVersion > WheelFormat.SCHEMA_VERSION || decoded.schemaVersion < 1) {
+                null
+            } else {
+                decoded
+            }
+        }.getOrNull() ?: return
+        save(recording)
+        legacyFile.delete()
+        if (legacyFile.parentFile?.listFiles()?.isEmpty() == true) {
+            legacyFile.parentFile?.delete()
+        }
     }
 }

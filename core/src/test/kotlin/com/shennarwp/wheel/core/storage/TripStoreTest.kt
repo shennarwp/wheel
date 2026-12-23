@@ -26,7 +26,11 @@ class TripStoreTest {
     val temp = TemporaryFolder()
 
     private fun newStore(dirName: String): TripStore =
-        TripStore(File(temp.root, dirName), offsetProvider = { 120 })
+        TripStore(
+            File(temp.root, dirName),
+            JdbcSqliteConnection(File(File(temp.root, dirName), "wheel.db")),
+            offsetProvider = { 120 },
+        )
 
     private fun sampleTrip(
         id: String,
@@ -70,9 +74,9 @@ class TripStoreTest {
         val saved = store.saveTrip(trip)
 
         assertNotNull(saved.stats)
-        assertTrue(File(temp.root, "store-basic/trips/trip-1.gpx").exists())
-        assertTrue(File(temp.root, "store-basic/trips/trip-1.json").exists())
-        assertTrue(File(temp.root, "store-basic/manifest.json").exists())
+        assertTrue(File(temp.root, "store-basic/wheel.db").exists())
+        assertTrue(!File(temp.root, "store-basic/trips").exists())
+        assertTrue(!File(temp.root, "store-basic/manifest.json").exists())
 
         val loaded = store.loadTrip("trip-1")!!
         assertEquals(trip.id, loaded.id)
@@ -126,7 +130,7 @@ class TripStoreTest {
         store.saveVehicles(vehicles)
         assertEquals(vehicles, store.loadVehicles())
         assertEquals(1, store.loadManifest()!!.counts.vehicles)
-        assertTrue(File(temp.root, "store-meta/vehicles.json").readText().contains("\"odometer\": 123456.7"))
+        assertTrue(!File(temp.root, "store-meta/vehicles.json").exists())
 
         val settings = AppSettings(
             speedThresholds = SpeedThresholds(listOf(20.0, 40.0, 60.0)),
@@ -135,7 +139,7 @@ class TripStoreTest {
         )
         store.saveSettings(settings)
         assertEquals(settings, store.loadSettings())
-        assertTrue(File(temp.root, "store-meta/settings.json").exists())
+        assertTrue(!File(temp.root, "store-meta/settings.json").exists())
     }
 
     @Test
@@ -310,6 +314,100 @@ class TripStoreTest {
         assertEquals(1, result.errors.size)
         assertTrue(result.errors.first().startsWith("broken.gpx"))
     }
+
+    @Test
+    fun migratesLegacyFilesIntoSqliteAndRemovesThem() {
+        val rootDir = File(temp.root, "legacy-store")
+        val legacyTrips = File(rootDir, "trips").apply { mkdirs() }
+        val trip = sampleTrip("legacy-1")
+        File(legacyTrips, "legacy-1.gpx").writeText(GpxCodec.write(trip))
+        File(legacyTrips, "legacy-1.json").writeText(SidecarCodec.encode(trip))
+
+        val badTrip = sampleTrip("legacy-bad-gpx", startSeconds = 1_700_001_000.0)
+        File(legacyTrips, "legacy-bad-gpx.gpx").writeText("<gpx><trk>")
+        File(legacyTrips, "legacy-bad-gpx.json").writeText(SidecarCodec.encode(badTrip))
+
+        File(rootDir, "vehicles.json").writeText(JsonCodec.encodeVehicles(listOf(Vehicle(id = "veh-legacy", make = "VW"))))
+        File(rootDir, "settings.json").writeText(JsonCodec.encodeSettings(AppSettings(defaultVehicleId = "veh-legacy")))
+
+        val store = TripStore(rootDir, JdbcSqliteConnection(File(rootDir, "wheel.db")), offsetProvider = { 120 })
+
+        val loaded = assertNotNull(store.loadTrip("legacy-1"))
+        assertEquals(trip.title, loaded.title)
+        assertEquals(3, loaded.segments.first().points.size)
+        assertEquals(20.0, loaded.stats?.distanceMeters ?: -1.0, 0.5)
+        val badLoaded = assertNotNull(store.loadTrip("legacy-bad-gpx"))
+        assertEquals(badTrip.title, badLoaded.title)
+        assertTrue(badLoaded.segments.isEmpty())
+        assertEquals(listOf("legacy-1", "legacy-bad-gpx"), store.listTripSummaries().map { it.id }.sorted())
+        assertEquals(listOf("veh-legacy"), store.loadVehicles().map { it.id })
+        assertEquals("veh-legacy", store.loadSettings().defaultVehicleId)
+        assertEquals(2, store.loadManifest()!!.counts.trips)
+        assertEquals(1, store.loadManifest()!!.counts.vehicles)
+
+        assertTrue(File(rootDir, "wheel.db").exists())
+        assertTrue(!legacyTrips.exists())
+        assertTrue(!File(rootDir, "vehicles.json").exists())
+        assertTrue(!File(rootDir, "settings.json").exists())
+    }
+
+    @Test
+    fun tripRoundTripsAllFieldsThroughSqlite() {
+        val store = newStore("store-roundtrip")
+        val trip = sampleTrip("trip-full").copy(
+            notes = "Line one\nLine two",
+            tags = listOf("Work", "Private"),
+            vehicleId = "veh-1",
+            startAddress = "Home",
+            endAddress = "Office",
+            etaSeconds = 1234,
+            etaSource = "google_routes",
+            countries = listOf("LU", "DE"),
+            anomalies = com.shennarwp.wheel.core.model.TripAnomalies(
+                droppedOutliers = 2,
+                gaps = listOf(com.shennarwp.wheel.core.model.TripGap(1_700_000_001_000L, 1_700_000_002_000L, 12.5)),
+                maxImpliedRejectedKmh = 250.0,
+                mockRejected = 1,
+            ),
+            overspeed = com.shennarwp.wheel.core.model.TripOverspeed(
+                overLimitSeconds = 4.5,
+                overLimitDistanceMeters = 120.0,
+                maxOverageKmh = 12.0,
+                analyzedSeconds = 100.0,
+                analyzedDistanceMeters = 2000.0,
+            ),
+            rawPoints = tripRawPoints(),
+            trackHash = "abc123",
+            schemaVersion = 1,
+        )
+        val saved = store.saveTrip(trip)
+        val loaded = assertNotNull(store.loadTrip(saved.id))
+
+        assertEquals(saved.title, loaded.title)
+        assertEquals(saved.notes, loaded.notes)
+        assertEquals(saved.tags, loaded.tags)
+        assertEquals(saved.vehicleId, loaded.vehicleId)
+        assertEquals(saved.triggerSource, loaded.triggerSource)
+        assertEquals(saved.startUtcMs, loaded.startUtcMs)
+        assertEquals(saved.startUtcOffsetMinutes, loaded.startUtcOffsetMinutes)
+        assertEquals(saved.startAddress, loaded.startAddress)
+        assertEquals(saved.endAddress, loaded.endAddress)
+        assertEquals(saved.etaSeconds, loaded.etaSeconds)
+        assertEquals(saved.etaSource, loaded.etaSource)
+        assertEquals(saved.countries, loaded.countries)
+        assertEquals(saved.stats, loaded.stats)
+        assertEquals(saved.anomalies, loaded.anomalies)
+        assertEquals(saved.overspeed, loaded.overspeed)
+        assertEquals(saved.rawPoints, loaded.rawPoints)
+        assertEquals(saved.trackHash, loaded.trackHash)
+        assertEquals(saved.schemaVersion, loaded.schemaVersion)
+        assertEquals(saved.segments, loaded.segments)
+    }
+
+    private fun tripRawPoints() = listOf(
+        point(1_700_000_000.0, eastMeters = 0.0, provider = "gps", eleMeters = 100.0, speedMps = 10f)
+            .copy(bearingDegrees = 45f, accuracyMeters = 3f, speedAccuracyMps = 0.5f, isMock = false),
+    )
 
     private fun zipEntries(file: File): Map<String, ByteArray> {
         val entries = linkedMapOf<String, ByteArray>()

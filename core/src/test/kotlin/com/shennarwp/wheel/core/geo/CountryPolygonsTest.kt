@@ -1,0 +1,110 @@
+package com.shennarwp.wheel.core.geo
+
+import com.shennarwp.wheel.core.model.TrackPoint
+import com.shennarwp.wheel.core.model.TrackSegment
+import com.shennarwp.wheel.core.recording.CountryDetector
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+private val testCountriesJson = """
+    {
+      "countries": [
+        {
+          "code": "DE",
+          "polygons": [[[7,49, 9,49, 9,51, 7,51, 7,49]]]
+        },
+        {
+          "code": "AT",
+          "polygons": [[[9,49, 11,49, 11,51, 9,51, 9,49]]]
+        },
+        {
+          "code": "ZA",
+          "polygons": [[
+            [20,-30, 30,-30, 30,-20, 20,-20, 20,-30],
+            [24,-28, 26,-28, 26,-26, 24,-26, 24,-28]
+          ]]
+        },
+        {
+          "code": "LS",
+          "polygons": [[[24.4,-27.6, 25.6,-27.6, 25.6,-26.4, 24.4,-26.4, 24.4,-27.6]]]
+        }
+      ]
+    }
+""".trimIndent()
+
+class CountryPolygonsTest {
+    private val polygons = CountryPolygons.load(testCountriesJson.byteInputStream())
+
+    @Test
+    fun looksUpCountriesAndHandlesHoles() {
+        assertEquals(4, polygons.countryCount)
+        assertEquals("DE", polygons.lookup(50.0, 8.0))
+        assertEquals("AT", polygons.lookup(50.0, 10.0))
+        assertEquals("ZA", polygons.lookup(-25.0, 22.0))
+        assertEquals("LS", polygons.lookup(-27.0, 25.0))
+        assertNull(polygons.lookup(45.0, 8.0))
+        assertNull(polygons.lookup(50.0, 12.0))
+    }
+}
+
+class CountryDetectorTest {
+    private val detector = CountryDetector(
+        CountryPolygons.load(testCountriesJson.byteInputStream()),
+        minSustainedPoints = 3,
+    )
+
+    private fun point(second: Double, lat: Double, lng: Double) =
+        TrackPoint(timestampMs = (second * 1000).toLong(), lat = lat, lng = lng)
+
+    @Test
+    fun ignoresTransientVisitsAndRequiresSustainedPresence() {
+        val segment = TrackSegment(
+            listOf(
+                point(0.0, 50.0, 8.0),
+                point(1.0, 50.0, 8.0),
+                point(2.0, 50.0, 8.0),
+                point(3.0, 50.0, 10.0),
+                point(4.0, 50.0, 8.0),
+            ),
+        )
+
+        assertEquals(listOf("DE"), detector.detect(listOf(segment)))
+    }
+
+    @Test
+    fun reportsBothCountriesWhenCrossingBorderSustained() {
+        val segment = TrackSegment(
+            listOf(
+                point(0.0, 50.0, 8.0),
+                point(1.0, 50.0, 8.1),
+                point(2.0, 50.0, 8.2),
+                point(3.0, 50.0, 10.0),
+                point(4.0, 50.0, 10.1),
+                point(5.0, 50.0, 10.2),
+            ),
+        )
+
+        assertEquals(listOf("DE", "AT"), detector.detect(listOf(segment)))
+    }
+
+    @Test
+    fun resetsSustainedRunAcrossSegmentsAndUnknownAreas() {
+        val first = TrackSegment(
+            listOf(
+                point(0.0, 50.0, 8.0),
+                point(1.0, 50.0, 8.0),
+                point(2.0, 40.0, 0.0),
+            ),
+        )
+        val second = TrackSegment(
+            listOf(
+                point(3.0, 50.0, 8.0),
+                point(4.0, 50.0, 8.0),
+                point(5.0, 50.0, 8.0),
+            ),
+        )
+
+        assertEquals(listOf("DE"), detector.detect(listOf(first, second)))
+    }
+}

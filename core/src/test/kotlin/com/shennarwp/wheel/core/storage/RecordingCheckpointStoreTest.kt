@@ -9,6 +9,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -16,9 +17,16 @@ class RecordingCheckpointStoreTest {
     @get:Rule
     val temp = TemporaryFolder()
 
+    private fun newStore(dirName: String = "checkpoint"): Pair<RecordingCheckpointStore, SqliteConnection> {
+        val dir = File(temp.root, dirName)
+        val db = JdbcSqliteConnection(File(dir, "wheel.db"))
+        return RecordingCheckpointStore(dir, db) to db
+    }
+
     @Test
     fun savesLoadsAndClearsCheckpoint() {
-        val store = RecordingCheckpointStore(temp.root)
+        val dir = File(temp.root, "checkpoint")
+        val (store, unused) = newStore()
         assertNull(store.load())
 
         val recording = ActiveRecording(
@@ -34,7 +42,8 @@ class RecordingCheckpointStoreTest {
         )
 
         store.save(recording)
-        assertTrue(File(temp.root, "recording/active.json").exists())
+        assertTrue(File(dir, "wheel.db").exists())
+        assertFalse(File(dir, "recording/active.json").exists())
         assertEquals(recording, store.load())
 
         store.clear()
@@ -43,15 +52,36 @@ class RecordingCheckpointStoreTest {
 
     @Test
     fun rejectsCorruptAndUnsupportedCheckpointSchema() {
-        val store = RecordingCheckpointStore(temp.root)
-        val file = File(temp.root, "recording/active.json")
-        file.parentFile.mkdirs()
-        file.writeText("not json")
+        val (store, db) = newStore()
+        db.prepare("INSERT OR REPLACE INTO recording_checkpoint(id, json) VALUES (1, ?)").use { st ->
+            st.bind(1, "not json")
+            st.executeInsert()
+        }
         assertFailsWith<WheelFormatException> { store.load() }
 
-        file.writeText(
-            """{"schemaVersion": 999, "tripId": "x", "startUtcMs": 0, "rawPoints": []}""",
-        )
+        db.prepare("INSERT OR REPLACE INTO recording_checkpoint(id, json) VALUES (1, ?)").use { st ->
+            st.bind(1, """{"schemaVersion": 999, "tripId": "x", "startUtcMs": 0, "rawPoints": []}""")
+            st.executeInsert()
+        }
         assertFailsWith<WheelFormatException> { store.load() }
+    }
+
+    @Test
+    fun migratesLegacyCheckpointFileIntoSqlite() {
+        val dir = File(temp.root, "checkpoint-legacy")
+        val legacyFile = File(dir, "recording/active.json")
+        legacyFile.parentFile.mkdirs()
+        val recording = ActiveRecording(
+            tripId = "trip-legacy",
+            startUtcMs = 1_700_000_000_000L,
+            rawPoints = listOf(point(1_700_000_000.0, eastMeters = 0.0, speedMps = 10f)),
+        )
+        legacyFile.writeText(wheelJson.encodeToString(ActiveRecording.serializer(), recording))
+
+        val store = RecordingCheckpointStore(dir, JdbcSqliteConnection(File(dir, "wheel.db")))
+
+        assertEquals(recording, store.load())
+        assertFalse(legacyFile.exists())
+        assertFalse(legacyFile.parentFile.exists())
     }
 }

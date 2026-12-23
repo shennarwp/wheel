@@ -323,7 +323,7 @@ class RecordingService : Service() {
                     thresholds = settings.speedThresholds,
                 )
                 val enriched = repository.enrichTrip(finalized)
-                val saved = tripStore.saveTrip(enriched)
+                val saved = repository.saveTrip(enriched)
                 checkpointStore.clear()
                 saved.id
             }
@@ -401,11 +401,27 @@ class RecordingService : Service() {
             ((System.currentTimeMillis() - started) / 1_000L).coerceAtLeast(0L)
         } ?: 0L
         val speed = String.format(Locale.ROOT, "%.0f", status.liveSpeedKmh)
-        val title = if (status.isFinalizing) "Wheel" else "Recording trip"
-        val text = if (status.isFinalizing) {
-            "Saving trip…"
-        } else {
-            "$speed km/h · ${formatElapsed(elapsedSeconds)}"
+        val latestPoint = status.liveSegments.lastOrNull()?.points?.lastOrNull()
+        val triggerLabel = status.triggerSource
+            ?.name
+            ?.lowercase(Locale.ROOT)
+            ?.replace('_', ' ')
+            ?.replaceFirstChar { it.titlecase(Locale.ROOT) }
+            ?: "Manual"
+        val title = if (status.isFinalizing) "Wheel" else "Wheel · $triggerLabel"
+        val text = when {
+            status.isFinalizing -> "Saving trip…"
+            latestPoint == null -> "Waiting for GPS… · ${formatElapsed(elapsedSeconds)}"
+            else -> buildList {
+                add("$speed km/h")
+                add(formatElapsed(elapsedSeconds))
+                latestPoint.bearingDegrees?.let { bearing ->
+                    add(String.format(Locale.ROOT, "heading %.0f°", bearing))
+                }
+                latestPoint.accuracyMeters?.takeIf { it > 0f }?.let { accuracy ->
+                    add(String.format(Locale.ROOT, "±%.0f m", accuracy))
+                }
+            }.joinToString(" · ")
         }
 
         val stopIntent = Intent(this, RecordingService::class.java).setAction(ACTION_STOP)
@@ -428,6 +444,7 @@ class RecordingService : Service() {
             .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle(title)
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)

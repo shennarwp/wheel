@@ -19,6 +19,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
     testImplementation(kotlin("test-junit"))
+    testImplementation(libs.sqlite.jdbc)
 }
 
 tasks.test {

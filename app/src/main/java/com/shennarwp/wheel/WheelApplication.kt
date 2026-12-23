@@ -2,6 +2,7 @@ package com.shennarwp.wheel
 
 import android.app.Application
 import android.util.Log
+import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
 import kotlinx.coroutines.CoroutineScope
@@ -18,7 +19,12 @@ class WheelApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        repository = WheelRepository(File(filesDir, "wheel"))
+        repository = WheelRepository(
+            rootDir = File(filesDir, "wheel"),
+            countryPolygonsProvider = {
+                assets.open("countries.json").use { CountryPolygons.load(it) }
+            },
+        )
         AndroidAutoMonitor.start(this)
         appScope.launch {
             try {

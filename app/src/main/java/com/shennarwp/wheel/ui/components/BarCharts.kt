@@ -6,12 +6,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -108,6 +111,73 @@ fun HorizontalBarHistogram(
                                 .background(barColor, RoundedCornerShape(3.dp)),
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ActivityHeatmap(
+    weekdayHourCounts: List<List<Int>>,
+    modifier: Modifier = Modifier,
+) {
+    if (weekdayHourCounts.size != 7) {
+        Text("No data", modifier = modifier, style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    val maxCount = weekdayHourCounts.flatten().maxOrNull()?.coerceAtLeast(1) ?: 1
+    val baseColor = MaterialTheme.colorScheme.primary
+    val emptyColor = MaterialTheme.colorScheme.surfaceVariant
+    val dayLabels = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            "Trips by weekday × local start hour",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        dayLabels.forEachIndexed { dayIndex, label ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    label,
+                    modifier = Modifier.width(30.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                weekdayHourCounts[dayIndex].forEach { count ->
+                    val color = if (count <= 0) {
+                        emptyColor
+                    } else {
+                        baseColor.copy(alpha = 0.25f + 0.75f * (count.toFloat() / maxCount))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(14.dp)
+                            .background(color, RoundedCornerShape(2.dp)),
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.width(31.dp))
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                listOf("00", "06", "12", "18", "23").forEach { label ->
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

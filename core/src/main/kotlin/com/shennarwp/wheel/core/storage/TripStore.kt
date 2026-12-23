@@ -2,18 +2,23 @@ package com.shennarwp.wheel.core.storage
 
 import com.shennarwp.wheel.core.WheelFormat
 import com.shennarwp.wheel.core.model.AppSettings
-import com.shennarwp.wheel.core.model.TrackSegment
+import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TrackPoint
+import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.core.model.TripAnomalies
+import com.shennarwp.wheel.core.model.TripOverspeed
+import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.stats.StatsCalculator
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.TimeZone
 import java.util.UUID
 import java.util.zip.ZipEntry
@@ -44,40 +49,49 @@ data class GpxImportResult(
     val errors: List<String>,
 )
 
+data class FuelioImportResult(
+    val importedTrips: List<Trip>,
+    val vehiclesAdded: Int,
+    val vehiclesUpdated: Int,
+    val duplicateCount: Int,
+    val warnings: List<String>,
+)
+
+private val STRING_LIST_SERIALIZER = ListSerializer(String.serializer())
+private val POINT_LIST_SERIALIZER = ListSerializer(TrackPoint.serializer())
+
 class TripStore(
     private val rootDir: File,
+    private val db: SqliteConnection,
     private val offsetProvider: (Long) -> Int = { TimeZone.getDefault().getOffset(it) / 60_000 },
 ) {
-    private val tripsDir = File(rootDir, "trips")
-    private val vehiclesFile = File(rootDir, "vehicles.json")
-    private val settingsFile = File(rootDir, "settings.json")
-    private val manifestFile = File(rootDir, "manifest.json")
+    private val legacyTripsDir = File(rootDir, "trips")
+    private val legacyVehiclesFile = File(rootDir, "vehicles.json")
+    private val legacySettingsFile = File(rootDir, "settings.json")
+    private val legacyManifestFile = File(rootDir, "manifest.json")
 
     init {
         rootDir.mkdirs()
-        tripsDir.mkdirs()
+        createSchema()
+        migrateLegacyFilesIfNeeded()
     }
 
     fun saveTrip(trip: Trip): Trip {
+        validateTripId(trip.id)
         val thresholds = loadSettings().speedThresholds
-        val saved = writeTripFiles(trip, thresholds)
-        writeManifest()
-        return saved
+        return db.transaction {
+            val saved = upsertTrip(trip, thresholds)
+            writeManifestInternal()
+            saved
+        }
     }
 
     fun loadTrip(id: String): Trip? {
         validateTripId(id)
-        val sidecarFile = File(tripsDir, "$id.json")
-        if (!sidecarFile.exists()) return null
-        val sidecar = SidecarCodec.decode(sidecarFile.readText(Charsets.UTF_8))
-        val gpxFile = File(tripsDir, "$id.gpx")
-        val segments: List<TrackSegment> = if (gpxFile.exists()) {
-            GpxCodec.parse(gpxFile.inputStream()).segments
-        } else {
-            emptyList()
-        }
-        val trip = sidecar.copy(segments = segments)
-        return if (trip.stats == null && segments.isNotEmpty()) {
+        val row = db.query("SELECT * FROM trips WHERE id = ?", listOf(id)).firstOrNull() ?: return null
+        val segments = loadSegments(id)
+        val trip = tripFromRow(row).copy(segments = segments)
+        return if (trip.stats == null && segments.any { it.points.isNotEmpty() }) {
             trip.copy(stats = StatsCalculator.compute(segments, loadSettings().speedThresholds))
         } else {
             trip
@@ -85,56 +99,69 @@ class TripStore(
     }
 
     fun listTrips(): List<Trip> {
-        val files = tripsDir.listFiles { file -> file.isFile && file.name.endsWith(".json") } ?: return emptyList()
-        return files.mapNotNull { file ->
-            val id = file.name.removeSuffix(".json")
-            runCatching { loadTrip(id) }.getOrNull()
-        }.sortedByDescending { it.startUtcMs }
+        val thresholds = loadSettings().speedThresholds
+        val rows = db.query("SELECT * FROM trips ORDER BY start_utc_ms DESC")
+        return rows.mapNotNull { row ->
+            runCatching {
+                val id = row.str("id") ?: return@runCatching null
+                val segments = loadSegments(id)
+                val trip = tripFromRow(row).copy(segments = segments)
+                if (trip.stats == null && segments.any { it.points.isNotEmpty() }) {
+                    trip.copy(stats = StatsCalculator.compute(segments, thresholds))
+                } else {
+                    trip
+                }
+            }.getOrNull()
+        }
+    }
+
+    fun listTripSummaries(): List<Trip> {
+        val rows = db.query("SELECT * FROM trips ORDER BY start_utc_ms DESC")
+        return rows.mapNotNull { row ->
+            runCatching { tripFromRow(row) }.getOrNull()
+        }
     }
 
     fun deleteTrip(id: String) {
         validateTripId(id)
-        File(tripsDir, "$id.json").delete()
-        File(tripsDir, "$id.gpx").delete()
-        writeManifest()
+        db.transaction {
+            deleteTripPoints(id)
+            db.prepare("DELETE FROM trips WHERE id = ?").use { st ->
+                st.bind(1, id)
+                st.executeUpdate()
+            }
+            writeManifestInternal()
+        }
     }
 
-    fun loadVehicles(): List<Vehicle> {
-        if (!vehiclesFile.exists()) return emptyList()
-        return JsonCodec.decodeVehicles(vehiclesFile.readText(Charsets.UTF_8))
-    }
+    fun loadVehicles(): List<Vehicle> = loadVehiclesInternal()
 
     fun saveVehicles(vehicles: List<Vehicle>) {
-        writeVehiclesFile(vehicles)
-        writeManifest()
+        db.transaction {
+            replaceVehiclesInternal(vehicles)
+            writeManifestInternal()
+        }
     }
 
-    fun loadSettings(): AppSettings {
-        if (!settingsFile.exists()) return AppSettings()
-        return JsonCodec.decodeSettings(settingsFile.readText(Charsets.UTF_8))
-    }
+    fun loadSettings(): AppSettings = loadSettingsInternal()
 
     fun saveSettings(settings: AppSettings) {
-        writeSettingsFile(settings)
-        writeManifest()
+        db.transaction {
+            upsertSettingsInternal(settings)
+            writeManifestInternal()
+        }
     }
 
     fun loadManifest(): Manifest? {
-        if (!manifestFile.exists()) return null
-        return ManifestCodec.decode(manifestFile.readText(Charsets.UTF_8))
+        val json = metadataValue(MANIFEST_KEY) ?: return null
+        return ManifestCodec.decode(json)
     }
 
     fun exportBackup(outFile: File): BackupExportResult {
         val trips = listTrips().sortedBy { it.id }
         val vehicles = loadVehicles()
         val settings = loadSettings()
-        val manifest = Manifest(
-            schemaVersion = WheelFormat.SCHEMA_VERSION,
-            appVersion = WheelFormat.APP_VERSION,
-            exportedAt = TimeFormat.formatUtc(System.currentTimeMillis()),
-            counts = ManifestCounts(trips = trips.size, vehicles = vehicles.size),
-        )
-        writeBytes(manifestFile, ManifestCodec.encode(manifest).toByteArray(Charsets.UTF_8))
+        val manifest = db.transaction { writeManifestInternal() }
 
         outFile.parentFile?.mkdirs()
         ZipOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { zip ->
@@ -198,51 +225,115 @@ class TripStore(
         val settings = loadSettings()
         val read = GpxSourceReader.read(files)
         val errors = read.errors.toMutableList()
-        val seenKeys = existingDedupeKeys()
         val imported = mutableListOf<Trip>()
         var duplicates = 0
 
-        for (candidate in read.candidates) {
-            val segments = candidate.parsed.segments.filter { it.points.isNotEmpty() }
-            val points: List<TrackPoint> = segments.flatMap { it.points }
-            if (segments.isEmpty() || points.isEmpty()) {
-                errors.add("${candidate.title}: no track points")
-                continue
+        db.transaction {
+            val seenKeys = existingDedupeKeys()
+            for (candidate in read.candidates) {
+                val segments = candidate.parsed.segments.filter { it.points.isNotEmpty() }
+                val points: List<TrackPoint> = segments.flatMap { it.points }
+                if (segments.isEmpty() || points.isEmpty()) {
+                    errors.add("${candidate.title}: no track points")
+                    continue
+                }
+                val startUtcMs = points.first().timestampMs
+                val trackHash = TrackHash.compute(points)
+                val key = startUtcMs to trackHash
+                if (key in seenKeys) {
+                    duplicates++
+                    continue
+                }
+                seenKeys.add(key)
+                val trip = Trip(
+                    id = UUID.randomUUID().toString(),
+                    title = candidate.title,
+                    triggerSource = TriggerSource.IMPORT,
+                    startUtcMs = startUtcMs,
+                    startUtcOffsetMinutes = offsetProvider(startUtcMs),
+                    segments = segments,
+                    vehicleId = defaultVehicleId,
+                    stats = StatsCalculator.compute(segments, settings.speedThresholds),
+                    trackHash = trackHash,
+                    schemaVersion = WheelFormat.SCHEMA_VERSION,
+                )
+                imported.add(upsertTrip(trip, settings.speedThresholds))
             }
-            val startUtcMs = points.first().timestampMs
-            val trackHash = TrackHash.compute(points)
-            val key = startUtcMs to trackHash
-            if (key in seenKeys) {
-                duplicates++
-                continue
-            }
-            seenKeys.add(key)
-            val trip = Trip(
-                id = UUID.randomUUID().toString(),
-                title = candidate.title,
-                triggerSource = TriggerSource.IMPORT,
-                startUtcMs = startUtcMs,
-                startUtcOffsetMinutes = offsetProvider(startUtcMs),
-                segments = segments,
-                vehicleId = defaultVehicleId,
-                stats = StatsCalculator.compute(segments, settings.speedThresholds),
-                trackHash = trackHash,
-                schemaVersion = WheelFormat.SCHEMA_VERSION,
-            )
-            val saved = writeTripFiles(trip, settings.speedThresholds)
-            imported.add(saved)
+            if (imported.isNotEmpty()) writeManifestInternal()
         }
-        if (imported.isNotEmpty()) writeManifest()
         return GpxImportResult(imported = imported, duplicateCount = duplicates, errors = errors)
+    }
+
+    fun importFuelioBackup(zipFile: File): FuelioImportResult {
+        val settings = loadSettings()
+        val parsed = FuelioImporter.parse(
+            backupZip = zipFile,
+            gpsConfig = settings.gpsFilter.toConfig(),
+            thresholds = settings.speedThresholds,
+            offsetProvider = offsetProvider,
+        )
+        val warnings = parsed.warnings.toMutableList()
+
+        var vehiclesAdded = 0
+        var vehiclesUpdated = 0
+        val importedTrips = mutableListOf<Trip>()
+        var duplicates = 0
+
+        db.transaction {
+            val existingVehicles = loadVehiclesInternal().toMutableList()
+            for (vehicle in parsed.vehicles) {
+                val index = existingVehicles.indexOfFirst { it.id == vehicle.id }
+                if (index >= 0) {
+                    if (existingVehicles[index] != vehicle) {
+                        existingVehicles[index] = vehicle
+                        vehiclesUpdated++
+                    }
+                } else {
+                    existingVehicles.add(vehicle)
+                    vehiclesAdded++
+                }
+            }
+            if (vehiclesAdded > 0 || vehiclesUpdated > 0) {
+                replaceVehiclesInternal(existingVehicles)
+            }
+
+            val seenKeys = existingDedupeKeys()
+            for (trip in parsed.trips) {
+                val hash = trip.trackHash ?: TrackHash.compute(trip.allPoints)
+                val key = trip.startUtcMs to hash
+                if (key in seenKeys) {
+                    duplicates++
+                    continue
+                }
+                seenKeys.add(key)
+                importedTrips.add(upsertTrip(trip, settings.speedThresholds))
+            }
+            if (importedTrips.isNotEmpty() || vehiclesAdded > 0 || vehiclesUpdated > 0) {
+                writeManifestInternal()
+            }
+        }
+        return FuelioImportResult(
+            importedTrips = importedTrips,
+            vehiclesAdded = vehiclesAdded,
+            vehiclesUpdated = vehiclesUpdated,
+            duplicateCount = duplicates,
+            warnings = warnings,
+        )
     }
 
     private fun existingDedupeKeys(): MutableSet<Pair<Long, String>> {
         val keys = mutableSetOf<Pair<Long, String>>()
-        for (trip in listTrips()) {
-            val points = trip.allPoints
-            if (points.isEmpty()) continue
-            val hash = trip.trackHash ?: TrackHash.compute(points)
-            keys.add(trip.startUtcMs to hash)
+        val rows = db.query("SELECT id, start_utc_ms, track_hash FROM trips")
+        for (row in rows) {
+            val startUtcMs = row.long("start_utc_ms")
+            var hash = row.str("track_hash")
+            if (hash == null) {
+                val id = row.str("id") ?: continue
+                val points = loadSegments(id).flatMap { it.points }
+                if (points.isEmpty()) continue
+                hash = TrackHash.compute(points)
+            }
+            keys.add(startUtcMs to hash)
         }
         return keys
     }
@@ -251,20 +342,20 @@ class TripStore(
         importedTrips: List<Trip>,
         importedVehicles: List<Vehicle>,
         importedSettings: AppSettings,
-    ): BackupImportResult {
-        val existingSettings = loadSettings()
-        val existingVehicles = loadVehicles().toMutableList()
+    ): BackupImportResult = db.transaction {
+        val existingSettings = loadSettingsInternal()
+        val existingVehicles = loadVehiclesInternal().toMutableList()
         val existingVehicleIds = existingVehicles.map { it.id }.toMutableSet()
         val importedTripIds = mutableListOf<Trip>()
         val skipped = mutableListOf<String>()
 
         for (trip in importedTrips) {
             validateTripId(trip.id)
-            if (File(tripsDir, "${trip.id}.json").exists()) {
+            if (tripExists(trip.id)) {
                 skipped.add(trip.id)
                 continue
             }
-            val saved = writeTripFiles(trip, existingSettings.speedThresholds)
+            val saved = upsertTrip(trip, existingSettings.speedThresholds)
             importedTripIds.add(saved)
         }
 
@@ -275,9 +366,9 @@ class TripStore(
                 vehiclesAdded++
             }
         }
-        if (vehiclesAdded > 0) writeVehiclesFile(existingVehicles)
-        writeManifest()
-        return BackupImportResult(
+        if (vehiclesAdded > 0) replaceVehiclesInternal(existingVehicles)
+        writeManifestInternal()
+        BackupImportResult(
             mode = BackupImportMode.MERGE,
             importedTrips = importedTripIds,
             skippedTripIds = skipped,
@@ -290,17 +381,17 @@ class TripStore(
         importedTrips: List<Trip>,
         importedVehicles: List<Vehicle>,
         importedSettings: AppSettings,
-    ): BackupImportResult {
-        tripsDir.listFiles()?.forEach { it.delete() }
+    ): BackupImportResult = db.transaction {
+        deleteAllTripsInternal()
         val importedWithStats = mutableListOf<Trip>()
         for (trip in importedTrips) {
             validateTripId(trip.id)
-            importedWithStats.add(writeTripFiles(trip, importedSettings.speedThresholds))
+            importedWithStats.add(upsertTrip(trip, importedSettings.speedThresholds))
         }
-        writeVehiclesFile(importedVehicles)
-        writeSettingsFile(importedSettings)
-        writeManifest()
-        return BackupImportResult(
+        replaceVehiclesInternal(importedVehicles)
+        upsertSettingsInternal(importedSettings)
+        writeManifestInternal()
+        BackupImportResult(
             mode = BackupImportMode.REPLACE,
             importedTrips = importedWithStats,
             skippedTripIds = emptyList(),
@@ -309,37 +400,394 @@ class TripStore(
         )
     }
 
-    private fun writeTripFiles(trip: Trip, thresholds: com.shennarwp.wheel.core.model.SpeedThresholds): Trip {
+    private fun upsertTrip(trip: Trip, thresholds: SpeedThresholds): Trip {
         validateTripId(trip.id)
         val withStats = if (trip.stats == null) {
             trip.copy(stats = StatsCalculator.compute(trip.segments, thresholds))
         } else {
             trip
         }
-        writeBytes(File(tripsDir, "${withStats.id}.gpx"), GpxCodec.write(withStats).toByteArray(Charsets.UTF_8))
-        writeBytes(File(tripsDir, "${withStats.id}.json"), SidecarCodec.encode(withStats).toByteArray(Charsets.UTF_8))
+        db.prepare(
+            """
+            INSERT OR REPLACE INTO trips(
+                id, title, notes, tags_json, vehicle_id, trigger_source, start_utc_ms,
+                start_utc_offset_minutes, start_address, end_address, eta_seconds, eta_source,
+                countries_json, stats_json, anomalies_json, overspeed_json, raw_points_json,
+                track_hash, schema_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+        ).use { st ->
+            var index = 1
+            st.bind(index++, withStats.id)
+            st.bind(index++, withStats.title)
+            st.bind(index++, withStats.notes)
+            st.bind(index++, wheelJson.encodeToString(STRING_LIST_SERIALIZER, withStats.tags))
+            st.bind(index++, withStats.vehicleId)
+            st.bind(index++, withStats.triggerSource.name)
+            st.bind(index++, withStats.startUtcMs)
+            st.bind(index++, withStats.startUtcOffsetMinutes)
+            st.bind(index++, withStats.startAddress)
+            st.bind(index++, withStats.endAddress)
+            st.bind(index++, withStats.etaSeconds)
+            st.bind(index++, withStats.etaSource)
+            st.bind(index++, wheelJson.encodeToString(STRING_LIST_SERIALIZER, withStats.countries))
+            st.bind(index++, withStats.stats?.let { wheelJson.encodeToString(TripStats.serializer(), it) })
+            st.bind(index++, wheelJson.encodeToString(TripAnomalies.serializer(), withStats.anomalies))
+            st.bind(index++, withStats.overspeed?.let { wheelJson.encodeToString(TripOverspeed.serializer(), it) })
+            st.bind(
+                index++,
+                withStats.rawPoints?.let { wheelJson.encodeToString(POINT_LIST_SERIALIZER, it) },
+            )
+            st.bind(index++, withStats.trackHash)
+            st.bind(index, withStats.schemaVersion)
+            st.executeInsert()
+        }
+        deleteTripPoints(withStats.id)
+        if (withStats.segments.any { it.points.isNotEmpty() }) {
+            db.prepare(
+                """
+                INSERT INTO trip_points(
+                    trip_id, segment_index, point_index, timestamp_ms, lat, lng, ele_meters,
+                    speed_mps, bearing_degrees, accuracy_meters, speed_accuracy_mps,
+                    provider, is_mock, elapsed_realtime_nanos
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """.trimIndent(),
+            ).use { st ->
+                for ((segmentIndex, segment) in withStats.segments.withIndex()) {
+                    for ((pointIndex, point) in segment.points.withIndex()) {
+                        var index = 1
+                        st.bind(index++, withStats.id)
+                        st.bind(index++, segmentIndex)
+                        st.bind(index++, pointIndex)
+                        st.bind(index++, point.timestampMs)
+                        st.bind(index++, point.lat)
+                        st.bind(index++, point.lng)
+                        st.bind(index++, point.eleMeters)
+                        st.bind(index++, point.speedMetersPerSecond?.toDouble())
+                        st.bind(index++, point.bearingDegrees?.toDouble())
+                        st.bind(index++, point.accuracyMeters?.toDouble())
+                        st.bind(index++, point.speedAccuracyMps?.toDouble())
+                        st.bind(index++, point.provider)
+                        st.bind(index++, if (point.isMock) 1L else 0L)
+                        st.bind(index, point.elapsedRealtimeNanos)
+                        st.executeInsert()
+                    }
+                }
+            }
+        }
         return withStats
     }
 
-    private fun writeVehiclesFile(vehicles: List<Vehicle>) {
-        writeBytes(vehiclesFile, JsonCodec.encodeVehicles(vehicles).toByteArray(Charsets.UTF_8))
+    private fun tripFromRow(row: Map<String, Any?>): Trip {
+        val statsJson = row.str("stats_json")
+        val anomaliesJson = row.str("anomalies_json")
+        val overspeedJson = row.str("overspeed_json")
+        val rawPointsJson = row.str("raw_points_json")
+        val triggerSource = runCatching { TriggerSource.valueOf(row.requiredStr("trigger_source")) }
+            .getOrDefault(TriggerSource.MANUAL)
+        return Trip(
+            id = row.requiredStr("id"),
+            title = row.str("title") ?: "",
+            notes = row.str("notes") ?: "",
+            tags = row.str("tags_json")?.let { wheelJson.decodeFromString(STRING_LIST_SERIALIZER, it) } ?: emptyList(),
+            vehicleId = row.str("vehicle_id"),
+            triggerSource = triggerSource,
+            startUtcMs = row.long("start_utc_ms"),
+            startUtcOffsetMinutes = row.int("start_utc_offset_minutes"),
+            segments = emptyList(),
+            startAddress = row.str("start_address"),
+            endAddress = row.str("end_address"),
+            etaSeconds = row.intOrNull("eta_seconds"),
+            etaSource = row.str("eta_source"),
+            countries = row.str("countries_json")?.let { wheelJson.decodeFromString(STRING_LIST_SERIALIZER, it) } ?: emptyList(),
+            stats = statsJson?.let { wheelJson.decodeFromString(TripStats.serializer(), it) },
+            anomalies = anomaliesJson?.let { wheelJson.decodeFromString(TripAnomalies.serializer(), it) } ?: TripAnomalies(),
+            overspeed = overspeedJson?.let { wheelJson.decodeFromString(TripOverspeed.serializer(), it) },
+            rawPoints = rawPointsJson?.let { wheelJson.decodeFromString(POINT_LIST_SERIALIZER, it) },
+            trackHash = row.str("track_hash"),
+            schemaVersion = row.int("schema_version"),
+        )
     }
 
-    private fun writeSettingsFile(settings: AppSettings) {
-        writeBytes(settingsFile, JsonCodec.encodeSettings(settings).toByteArray(Charsets.UTF_8))
+    private fun loadSegments(tripId: String): List<TrackSegment> {
+        val rows = db.query(
+            "SELECT * FROM trip_points WHERE trip_id = ? ORDER BY segment_index ASC, point_index ASC",
+            listOf(tripId),
+        )
+        if (rows.isEmpty()) return emptyList()
+        val bySegment = LinkedHashMap<Int, MutableList<TrackPoint>>()
+        for (row in rows) {
+            val segmentIndex = row.int("segment_index")
+            val point = TrackPoint(
+                timestampMs = row.long("timestamp_ms"),
+                lat = row.double("lat"),
+                lng = row.double("lng"),
+                eleMeters = row.doubleOrNull("ele_meters"),
+                speedMetersPerSecond = row.doubleOrNull("speed_mps")?.toFloat(),
+                bearingDegrees = row.doubleOrNull("bearing_degrees")?.toFloat(),
+                accuracyMeters = row.doubleOrNull("accuracy_meters")?.toFloat(),
+                speedAccuracyMps = row.doubleOrNull("speed_accuracy_mps")?.toFloat(),
+                provider = row.str("provider"),
+                isMock = row.long("is_mock") != 0L,
+                elapsedRealtimeNanos = row.longOrNull("elapsed_realtime_nanos"),
+            )
+            bySegment.getOrPut(segmentIndex) { mutableListOf() }.add(point)
+        }
+        return bySegment.values.map { TrackSegment(it) }
     }
 
-    private fun writeManifest() {
+    private fun deleteTripPoints(tripId: String) {
+        db.prepare("DELETE FROM trip_points WHERE trip_id = ?").use { st ->
+            st.bind(1, tripId)
+            st.executeUpdate()
+        }
+    }
+
+    private fun deleteAllTripsInternal() {
+        db.prepare("DELETE FROM trip_points").use { it.executeUpdate() }
+        db.prepare("DELETE FROM trips").use { it.executeUpdate() }
+    }
+
+    private fun tripExists(id: String): Boolean =
+        db.query("SELECT 1 AS present FROM trips WHERE id = ?", listOf(id)).isNotEmpty()
+
+    private fun loadVehiclesInternal(): List<Vehicle> =
+        db.query("SELECT * FROM vehicles ORDER BY sort_order ASC").map { row ->
+            Vehicle(
+                id = row.requiredStr("id"),
+                make = row.str("make") ?: "",
+                model = row.str("model") ?: "",
+                year = row.intOrNull("year"),
+                plate = row.str("plate") ?: "",
+                nickname = row.str("nickname") ?: "",
+                fuelType = row.str("fuel_type") ?: "",
+                odometerKm = row.doubleOrNull("odometer_km"),
+                notes = row.str("notes") ?: "",
+                guid = row.str("guid"),
+            )
+        }
+
+    private fun replaceVehiclesInternal(vehicles: List<Vehicle>) {
+        db.prepare("DELETE FROM vehicles").use { it.executeUpdate() }
+        if (vehicles.isEmpty()) return
+        db.prepare(
+            """
+            INSERT OR REPLACE INTO vehicles(
+                id, make, model, year, plate, nickname, fuel_type, odometer_km, notes, guid, sort_order
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+        ).use { st ->
+            vehicles.forEachIndexed { sortOrder, vehicle ->
+                var index = 1
+                st.bind(index++, vehicle.id)
+                st.bind(index++, vehicle.make)
+                st.bind(index++, vehicle.model)
+                st.bind(index++, vehicle.year)
+                st.bind(index++, vehicle.plate)
+                st.bind(index++, vehicle.nickname)
+                st.bind(index++, vehicle.fuelType)
+                st.bind(index++, vehicle.odometerKm)
+                st.bind(index++, vehicle.notes)
+                st.bind(index++, vehicle.guid)
+                st.bind(index, sortOrder)
+                st.executeInsert()
+            }
+        }
+    }
+
+    private fun loadSettingsInternal(): AppSettings {
+        val json = db.query("SELECT json FROM settings WHERE id = 1").firstOrNull()?.str("json") ?: return AppSettings()
+        return JsonCodec.decodeSettings(json)
+    }
+
+    private fun upsertSettingsInternal(settings: AppSettings) {
+        db.prepare("INSERT OR REPLACE INTO settings(id, json) VALUES (1, ?)").use { st ->
+            st.bind(1, JsonCodec.encodeSettings(settings))
+            st.executeInsert()
+        }
+    }
+
+    private fun writeManifestInternal(): Manifest {
+        val tripCount = db.query("SELECT COUNT(*) AS c FROM trips").firstOrNull()?.long("c")?.toInt() ?: 0
+        val vehicleCount = db.query("SELECT COUNT(*) AS c FROM vehicles").firstOrNull()?.long("c")?.toInt() ?: 0
         val manifest = Manifest(
             schemaVersion = WheelFormat.SCHEMA_VERSION,
             appVersion = WheelFormat.APP_VERSION,
             exportedAt = TimeFormat.formatUtc(System.currentTimeMillis()),
-            counts = ManifestCounts(
-                trips = tripsDir.listFiles { file -> file.isFile && file.name.endsWith(".json") }?.size ?: 0,
-                vehicles = loadVehicles().size,
-            ),
+            counts = ManifestCounts(trips = tripCount, vehicles = vehicleCount),
         )
-        writeBytes(manifestFile, ManifestCodec.encode(manifest).toByteArray(Charsets.UTF_8))
+        setMetadata(MANIFEST_KEY, ManifestCodec.encode(manifest))
+        return manifest
+    }
+
+    private fun setMetadata(key: String, value: String) {
+        db.prepare("INSERT OR REPLACE INTO metadata(key, value) VALUES (?, ?)").use { st ->
+            st.bind(1, key)
+            st.bind(2, value)
+            st.executeInsert()
+        }
+    }
+
+    private fun metadataValue(key: String): String? =
+        db.query("SELECT value FROM metadata WHERE key = ?", listOf(key)).firstOrNull()?.str("value")
+
+    private fun createSchema() {
+        db.execute("PRAGMA foreign_keys = ON")
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS trips (
+                id TEXT PRIMARY KEY NOT NULL,
+                title TEXT NOT NULL,
+                notes TEXT NOT NULL,
+                tags_json TEXT NOT NULL,
+                vehicle_id TEXT,
+                trigger_source TEXT NOT NULL,
+                start_utc_ms INTEGER NOT NULL,
+                start_utc_offset_minutes INTEGER NOT NULL,
+                start_address TEXT,
+                end_address TEXT,
+                eta_seconds INTEGER,
+                eta_source TEXT,
+                countries_json TEXT NOT NULL,
+                stats_json TEXT,
+                anomalies_json TEXT NOT NULL,
+                overspeed_json TEXT,
+                raw_points_json TEXT,
+                track_hash TEXT,
+                schema_version INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS trip_points (
+                trip_id TEXT NOT NULL,
+                segment_index INTEGER NOT NULL,
+                point_index INTEGER NOT NULL,
+                timestamp_ms INTEGER NOT NULL,
+                lat REAL NOT NULL,
+                lng REAL NOT NULL,
+                ele_meters REAL,
+                speed_mps REAL,
+                bearing_degrees REAL,
+                accuracy_meters REAL,
+                speed_accuracy_mps REAL,
+                provider TEXT,
+                is_mock INTEGER NOT NULL,
+                elapsed_realtime_nanos INTEGER,
+                PRIMARY KEY (trip_id, segment_index, point_index),
+                FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE CASCADE
+            )
+            """.trimIndent(),
+        )
+        db.execute("CREATE INDEX IF NOT EXISTS idx_trips_start ON trips(start_utc_ms DESC)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_trip_points_trip ON trip_points(trip_id, segment_index, point_index)")
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS vehicles (
+                id TEXT PRIMARY KEY NOT NULL,
+                make TEXT NOT NULL,
+                model TEXT NOT NULL,
+                year INTEGER,
+                plate TEXT NOT NULL,
+                nickname TEXT NOT NULL,
+                fuel_type TEXT NOT NULL,
+                odometer_km REAL,
+                notes TEXT NOT NULL,
+                guid TEXT,
+                sort_order INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execute("CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS recording_checkpoint (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                json TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+    }
+
+    private fun migrateLegacyFilesIfNeeded() {
+        if (metadataValue(LEGACY_MIGRATION_KEY) == "1") return
+        val hasLegacy = legacyTripsDir.exists() ||
+            legacyVehiclesFile.exists() ||
+            legacySettingsFile.exists() ||
+            legacyManifestFile.exists()
+        if (!hasLegacy) {
+            setMetadata(LEGACY_MIGRATION_KEY, "1")
+            return
+        }
+
+        val migratedTripSidecars = mutableListOf<File>()
+        var migratedSettings = false
+        var migratedVehicles = false
+        db.transaction {
+            if (legacySettingsFile.exists()) {
+                val settings = runCatching {
+                    JsonCodec.decodeSettings(legacySettingsFile.readText(Charsets.UTF_8))
+                }.getOrNull()
+                if (settings != null) {
+                    upsertSettingsInternal(settings)
+                    migratedSettings = true
+                }
+            }
+            if (legacyVehiclesFile.exists()) {
+                val vehicles = runCatching {
+                    JsonCodec.decodeVehicles(legacyVehiclesFile.readText(Charsets.UTF_8))
+                }.getOrNull()
+                if (vehicles != null) {
+                    replaceVehiclesInternal(vehicles)
+                    migratedVehicles = true
+                }
+            }
+            val thresholds = loadSettingsInternal().speedThresholds
+            val sidecarFiles = legacyTripsDir.listFiles { file ->
+                file.isFile && file.name.endsWith(".json")
+            } ?: emptyArray()
+            for (sidecarFile in sidecarFiles) {
+                val id = sidecarFile.name.removeSuffix(".json")
+                val trip = runCatching { loadLegacyTrip(id, thresholds) }.getOrNull() ?: continue
+                upsertTrip(trip, thresholds)
+                migratedTripSidecars.add(sidecarFile)
+            }
+            setMetadata(LEGACY_MIGRATION_KEY, "1")
+            writeManifestInternal()
+        }
+
+        for (sidecar in migratedTripSidecars) {
+            val base = sidecar.name.removeSuffix(".json")
+            sidecar.delete()
+            File(legacyTripsDir, "$base.gpx").delete()
+        }
+        legacyTripsDir.listFiles()?.let { remaining ->
+            if (remaining.isEmpty()) legacyTripsDir.delete()
+        }
+        if (migratedVehicles) legacyVehiclesFile.delete()
+        if (migratedSettings) legacySettingsFile.delete()
+        legacyManifestFile.delete()
+    }
+
+    private fun loadLegacyTrip(id: String, thresholds: SpeedThresholds): Trip {
+        validateTripId(id)
+        val sidecarFile = File(legacyTripsDir, "$id.json")
+        val sidecar = SidecarCodec.decode(sidecarFile.readText(Charsets.UTF_8))
+        val gpxFile = File(legacyTripsDir, "$id.gpx")
+        val segments: List<TrackSegment> = if (gpxFile.exists()) {
+            runCatching { GpxCodec.parse(gpxFile.inputStream()).segments }
+                .getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val trip = sidecar.copy(segments = segments)
+        return if (trip.stats == null && segments.any { it.points.isNotEmpty() }) {
+            trip.copy(stats = StatsCalculator.compute(segments, thresholds))
+        } else {
+            trip
+        }
     }
 
     private fun readZipEntries(zipFile: File): Map<String, ByteArray> {
@@ -368,22 +816,6 @@ class TripStore(
         zip.closeEntry()
     }
 
-    private fun writeBytes(file: File, bytes: ByteArray) {
-        file.parentFile?.mkdirs()
-        val temp = File(file.parentFile, "${file.name}.${System.nanoTime()}.tmp")
-        temp.writeBytes(bytes)
-        try {
-            Files.move(
-                temp.toPath(),
-                file.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
-
     private fun validateTripId(id: String) {
         if (id.length > 128 || !TRIP_ID_PATTERN.matches(id)) {
             throw WheelFormatException("Invalid trip id: $id")
@@ -391,7 +823,29 @@ class TripStore(
     }
 
     private companion object {
+        const val LEGACY_MIGRATION_KEY = "legacy_files_migrated"
+        const val MANIFEST_KEY = "manifest"
         val TRIP_ID_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9._-]*$")
         val TRIP_SIDECAR_PATTERN = Regex("^trips/([^/]+)\\.json$")
     }
 }
+
+private fun Map<String, Any?>.str(column: String): String? = this[column] as? String
+
+private fun Map<String, Any?>.requiredStr(column: String): String =
+    str(column) ?: throw WheelFormatException("Missing database column: $column")
+
+private fun Map<String, Any?>.long(column: String): Long =
+    (this[column] as? Number)?.toLong() ?: throw WheelFormatException("Missing integer column: $column")
+
+private fun Map<String, Any?>.longOrNull(column: String): Long? = (this[column] as? Number)?.toLong()
+
+private fun Map<String, Any?>.int(column: String): Int =
+    (this[column] as? Number)?.toInt() ?: throw WheelFormatException("Missing integer column: $column")
+
+private fun Map<String, Any?>.intOrNull(column: String): Int? = (this[column] as? Number)?.toInt()
+
+private fun Map<String, Any?>.double(column: String): Double =
+    (this[column] as? Number)?.toDouble() ?: throw WheelFormatException("Missing number column: $column")
+
+private fun Map<String, Any?>.doubleOrNull(column: String): Double? = (this[column] as? Number)?.toDouble()

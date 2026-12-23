@@ -2,6 +2,7 @@ package com.shennarwp.wheel.data
 
 import android.util.Log
 import com.shennarwp.wheel.BuildConfig
+import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
@@ -9,14 +10,20 @@ import com.shennarwp.wheel.core.overspeed.OverspeedAnalyzer
 import com.shennarwp.wheel.core.overspeed.RoadSpeedIndex
 import com.shennarwp.wheel.core.provider.GoogleGeocodingProvider
 import com.shennarwp.wheel.core.provider.GoogleRoutesProvider
+import com.shennarwp.wheel.core.recording.CountryDetector
 import com.shennarwp.wheel.core.recording.TripEnricher
 import com.shennarwp.wheel.core.storage.BackupExportResult
 import com.shennarwp.wheel.core.storage.BackupImportMode
 import com.shennarwp.wheel.core.storage.BackupImportResult
+import com.shennarwp.wheel.core.storage.FuelioImportResult
 import com.shennarwp.wheel.core.storage.GpxImportResult
 import com.shennarwp.wheel.core.storage.RecordingCheckpointStore
 import com.shennarwp.wheel.core.storage.TripStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -29,17 +36,36 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 class WheelRepository(
     rootDir: File,
     mapsApiKey: String = BuildConfig.MAPS_API_KEY,
+    private val countryPolygonsProvider: () -> CountryPolygons? = { null },
 ) {
-    private val store = TripStore(rootDir)
-    private val checkpoints = RecordingCheckpointStore(rootDir)
+    private val database = AndroidSqliteConnection.open(rootDir)
+    private val store = TripStore(rootDir, database)
+    private val checkpoints = RecordingCheckpointStore(rootDir, database)
     private val maxspeedIndexFile = File(rootDir, "maxspeed/wheel_maxspeed_de.idx.gz")
     private val indexMutex = Mutex()
     private var cachedIndex: RoadSpeedIndex? = null
     private var indexLoaded = false
+    private val _dataVersion = MutableStateFlow(0L)
+    val dataVersion: StateFlow<Long> = _dataVersion.asStateFlow()
+    @Volatile
+    private var cachedSummaries: List<Trip>? = null
+    private val tripCache = ConcurrentHashMap<String, Trip>()
+    private fun notifyDataChanged() {
+        cachedSummaries = null
+        tripCache.clear()
+        _dataVersion.update { it + 1 }
+    }
+    private val countryDetector: CountryDetector? by lazy {
+        runCatching { countryPolygonsProvider() }
+            .onFailure { Log.w(TAG, "Could not load offline country polygons", it) }
+            .getOrNull()
+            ?.let { CountryDetector(it) }
+    }
     private val enricher: TripEnricher? = if (mapsApiKey.isNotBlank()) {
         TripEnricher(
             routingProvider = GoogleRoutesProvider(mapsApiKey),
@@ -51,7 +77,13 @@ class WheelRepository(
 
     suspend fun listTrips(): List<Trip> = withContext(Dispatchers.IO) { store.listTrips() }
 
-    suspend fun loadTrip(id: String): Trip? = withContext(Dispatchers.IO) { store.loadTrip(id) }
+    suspend fun listTripSummaries(): List<Trip> = withContext(Dispatchers.IO) {
+        cachedSummaries ?: store.listTripSummaries().also { cachedSummaries = it }
+    }
+
+    suspend fun loadTrip(id: String): Trip? = withContext(Dispatchers.IO) {
+        tripCache[id] ?: store.loadTrip(id)?.also { tripCache[id] = it }
+    }
 
     suspend fun listVehicles(): List<Vehicle> = withContext(Dispatchers.IO) { store.loadVehicles() }
 
@@ -59,14 +91,21 @@ class WheelRepository(
 
     suspend fun saveSettings(settings: AppSettings) = withContext(Dispatchers.IO) {
         store.saveSettings(settings)
+        notifyDataChanged()
     }
 
     suspend fun saveTrip(trip: Trip): Trip = withContext(Dispatchers.IO) {
-        store.saveTrip(trip)
+        store.saveTrip(trip).also { notifyDataChanged() }
+    }
+
+    suspend fun deleteTrip(tripId: String) = withContext(Dispatchers.IO) {
+        store.deleteTrip(tripId)
+        notifyDataChanged()
     }
 
     suspend fun saveVehicles(vehicles: List<Vehicle>) = withContext(Dispatchers.IO) {
         store.saveVehicles(vehicles)
+        notifyDataChanged()
     }
 
     suspend fun deleteVehicle(vehicleId: String) = withContext(Dispatchers.IO) {
@@ -75,11 +114,13 @@ class WheelRepository(
         if (settings.defaultVehicleId == vehicleId) {
             store.saveSettings(settings.copy(defaultVehicleId = null))
         }
+        notifyDataChanged()
     }
 
     suspend fun setDefaultVehicle(vehicleId: String?) = withContext(Dispatchers.IO) {
         val settings = store.loadSettings()
         store.saveSettings(settings.copy(defaultVehicleId = vehicleId))
+        notifyDataChanged()
     }
 
     fun tripStore(): TripStore = store
@@ -88,7 +129,19 @@ class WheelRepository(
 
     suspend fun enrichTrip(trip: Trip): Trip {
         val enriched = enricher?.enrich(trip) ?: trip
-        return analyzeOverspeed(enriched)
+        val withCountries = applyCountryDetection(enriched)
+        return analyzeOverspeed(withCountries)
+    }
+
+    private fun applyCountryDetection(
+        trip: Trip,
+        detector: CountryDetector? = countryDetector,
+    ): Trip {
+        if (trip.segments.isEmpty() || detector == null) return trip
+        val detected = detector.detect(trip.segments)
+        if (detected.isEmpty()) return trip
+        val merged = (detected + trip.countries).distinct()
+        return if (merged == trip.countries) trip else trip.copy(countries = merged)
     }
 
     fun hasMaxspeedIndex(): Boolean = maxspeedIndexFile.exists() && maxspeedIndexFile.length() > 0L
@@ -223,14 +276,19 @@ class WheelRepository(
 
     suspend fun analyzePendingOverspeed() {
         if (!hasMaxspeedIndex()) return
-        val trips = listTrips()
-        for (trip in trips) {
-            if (trip.allPoints.isEmpty() || trip.overspeed != null) continue
+        val summaries = listTripSummaries()
+        var changed = false
+        for (summary in summaries) {
+            if (summary.overspeed != null) continue
+            val trip = loadTrip(summary.id) ?: continue
+            if (trip.segments.isEmpty()) continue
             val updated = analyzeOverspeed(trip)
             if (updated != trip) {
                 withContext(Dispatchers.IO) { store.saveTrip(updated) }
+                changed = true
             }
         }
+        if (changed) notifyDataChanged()
     }
 
     private suspend fun analyzeOverspeed(trip: Trip): Trip {
@@ -246,28 +304,46 @@ class WheelRepository(
     }
 
     suspend fun importBackup(file: File, mode: BackupImportMode): BackupImportResult = withContext(Dispatchers.IO) {
-        store.importBackup(file, mode)
+        store.importBackup(file, mode).also { notifyDataChanged() }
     }
 
     suspend fun importGpxFiles(files: List<File>): GpxImportResult = withContext(Dispatchers.IO) {
-        store.importGpxFiles(files)
+        store.importGpxFiles(files).also { if (it.imported.isNotEmpty()) notifyDataChanged() }
+    }
+
+    suspend fun importFuelioBackup(file: File): FuelioImportResult = withContext(Dispatchers.IO) {
+        store.importFuelioBackup(file).also {
+            if (it.importedTrips.isNotEmpty() || it.vehiclesAdded > 0 || it.vehiclesUpdated > 0) {
+                notifyDataChanged()
+            }
+        }
     }
 
     suspend fun enrichPendingTrips() {
-        val trips = listTrips()
-        if (trips.isEmpty()) return
-        for (trip in trips) {
-            if (trip.allPoints.isEmpty()) continue
+        val summaries = listTripSummaries()
+        if (summaries.isEmpty()) return
+        var changed = false
+        for (summary in summaries) {
             val needsMeta = enricher != null &&
-                (trip.etaSeconds == null || trip.startAddress == null || trip.endAddress == null)
-            val needsOverspeed = trip.overspeed == null
-            if (!needsMeta && !needsOverspeed) continue
-            val enriched = if (needsMeta) enricher?.enrich(trip) ?: trip else trip
-            val withOverspeed = if (needsOverspeed) analyzeOverspeed(enriched) else enriched
-            if (withOverspeed != trip) {
-                withContext(Dispatchers.IO) { store.saveTrip(withOverspeed) }
+                (summary.etaSeconds == null || summary.startAddress == null || summary.endAddress == null)
+            val needsOverspeed = summary.overspeed == null
+            val needsCountries = countryDetector != null && summary.countries.isEmpty()
+            if (!needsMeta && !needsOverspeed && !needsCountries) continue
+            val trip = loadTrip(summary.id) ?: continue
+            if (trip.segments.isEmpty() || trip.allPoints.isEmpty()) continue
+            var updated = if (needsMeta) enricher.enrich(trip) else trip
+            if (needsCountries) {
+                updated = applyCountryDetection(updated)
+            }
+            if (needsOverspeed) {
+                updated = analyzeOverspeed(updated)
+            }
+            if (updated != trip) {
+                withContext(Dispatchers.IO) { store.saveTrip(updated) }
+                changed = true
             }
         }
+        if (changed) notifyDataChanged()
     }
 
     private companion object {

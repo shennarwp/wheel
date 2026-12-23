@@ -3,6 +3,7 @@ package com.shennarwp.wheel.ui
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
 import java.time.Instant
+import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -27,11 +28,48 @@ fun formatDuration(seconds: Double): String {
 }
 
 private val tripDateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT)
+private val monthNames = listOf(
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
 
 fun formatTripStart(trip: Trip): String {
     val local = Instant.ofEpochMilli(trip.startUtcMs)
         .atOffset(ZoneOffset.ofTotalSeconds(trip.startUtcOffsetMinutes * 60))
     return tripDateFormatter.format(local)
+}
+
+data class TripMonthGroup(
+    val key: String,
+    val label: String,
+    val trips: List<Trip>,
+)
+
+private fun tripYearMonth(trip: Trip): YearMonth {
+    val local = Instant.ofEpochMilli(trip.startUtcMs)
+        .atOffset(ZoneOffset.ofTotalSeconds(trip.startUtcOffsetMinutes * 60))
+    return YearMonth.from(local)
+}
+
+fun groupTripsByMonth(trips: List<Trip>): List<TripMonthGroup> {
+    val grouped = linkedMapOf<YearMonth, MutableList<Trip>>()
+    for (trip in trips.sortedByDescending { it.startUtcMs }) {
+        grouped.getOrPut(tripYearMonth(trip)) { mutableListOf() }.add(trip)
+    }
+    val entries = grouped.entries.toList()
+    val spansMultipleYears = entries.map { it.key.year }.distinct().size > 1
+    var previousYear: Int? = null
+    return entries.mapIndexed { index, (month, monthTrips) ->
+        val showYear = (index == 0 && spansMultipleYears) ||
+            (previousYear != null && previousYear != month.year)
+        previousYear = month.year
+        val monthName = monthNames[month.monthValue - 1]
+        TripMonthGroup(
+            key = month.toString(),
+            label = if (showYear) "$monthName ${month.year}" else monthName,
+            trips = monthTrips,
+        )
+    }
 }
 
 fun formatVehicleName(vehicle: Vehicle): String =

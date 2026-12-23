@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.formatOdometerKm
@@ -37,6 +38,7 @@ import java.util.UUID
 @Composable
 fun VehiclesScreen(repository: WheelRepository) {
     val scope = rememberCoroutineScope()
+    val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
     var vehicles by remember { mutableStateOf<List<Vehicle>?>(null) }
     var defaultVehicleId by remember { mutableStateOf<String?>(null) }
     var showEditor by remember { mutableStateOf(false) }
@@ -44,7 +46,7 @@ fun VehiclesScreen(repository: WheelRepository) {
     var deletingVehicle by remember { mutableStateOf<Vehicle?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(repository) {
+    LaunchedEffect(repository, dataVersion) {
         vehicles = repository.listVehicles()
         defaultVehicleId = repository.loadSettings().defaultVehicleId
     }

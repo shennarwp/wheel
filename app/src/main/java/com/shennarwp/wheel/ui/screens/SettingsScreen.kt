@@ -126,6 +126,35 @@ fun SettingsScreen(repository: WheelRepository) {
         }
     }
 
+    fun importFuelio(uri: Uri) {
+        scope.launch {
+            busy = true
+            message = null
+            val tempRoot = File(context.cacheDir, "wheel-fuelio-import-${System.nanoTime()}").apply { mkdirs() }
+            try {
+                val zipFile = SafFiles.copyToTempFile(context, uri, tempRoot)
+                val result = repository.importFuelioBackup(zipFile)
+                message = buildString {
+                    append("Fuelio import: ${result.importedTrips.size} trip(s)")
+                    if (result.vehiclesAdded > 0 || result.vehiclesUpdated > 0) {
+                        append(", vehicles +${result.vehiclesAdded}/~${result.vehiclesUpdated}")
+                    }
+                    if (result.duplicateCount > 0) {
+                        append(", skipped ${result.duplicateCount} duplicate(s)")
+                    }
+                    if (result.warnings.isNotEmpty()) {
+                        append(", ${result.warnings.size} warning(s): ${result.warnings.first()}")
+                    }
+                }
+            } catch (error: Exception) {
+                message = "Fuelio import failed: ${error.message}"
+            } finally {
+                busy = false
+                tempRoot.deleteRecursively()
+            }
+        }
+    }
+
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri ->
@@ -140,6 +169,11 @@ fun SettingsScreen(repository: WheelRepository) {
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
         importGpx(uris)
+    }
+    val fuelioImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) importFuelio(uri)
     }
     val suggestedBackupName = remember {
         val stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm", Locale.ROOT).format(LocalDateTime.now())
@@ -196,7 +230,8 @@ fun SettingsScreen(repository: WheelRepository) {
         SettingsCard(
             title = "Backup, restore & GPX import",
             body = "Backup ZIP contains trips, vehicles and settings. GPX import accepts one or more .gpx " +
-                "files or a ZIP of GPX files; duplicates are skipped.",
+                "files or a ZIP of GPX files; duplicates are skipped. Fuelio backup import migrates " +
+                "Fuelio vehicles and TripLog tracks (fuel and cost logs are skipped).",
         )
         OutlinedButton(
             onClick = { exportLauncher.launch(suggestedBackupName) },
@@ -218,6 +253,13 @@ fun SettingsScreen(repository: WheelRepository) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Import GPX files (single, multiple, or ZIP)")
+        }
+        OutlinedButton(
+            onClick = { fuelioImportLauncher.launch(arrayOf("*/*")) },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Import Fuelio backup (ZIP)")
         }
         if (busy) {
             Text("Working…", style = MaterialTheme.typography.bodySmall)

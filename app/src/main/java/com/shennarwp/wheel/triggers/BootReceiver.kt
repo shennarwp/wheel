@@ -4,16 +4,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import com.shennarwp.wheel.core.storage.RecordingCheckpointStore
+import com.shennarwp.wheel.WheelApplication
 import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.recording.RecordingController
-import java.io.File
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         val appContext = context.applicationContext
-        val store = RecordingCheckpointStore(File(appContext.filesDir, "wheel"))
+        val store = (appContext as WheelApplication).repository.recordingCheckpointStore()
         val checkpoint = try {
             store.load()
         } catch (error: Exception) {

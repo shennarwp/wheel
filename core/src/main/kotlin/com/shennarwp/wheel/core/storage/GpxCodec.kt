@@ -4,14 +4,14 @@ import com.shennarwp.wheel.core.WheelFormat
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
-import org.w3c.dom.Element
-import org.w3c.dom.Node
+import org.xml.sax.Attributes
 import org.xml.sax.InputSource
+import org.xml.sax.helpers.DefaultHandler
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.io.StringReader
 import java.util.Locale
-import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.SAXParserFactory
 
 data class ParsedGpx(
     val name: String?,
@@ -63,68 +63,191 @@ object GpxCodec {
     fun parse(bytes: ByteArray): ParsedGpx = parse(InputSource(ByteArrayInputStream(bytes)))
 
     private fun parse(source: InputSource): ParsedGpx {
-        val document = try {
-            newDocumentBuilderFactory().newDocumentBuilder().parse(source)
+        val handler = GpxSaxHandler()
+        try {
+            val factory = SAXParserFactory.newInstance()
+            factory.isNamespaceAware = true
+            try {
+                factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            } catch (_: Exception) {
+            }
+            try {
+                factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
+            } catch (_: Exception) {
+            }
+            try {
+                factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+            } catch (_: Exception) {
+            }
+            try {
+                factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+            } catch (_: Exception) {
+            }
+            val reader = factory.newSAXParser().xmlReader
+            reader.contentHandler = handler
+            reader.entityResolver = org.xml.sax.EntityResolver { _, _ ->
+                InputSource(StringReader(""))
+            }
+            reader.parse(source)
         } catch (error: Exception) {
             throw WheelFormatException("Invalid GPX XML", error)
         }
-        val root = document.documentElement ?: throw WheelFormatException("Empty GPX document")
-        if (localName(root) != "gpx") throw WheelFormatException("Root element is not <gpx>")
+        val result = handler.result() ?: throw WheelFormatException("Root element is not <gpx>")
+        return result
+    }
 
-        val metadata = childElements(root).firstOrNull { localName(it) == "metadata" }
-        val metadataName = metadata?.let { meta ->
-            childElements(meta).firstOrNull { localName(it) == "name" }?.textContent?.trim()?.takeIf { it.isNotBlank() }
+    private class GpxSaxHandler : DefaultHandler() {
+        private var rootSeen = false
+        private var rootValid = false
+        private var inMetadata = false
+        private var inTrack = false
+        private var currentSegment: MutableList<TrackPoint>? = null
+        private var metadataName: String? = null
+        private var trackName: String? = null
+        private val segments = mutableListOf<TrackSegment>()
+        private val text = StringBuilder()
+
+        private var inPoint = false
+        private var inExtensions = false
+        private var extensionDepth = 0
+        private var lat: Double? = null
+        private var lon: Double? = null
+        private var ele: Double? = null
+        private var time: Long? = null
+        private var speed: Float? = null
+        private var bearing: Float? = null
+        private var accuracy: Float? = null
+        private var speedAccuracy: Float? = null
+
+        override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes?) {
+            val name = elementName(localName, qName)
+            if (!rootSeen) {
+                rootSeen = true
+                rootValid = name == "gpx"
+            }
+            text.setLength(0)
+            when (name) {
+                "metadata" -> inMetadata = true
+                "trk" -> inTrack = true
+                "trkseg" -> currentSegment = mutableListOf()
+                "trkpt" -> {
+                    inPoint = true
+                    lat = pointAttribute(attributes, "lat")
+                    lon = pointAttribute(attributes, "lon")
+                    ele = null
+                    time = null
+                    speed = null
+                    bearing = null
+                    accuracy = null
+                    speedAccuracy = null
+                    inExtensions = false
+                    extensionDepth = 0
+                }
+                "extensions" -> {
+                    if (inPoint) {
+                        extensionDepth++
+                        inExtensions = true
+                    }
+                }
+            }
         }
 
-        var trackName: String? = null
-        val segments = mutableListOf<TrackSegment>()
+        override fun characters(ch: CharArray, start: Int, length: Int) {
+            text.append(ch, start, length)
+        }
 
-        for (track in childElements(root).filter { localName(it) == "trk" }) {
-            if (trackName == null) {
-                trackName = childElements(track)
-                    .firstOrNull { localName(it) == "name" }
-                    ?.textContent?.trim()?.takeIf { it.isNotBlank() }
-            }
-            for (segmentElement in childElements(track).filter { localName(it) == "trkseg" }) {
-                val points = mutableListOf<TrackPoint>()
-                for (pointElement in childElements(segmentElement).filter { localName(it) == "trkpt" }) {
-                    val lat = pointElement.getAttribute("lat").trim().toDoubleOrNull() ?: continue
-                    val lon = pointElement.getAttribute("lon").trim().toDoubleOrNull() ?: continue
-                    if (lat.isNaN() || lon.isNaN() || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
-                        continue
+        override fun endElement(uri: String?, localName: String?, qName: String?) {
+            val name = elementName(localName, qName)
+            val value = text.toString().trim()
+            when (name) {
+                "ele" -> if (inPoint && !inExtensions) {
+                    ele = value.toDoubleOrNull()
+                }
+                "time" -> if (inPoint && !inExtensions) {
+                    time = TimeFormat.parseUtcOrNull(value)
+                }
+                "extensions" -> if (inPoint) {
+                    extensionDepth--
+                    if (extensionDepth <= 0) {
+                        extensionDepth = 0
+                        inExtensions = false
                     }
-                    var ele: Double? = null
-                    var time: Long? = null
-                    var extensions = PointExtensions()
-                    for (child in childElements(pointElement)) {
-                        when (localName(child)) {
-                            "ele" -> ele = child.textContent.trim().toDoubleOrNull()
-                            "time" -> time = TimeFormat.parseUtcOrNull(child.textContent)
-                            "extensions" -> extensions = parsePointExtensions(child)
+                }
+                "speed", "course", "bearing", "heading", "accuracy", "hacc", "speedaccuracy", "speedaccuracymps" -> {
+                    if (inPoint && inExtensions) {
+                        val key = name.lowercase(Locale.ROOT)
+                        when (key) {
+                            "speed" -> if (speed == null) speed = value.toFloatOrNull()?.takeIf { it >= 0f }
+                            "course", "bearing", "heading" -> if (bearing == null) bearing = value.toFloatOrNull()
+                            "accuracy", "hacc" -> if (accuracy == null) {
+                                accuracy = value.toFloatOrNull()?.takeIf { it >= 0f }
+                            }
+                            "speedaccuracy", "speedaccuracymps" -> if (speedAccuracy == null) {
+                                speedAccuracy = value.toFloatOrNull()
+                            }
                         }
                     }
-                    if (time == null) continue
-                    points.add(
-                        TrackPoint(
-                            timestampMs = time,
-                            lat = lat,
-                            lng = lon,
-                            eleMeters = ele,
-                            speedMetersPerSecond = extensions.speed,
-                            bearingDegrees = extensions.bearing,
-                            accuracyMeters = extensions.accuracy,
-                            speedAccuracyMps = extensions.speedAccuracy,
-                            provider = null,
-                            isMock = false,
-                        ),
-                    )
                 }
-                if (points.isNotEmpty()) segments.add(TrackSegment(points))
+                "name" -> if (!inPoint) {
+                    if (inMetadata) {
+                        if (metadataName == null) metadataName = value.takeIf { it.isNotBlank() }
+                    } else if (inTrack && currentSegment == null) {
+                        if (trackName == null) trackName = value.takeIf { it.isNotBlank() }
+                    }
+                }
+                "trkpt" -> {
+                    if (inPoint) {
+                        val pointLat = lat
+                        val pointLon = lon
+                        val pointTime = time
+                        if (pointLat != null && pointLon != null && pointTime != null &&
+                            !pointLat.isNaN() && !pointLon.isNaN() &&
+                            pointLat in -90.0..90.0 && pointLon in -180.0..180.0
+                        ) {
+                            currentSegment?.add(
+                                TrackPoint(
+                                    timestampMs = pointTime,
+                                    lat = pointLat,
+                                    lng = pointLon,
+                                    eleMeters = ele,
+                                    speedMetersPerSecond = speed,
+                                    bearingDegrees = bearing,
+                                    accuracyMeters = accuracy,
+                                    speedAccuracyMps = speedAccuracy,
+                                    provider = null,
+                                    isMock = false,
+                                ),
+                            )
+                        }
+                    }
+                    inPoint = false
+                    inExtensions = false
+                    extensionDepth = 0
+                }
+                "trkseg" -> {
+                    currentSegment?.let { if (it.isNotEmpty()) segments.add(TrackSegment(it)) }
+                    currentSegment = null
+                }
+                "trk" -> {
+                    inTrack = false
+                    currentSegment = null
+                }
+                "metadata" -> inMetadata = false
             }
+            text.setLength(0)
         }
 
-        val name = (trackName ?: metadataName)?.takeIf { it.isNotBlank() }
-        return ParsedGpx(name = name, segments = segments)
+        fun result(): ParsedGpx? {
+            if (!rootValid) return null
+            val name = (trackName ?: metadataName)?.takeIf { it.isNotBlank() }
+            return ParsedGpx(name, segments.toList())
+        }
+
+        private fun elementName(localName: String?, qName: String?): String =
+            localName?.takeIf { it.isNotEmpty() } ?: qName?.substringAfter(':').orEmpty()
+
+        private fun pointAttribute(attributes: Attributes?, name: String): Double? =
+            attributes?.getValue(name)?.trim()?.toDoubleOrNull()
     }
 
     private fun appendPoint(builder: StringBuilder, point: TrackPoint) {
@@ -150,67 +273,6 @@ object GpxCodec {
         builder.append("      </trkpt>\n")
     }
 
-    private fun newDocumentBuilderFactory(): DocumentBuilderFactory {
-        val factory = DocumentBuilderFactory.newInstance()
-        factory.isNamespaceAware = true
-        factory.isExpandEntityReferences = false
-        try {
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-        } catch (_: Exception) {
-        }
-        try {
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
-        } catch (_: Exception) {
-        }
-        try {
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-        } catch (_: Exception) {
-        }
-        try {
-            factory.setXIncludeAware(false)
-        } catch (_: Exception) {
-        }
-        return factory
-    }
-
-    private fun localName(element: Element): String =
-        element.localName ?: element.nodeName.substringAfter(':')
-
-    private fun childElements(parent: Element): List<Element> {
-        val result = mutableListOf<Element>()
-        val children = parent.childNodes
-        for (index in 0 until children.length) {
-            val node = children.item(index)
-            if (node.nodeType == Node.ELEMENT_NODE) {
-                result.add(node as Element)
-            }
-        }
-        return result
-    }
-
-    private fun parsePointExtensions(root: Element): PointExtensions {
-        var speed: Float? = null
-        var bearing: Float? = null
-        var accuracy: Float? = null
-        var speedAccuracy: Float? = null
-
-        fun visit(element: Element) {
-            for (child in childElements(element)) {
-                val key = localName(child).lowercase(Locale.ROOT)
-                val text = child.textContent.trim()
-                when (key) {
-                    "speed" -> if (speed == null) speed = text.toFloatOrNull()?.takeIf { it >= 0f }
-                    "course", "bearing", "heading" -> if (bearing == null) bearing = text.toFloatOrNull()
-                    "accuracy", "hacc" -> if (accuracy == null) accuracy = text.toFloatOrNull()?.takeIf { it >= 0f }
-                    "speedaccuracy", "speedaccuracymps" -> if (speedAccuracy == null) speedAccuracy = text.toFloatOrNull()
-                }
-                visit(child)
-            }
-        }
-        visit(root)
-        return PointExtensions(speed, bearing, accuracy, speedAccuracy)
-    }
-
     private fun format(value: Double, decimals: Int): String =
         String.format(Locale.ROOT, "%.${decimals}f", value)
 
@@ -229,11 +291,4 @@ object GpxCodec {
             }
         }
     }
-
-    private data class PointExtensions(
-        val speed: Float? = null,
-        val bearing: Float? = null,
-        val accuracy: Float? = null,
-        val speedAccuracy: Float? = null,
-    )
 }

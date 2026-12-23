@@ -20,10 +20,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.WheelRepository
+import com.shennarwp.wheel.ui.components.ActivityHeatmap
 import com.shennarwp.wheel.ui.components.BarHistogram
+import com.shennarwp.wheel.ui.components.ChartPoint
+import com.shennarwp.wheel.ui.components.LineChart
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatSignedDuration
@@ -35,10 +39,11 @@ import java.util.Locale
 
 @Composable
 fun StatsScreen(repository: WheelRepository) {
-    val allTrips by produceState(initialValue = emptyList<Trip>(), repository) {
-        value = repository.listTrips()
+    val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
+    val allTrips by produceState(initialValue = emptyList<Trip>(), repository, dataVersion) {
+        value = repository.listTripSummaries()
     }
-    val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository) {
+    val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository, dataVersion) {
         value = repository.listVehicles()
     }
     var periodKey by rememberSaveable { mutableStateOf("all") }
@@ -74,11 +79,13 @@ fun StatsScreen(repository: WheelRepository) {
 
     val hourCounts = IntArray(24)
     val weekdayCounts = IntArray(7)
+    val weekdayHourCounts = List(7) { IntArray(24) }
     trips.forEach { trip ->
         val offset = ZoneOffset.ofTotalSeconds(trip.startUtcOffsetMinutes * 60)
         val local = Instant.ofEpochMilli(trip.startUtcMs).atOffset(offset).toLocalDateTime()
         hourCounts[local.hour]++
         weekdayCounts[local.dayOfWeek.value - 1]++
+        weekdayHourCounts[local.dayOfWeek.value - 1][local.hour]++
     }
 
     val etaTrips = trips.filter { it.etaSeconds != null && it.stats != null }
@@ -95,6 +102,14 @@ fun StatsScreen(repository: WheelRepository) {
     } else {
         null
     }
+    val etaTrendPoints = etaTrips
+        .sortedBy { it.startUtcMs }
+        .map { trip ->
+            ChartPoint(
+                x = trip.startUtcMs / 1000.0,
+                y = (trip.stats?.durationSeconds ?: 0.0) - (trip.etaSeconds ?: 0).toDouble(),
+            )
+        }
 
     Column(
         modifier = Modifier
@@ -176,6 +191,17 @@ fun StatsScreen(repository: WheelRepository) {
             }
         }
 
+        Text("ETA trend (actual − ETA)", style = MaterialTheme.typography.titleMedium)
+        Card(Modifier.fillMaxWidth()) {
+            LineChart(
+                series = if (etaTrendPoints.size >= 2) listOf(etaTrendPoints) else emptyList(),
+                formatter = { formatSignedDuration(it) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+            )
+        }
+
         val overspeedTrips = trips.filter { (it.overspeed?.analyzedSeconds ?: 0.0) > 0.0 }
         val overspeedSeconds = trips.sumOf { it.overspeed?.overLimitSeconds ?: 0.0 }
         val overspeedDistance = trips.sumOf { it.overspeed?.overLimitDistanceMeters ?: 0.0 }
@@ -206,6 +232,16 @@ fun StatsScreen(repository: WheelRepository) {
             BarHistogram(
                 counts = weekdayCounts.toList(),
                 labels = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+            )
+        }
+
+        Text("Activity heatmap", style = MaterialTheme.typography.titleMedium)
+        Card(Modifier.fillMaxWidth()) {
+            ActivityHeatmap(
+                weekdayHourCounts = weekdayHourCounts.map { it.toList() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(12.dp),

@@ -56,7 +56,10 @@ fun MaxspeedSection(repository: WheelRepository) {
                 downloaded = true
                 indexBytes = bytes
                 message = "Maxspeed data ready; analyzing saved trips…"
-                runCatching { repository.analyzePendingOverspeed() }
+                try {
+                    repository.analyzePendingOverspeed()
+                } catch (_: Exception) {
+                }
                 message = "Maxspeed data ready; over-speed analysis enabled"
             } catch (error: Exception) {
                 message = "Download failed: ${error.message}"
