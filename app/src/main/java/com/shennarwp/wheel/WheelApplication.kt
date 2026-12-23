@@ -5,6 +5,7 @@ import android.util.Log
 import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
+import com.shennarwp.wheel.widget.WheelWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,7 @@ class WheelApplication : Application() {
             },
         )
         AndroidAutoMonitor.start(this)
+        appScope.launch { WheelWidget.keepUpdated(this@WheelApplication) }
         appScope.launch {
             try {
                 repository.enrichPendingTrips()
