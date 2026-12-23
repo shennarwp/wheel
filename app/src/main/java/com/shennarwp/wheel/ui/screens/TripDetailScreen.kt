@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -25,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.maps.model.LatLng
 import com.shennarwp.wheel.core.model.Trip
@@ -191,19 +194,30 @@ internal fun TripDetailContent(
         playing = false
     }
 
+    val scrollState = rememberScrollState()
+    val titleHeight = with(LocalDensity.current) { 60.dp.roundToPx() }
+    val titleHidden by remember(titleHeight) { derivedStateOf { scrollState.value > titleHeight } }
+
     WheelPage(
+        scrollState = scrollState,
         header = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                BackKey(onBack)
-                KeyTray {
-                    IconKey(WheelIcons.Share, "Share trip", { panel = TripPanel.Share })
-                    IconKey(WheelIcons.Edit, "Edit trip", { panel = TripPanel.Edit })
-                    IconKey(
-                        WheelIcons.Trash,
-                        "Delete trip",
-                        { panel = TripPanel.Delete },
-                        contentColor = WheelColors.RedInk,
-                    )
+            if (titleHidden) {
+                BackHeader(tripTitle(trip), onBack) {
+                    DistanceDrums(stats.distanceMeters, digits = 4, size = DrumSize.Small)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    BackKey(onBack)
+                    KeyTray {
+                        IconKey(WheelIcons.Share, "Share trip", { panel = TripPanel.Share })
+                        IconKey(WheelIcons.Edit, "Edit trip", { panel = TripPanel.Edit })
+                        IconKey(
+                            WheelIcons.Trash,
+                            "Delete trip",
+                            { panel = TripPanel.Delete },
+                            contentColor = WheelColors.RedInk,
+                        )
+                    }
                 }
             }
         },

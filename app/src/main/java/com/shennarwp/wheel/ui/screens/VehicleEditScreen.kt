@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -172,6 +173,7 @@ internal fun VehicleEditContent(
                     saveLabel = if (original == null) "Add vehicle" else "Save vehicle",
                     onCancel = onBack,
                     enabled = !saving,
+                    height = 60.dp,
                     onSave = {
                         if (nickname.isBlank() && make.isBlank() && model.isBlank()) {
                             onError("Enter a nickname, make or model.")
@@ -199,22 +201,36 @@ internal fun VehicleEditContent(
             if (photo == null) {
                 AddPhotoPanel(onPhoto, onError)
             } else {
-                VehiclePhoto(
-                    photo,
-                    "Vehicle photo",
-                    Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(12.dp)),
-                    photoVersion,
-                )
-                KeyTray(Modifier.fillMaxWidth()) {
-                    LabelKey("Change", { showPhotoSheet = true }, Modifier.weight(1f), WheelIcons.Camera, height = 46.dp)
-                    LabelKey(
-                        "Remove",
-                        onRemovePhoto,
-                        Modifier.weight(1f),
-                        WheelIcons.Trash,
-                        contentColor = WheelColors.RedInk,
-                        height = 46.dp,
+                val shape = RoundedCornerShape(12.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    VehiclePhoto(
+                        photo,
+                        "Vehicle photo",
+                        Modifier.size(180.dp, 118.dp).clip(shape).border(1.dp, WheelColors.WellBorder, shape),
+                        photoVersion,
                     )
+                    Column(
+                        Modifier.weight(1f).height(118.dp).well().padding(4.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        LabelKey(
+                            "Change",
+                            { showPhotoSheet = true },
+                            Modifier.fillMaxWidth(),
+                            WheelIcons.Camera,
+                            height = 53.dp,
+                            textStyle = WheelType.RowBold,
+                        )
+                        LabelKey(
+                            "Remove",
+                            onRemovePhoto,
+                            Modifier.fillMaxWidth(),
+                            WheelIcons.Trash,
+                            contentColor = WheelColors.RedInk,
+                            height = 53.dp,
+                            textStyle = WheelType.RowBold,
+                        )
+                    }
                 }
             }
             WheelTextField("Nickname", nickname, { nickname = it }, placeholder = "Family car")

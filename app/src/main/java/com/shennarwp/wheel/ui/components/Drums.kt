@@ -72,7 +72,7 @@ private fun Drums(text: String, lastIsTenths: Boolean, size: DrumSize, descripti
             .clearAndSetSemantics { contentDescription = description },
     ) {
         // Shrinks the drums where the full width does not fit.
-        val instrument = InstrumentScope(this, measurer, this.size.width / width.value)
+        val instrument = InstrumentScope(this, measurer, this.size.width / width.value, gauge = true)
         instrument.drums(text, lastIsTenths, 1f, 1f, size.cellWidth.value, size.cellHeight.value, size.textSize)
     }
 }
@@ -103,7 +103,7 @@ internal fun InstrumentScope.drums(
         label(
             text = digit.toString(),
             x = x + cellWidth / 2f,
-            baseline = top + cellHeight / 2f + textSize * 0.36f,
+            baseline = top + cellHeight / 2f + textSize * digitCentre,
             size = textSize,
             bold = true,
             color = if (light) WheelColors.Background else WheelColors.Ink,

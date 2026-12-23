@@ -69,13 +69,20 @@ internal fun StatsContent(allTrips: List<Trip>?, vehicles: List<Vehicle>) {
         allTrips.orEmpty().filter { it.startUtcMs >= cutoff }
     }
 
-    WheelPage(header = { PageTitle("Stats") }) {
-        SelectorKeys(
-            StatsPeriod.entries.map { it to it.label },
-            period,
-            { period = it },
-            Modifier.fillMaxWidth().padding(top = 6.dp),
-        )
+    WheelPage(
+        header = {
+            Column {
+                PageTitle("Stats")
+                SelectorKeys(
+                    StatsPeriod.entries.map { it to it.label },
+                    period,
+                    { period = it },
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    height = 48.dp,
+                )
+            }
+        },
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(top = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,

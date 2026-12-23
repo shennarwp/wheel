@@ -10,12 +10,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextMeasurer
@@ -24,6 +29,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import com.shennarwp.wheel.ui.theme.Arimo
+import com.shennarwp.wheel.ui.theme.GaugeFont
 import com.shennarwp.wheel.ui.theme.WheelColors
 import java.util.Locale
 import kotlin.math.cos
@@ -34,22 +40,30 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
 
+// The gauge font is narrow with low digits, so it is set larger to fill the same space as Arimo.
+private const val GAUGE_TEXT_SCALE = 1.2f
+private const val GAUGE_DIGIT_HEIGHT = 0.632f
+
+/** How far needle shadows fall, as a share of the needle length. Two faint ones make a soft edge. */
+private val SHADOW_DEPTHS = listOf(0.025f, 0.045f)
+private val NeedleShadow = Color.Black.copy(alpha = 0.32f)
+
+/** Size of the dial floor inside its opening. The rest is the wall leading down to it. */
+private const val FLOOR_SCALE = 0.945f
+
 /** Drawing helpers in design units, where [unit] is the size of one design unit in pixels. Angles start at 12 o'clock. */
 internal class InstrumentScope(
     val draw: DrawScope,
     private val measurer: TextMeasurer,
     val unit: Float,
+    private val gauge: Boolean = false,
 ) {
+    /** Distance from the middle of a digit down to its baseline, as a share of the text size. */
+    val digitCentre = if (gauge) GAUGE_DIGIT_HEIGHT * GAUGE_TEXT_SCALE / 2f else 0.36f
+
     fun polar(cx: Float, cy: Float, radius: Float, angle: Float): Offset {
         val radians = Math.toRadians(angle.toDouble())
         return Offset((cx + radius * sin(radians).toFloat()) * unit, (cy - radius * cos(radians).toFloat()) * unit)
-    }
-
-    fun face(size: Float) {
-        val center = Offset(size / 2f * unit, size / 2f * unit)
-        val radius = (size / 2f - 1f) * unit
-        draw.drawCircle(WheelColors.Panel, radius, center)
-        draw.drawCircle(WheelColors.PanelBorder, radius, center, style = Stroke(1.5f * unit))
     }
 
     fun tick(
@@ -81,11 +95,18 @@ internal class InstrumentScope(
             lineTo((cx + baseWidth / 2f) * unit, (cy + tail) * unit)
             close()
         }
-        draw.rotate(angle, Offset(cx * unit, cy * unit)) { drawPath(path, color) }
+        val pivot = Offset(cx * unit, cy * unit)
+        for (depth in SHADOW_DEPTHS) {
+            draw.translate(top = length * depth * unit) { rotate(angle, pivot) { drawPath(path, NeedleShadow) } }
+        }
+        draw.rotate(angle, pivot) { drawPath(path, color) }
     }
 
     fun hub(cx: Float, cy: Float, radius: Float) {
         val center = Offset(cx * unit, cy * unit)
+        for (depth in SHADOW_DEPTHS) {
+            draw.drawCircle(NeedleShadow, radius * unit, center + Offset(0f, radius * depth * 5f * unit))
+        }
         draw.drawCircle(WheelColors.Hub, radius * unit, center)
         draw.drawCircle(WheelColors.HubBorder, radius * unit, center, style = Stroke(unit))
     }
@@ -94,10 +115,12 @@ internal class InstrumentScope(
         measurer.measure(
             text,
             TextStyle(
-                fontFamily = Arimo,
-                fontSize = (size * unit).toSp(),
-                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-                fontFeatureSettings = "tnum",
+                fontFamily = if (gauge) GaugeFont else Arimo,
+                fontSize = (size * unit * if (gauge) GAUGE_TEXT_SCALE else 1f).toSp(),
+                // The gauge font is heavy already and has no bold, which Android would otherwise fake.
+                fontWeight = if (bold && !gauge) FontWeight.Bold else FontWeight.Normal,
+                // Kerning in the gauge font would swallow the decimal point.
+                fontFeatureSettings = if (gauge) "\"kern\" 0" else "tnum",
                 color = color,
             ),
             softWrap = false,
@@ -122,7 +145,7 @@ internal class InstrumentScope(
     /** A scale number centred on a point of the dial. */
     fun scaleLabel(text: String, cx: Float, cy: Float, radius: Float, angle: Float, size: Float) {
         val center = polar(cx, cy, radius, angle)
-        label(text, center.x / unit, center.y / unit + size * 0.36f, size)
+        label(text, center.x / unit, center.y / unit + size * digitCentre, size)
     }
 
     fun fitTextSize(text: String, size: Float, maxWidth: Float): Float {
@@ -145,6 +168,69 @@ internal fun Instrument(
         InstrumentScope(this, measurer, size.width / units).onDraw()
     }
 }
+
+/** A round gauge sunk below the panel, behind clear glass and lit from above. */
+@Composable
+internal fun Dial(
+    units: Float,
+    description: String,
+    modifier: Modifier = Modifier,
+    onDraw: InstrumentScope.() -> Unit,
+) {
+    val measurer = rememberTextMeasurer(cacheSize = 32)
+    Canvas(modifier.aspectRatio(1f).clearAndSetSemantics { contentDescription = description }) {
+        drawRecess()
+        scale(FLOOR_SCALE) { InstrumentScope(this, measurer, size.width / units, gauge = true).onDraw() }
+        drawGlass()
+    }
+}
+
+/** The wall of the opening, dark at the top and lit at the bottom, and the floor with the shadow cast on it. */
+private fun DrawScope.drawRecess() {
+    val radius = size.minDimension / 2f
+    val floor = radius * FLOOR_SCALE
+    drawCircle(Brush.verticalGradient(listOf(Color(0xFF020303), Color(0xFF0D0F10), Color(0xFF3A3F42))), radius)
+    val lip = radius * 0.012f
+    drawCircle(
+        Brush.verticalGradient(listOf(WheelColors.PanelBorder, WheelColors.WellBorder)),
+        radius - lip / 2f,
+        style = Stroke(lip),
+    )
+    drawCircle(WheelColors.Panel, floor)
+    clipPath(circlePath(floor)) {
+        val shadow = floor * 1.12f
+        drawCircle(
+            Brush.radialGradient(
+                0.74f to Color.Transparent,
+                0.9f to Color.Black.copy(alpha = 0.5f),
+                1f to Color.Black.copy(alpha = 0.9f),
+                center = center + Offset(0f, floor * 0.13f),
+                radius = shadow,
+            ),
+            floor,
+        )
+    }
+    drawCircle(Color.Black.copy(alpha = 0.7f), floor, style = Stroke(lip))
+}
+
+/** A faint reflection across the upper part of the glass. */
+private fun DrawScope.drawGlass() {
+    val radius = size.minDimension / 2f * FLOOR_SCALE
+    clipPath(circlePath(radius)) {
+        val height = radius * 1.5f
+        drawOval(
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.02f)),
+                startY = center.y - radius,
+                endY = center.y - radius * 0.1f,
+            ),
+            topLeft = Offset(center.x - radius * 1.3f, center.y - radius * 0.1f - height),
+            size = Size(radius * 2.6f, height),
+        )
+    }
+}
+
+private fun DrawScope.circlePath(radius: Float) = Path().apply { addOval(Rect(center, radius)) }
 
 /** Swings a needle from its [rest] position to [target], and on to later targets. */
 @Composable
@@ -170,8 +256,7 @@ fun DistanceDial(meters: Double, modifier: Modifier = Modifier) {
     val scale = roundScale(km)
     val needle = rememberNeedle((-125.0 + 250.0 * km / scale).toFloat(), rest = -125f)
     val kmText = String.format(Locale.ROOT, "%.1f", km)
-    Instrument(224f, "$kmText km in the last 30 days", modifier) {
-        face(224f)
+    Dial(224f, "$kmText km in the last 30 days", modifier) {
         for (index in 0..20) {
             val angle = -125f + index * 12.5f
             val major = index % 4 == 0
@@ -211,8 +296,7 @@ fun Speedometer(
         if (odometerKm != null) append("Odometer ${odometerKm.toLong()} km, ")
         append("trip ${tenths / 10.0} km")
     }
-    Instrument(350f, description, modifier) {
-        face(350f)
+    Dial(350f, description, modifier) {
         for (kmh in 20..220 step 10) {
             val angle = speedAngle(kmh.toDouble())
             val major = kmh % 20 == 0
@@ -245,8 +329,7 @@ private fun InstrumentScope.centeredDrums(text: String, lastIsTenths: Boolean, t
 @Composable
 fun CompactSpeedometer(speedKmh: Double, modifier: Modifier = Modifier) {
     val needle = rememberNeedle(speedAngle(speedKmh), SPEED_REST)
-    Instrument(166f, "Speedometer, ${speedKmh.roundToInt()} km/h", modifier) {
-        face(166f)
+    Dial(166f, "Speedometer, ${speedKmh.roundToInt()} km/h", modifier) {
         for (kmh in 20..220 step 10) {
             val angle = speedAngle(kmh.toDouble())
             val major = kmh % 40 == 20
@@ -275,8 +358,7 @@ fun ElevationDial(elevationMeters: Double?, accuracyMeters: Double?, modifier: M
             "GPS accuracy ${accuracyMeters.roundToInt()} m",
         ).joinToString(", ")
     }
-    Instrument(166f, description, modifier) {
-        face(166f)
+    Dial(166f, description, modifier) {
         for (index in 0..4) {
             val major = index % 2 == 0
             tick(83f, 70f, 58f, if (major) 9f else 6f, -60f + index * 30f, if (major) 3f else 2f)
@@ -312,8 +394,7 @@ fun ElevationDial(elevationMeters: Double?, accuracyMeters: Double?, modifier: M
 fun ElapsedDial(elapsedSeconds: Long, modifier: Modifier = Modifier) {
     val minutes = elapsedSeconds / 60
     val seconds = elapsedSeconds % 60
-    Instrument(166f, "Elapsed time $minutes minutes $seconds seconds", modifier) {
-        face(166f)
+    Dial(166f, "Elapsed time $minutes minutes $seconds seconds", modifier) {
         for (index in 0 until 60) {
             val major = index % 5 == 0
             tick(83f, 83f, 78f, if (major) 11f else 5f, index * 6f, if (major) 3.5f else 1f)
@@ -339,8 +420,7 @@ fun TripSpeedDial(averageKmh: Double, maximumKmh: Double, replayKmh: Double?, mo
     } else {
         "Average ${averageKmh.roundToInt()} km/h, maximum ${maximumKmh.roundToInt()} km/h"
     }
-    Instrument(170f, description, modifier) {
-        face(170f)
+    Dial(170f, description, modifier) {
         for (index in 0..16) {
             val major = index % 4 == 0
             tick(85f, 85f, 79f, if (major) 11f else 6f, -120f + index * 15f, if (major) 3.5f else 1.5f)
@@ -361,15 +441,14 @@ fun StartHourDial(tripsByHour: List<Int>, modifier: Modifier = Modifier) {
     val max = tripsByHour.max()
     val busiest = if (max > 0) tripsByHour.indexOf(max) else -1
     val description = if (max > 0) "Trips by start hour. Most trips start at $busiest" else "Trips by start hour. No trips"
-    Instrument(224f, description, modifier) {
-        face(224f)
+    Dial(224f, description, modifier) {
         for (hour in 0 until 24) {
             val angle = hour * 15f
             val major = hour % 6 == 0
             tick(112f, 112f, 106f, if (major) 10f else 5f, angle, if (major) 3.5f else 1.5f)
             if (major) scaleLabel(hour.toString(), 112f, 112f, 84f, angle, 16f)
             if (tripsByHour[hour] > 0) {
-                val length = 50.6f * tripsByHour[hour] / max
+                val length = 45f * tripsByHour[hour] / max
                 tick(112f, 112f, 29f + length, length, angle, 8f, if (hour == busiest) WheelColors.Amber else WheelColors.Ink)
             }
         }

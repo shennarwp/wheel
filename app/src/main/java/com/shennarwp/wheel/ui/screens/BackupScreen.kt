@@ -4,8 +4,6 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +30,7 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.SectionTitle
+import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.formatCount
@@ -168,22 +167,11 @@ internal fun BackupContent(
         message?.let { Caption(it, Modifier.padding(top = 16.dp), WheelColors.Ink) }
         SectionTitle("Backup", Modifier.padding(top = 18.dp))
         Caption("One ZIP file with your trips, vehicles and settings.", Modifier.padding(top = 4.dp, bottom = 12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            KeyTray(Modifier.fillMaxWidth()) {
-                LabelKey(
-                    "Export backup",
-                    onExport,
-                    Modifier.weight(1f),
-                    WheelIcons.Upload,
-                    KeyTone.Primary,
-                    enabled = !busy,
-                )
-            }
-            KeyTray(Modifier.fillMaxWidth()) {
-                LabelKey("Restore backup", onRestore, Modifier.weight(1f), WheelIcons.Download, enabled = !busy)
-            }
+        KeyTray(Modifier.fillMaxWidth()) {
+            StackedKey("Export backup", WheelIcons.Upload, onExport, Modifier.weight(1f), enabled = !busy)
+            StackedKey("Restore backup", WheelIcons.Download, onRestore, Modifier.weight(1f), enabled = !busy)
         }
-        SectionTitle("Import from other apps", Modifier.padding(top = 26.dp))
+        SectionTitle("Import from other apps", Modifier.padding(top = 28.dp))
         LinkRow("GPX files", "One or more files, or a ZIP", onImportGpx, enabled = !busy)
         LinkRow("Fuelio backup", "Vehicles and trip tracks", onImportFuelio, divider = false, enabled = !busy)
         Caption(

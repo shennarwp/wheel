@@ -53,6 +53,9 @@ val Arimo = FontFamily(
     Font(R.font.arimo_bold, FontWeight.Bold),
 )
 
+/** Lettering of the dials and odometer drums, after old Mercedes instrument clusters. It has a single weight. */
+val GaugeFont = FontFamily(Font(R.font.accidental_presidency))
+
 object WheelType {
     private fun style(size: TextUnit, line: TextUnit, weight: FontWeight = FontWeight.Normal) = TextStyle(
         fontFamily = Arimo,

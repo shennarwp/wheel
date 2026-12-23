@@ -1,5 +1,6 @@
 package com.shennarwp.wheel.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,6 +65,7 @@ fun WheelPage(
     header: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     footer: (@Composable () -> Unit)? = null,
+    scrollState: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -79,7 +81,7 @@ fun WheelPage(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(bottom = 20.dp),
             content = content,
         )
@@ -107,7 +109,7 @@ fun BackKey(onBack: () -> Unit) {
 }
 
 @Composable
-fun BackHeader(title: String, onBack: () -> Unit) {
+fun BackHeader(title: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -121,6 +123,7 @@ fun BackHeader(title: String, onBack: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
+        trailing?.invoke()
     }
 }
 
@@ -407,14 +410,21 @@ fun DeleteDialog(
 }
 
 @Composable
-fun CancelAndSaveKeys(saveLabel: String, onCancel: () -> Unit, onSave: () -> Unit, enabled: Boolean = true) {
+fun CancelAndSaveKeys(
+    saveLabel: String,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+    enabled: Boolean = true,
+    height: Dp = 56.dp,
+) {
     KeyTray(Modifier.fillMaxWidth()) {
-        LabelKey("Cancel", onCancel, Modifier.weight(1f))
+        LabelKey("Cancel", onCancel, Modifier.weight(1f), height = height)
         LabelKey(
             saveLabel,
             onSave,
             Modifier.weight(1.7f),
             tone = KeyTone.Primary,
+            height = height,
             textStyle = WheelType.BodyBold.copy(fontSize = 17.sp),
             enabled = enabled,
         )

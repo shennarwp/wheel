@@ -155,7 +155,7 @@ internal fun AutomaticRecordingContent(
         SectionTitle("Start", Modifier.padding(top = 18.dp))
         TriggerSwitches(triggers, onTriggers)
         KeyTray(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-            LabelKey("Add car Bluetooth device", onAddDevice, Modifier.weight(1f), WheelIcons.Plus, height = 52.dp)
+            LabelKey("Add car Bluetooth device", onAddDevice, Modifier.weight(1f), WheelIcons.Plus, height = 50.dp)
         }
         if (linkedCount > 0) {
             Row(
@@ -234,7 +234,7 @@ internal fun AutomaticRecordingContent(
             Modifier.padding(top = 14.dp, bottom = 10.dp),
         )
         KeyTray(Modifier.fillMaxWidth()) {
-            LabelKey("Open app info", onOpenAppInfo, Modifier.weight(1f), height = 52.dp)
+            LabelKey("Open app info", onOpenAppInfo, Modifier.weight(1f), height = 50.dp)
         }
     }
 }
