@@ -27,7 +27,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.common.ConnectionResult
@@ -39,6 +43,7 @@ import com.google.android.gms.maps.model.JointType
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.MapStyleOptions
+import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.RoundCap
 import com.google.maps.android.compose.CameraMoveStartedReason
 import com.google.maps.android.compose.CameraPositionState
@@ -100,6 +105,7 @@ private fun DarkMap(
     camera: CameraPositionState,
     modifier: Modifier,
     padding: PaddingValues = PaddingValues(),
+    onClick: (() -> Unit)? = null,
     content: @Composable @GoogleMapComposable () -> Unit,
 ) {
     val style = if (ClusterStyle.isW206) BLUE_MAP_STYLE else DARK_MAP_STYLE
@@ -110,6 +116,7 @@ private fun DarkMap(
         properties = properties,
         uiSettings = hiddenControls,
         contentPadding = padding,
+        onMapClick = onClick?.let { action -> { action() } },
         content = content,
     )
 }
@@ -134,13 +141,27 @@ private fun RouteLines(segments: List<TrackSegment>, width: Float, color: Color?
 
 @Composable
 @GoogleMapComposable
-private fun StartMarker(position: LatLng) {
-    MarkerComposable(state = rememberUpdatedMarkerState(position), anchor = Offset(0.5f, 0.5f), title = "Start") {
+private fun StartMarker(position: LatLng, onClick: (() -> Unit)? = null) {
+    MarkerComposable(
+        state = rememberUpdatedMarkerState(position),
+        anchor = Offset(0.5f, 0.5f),
+        title = "Start",
+        onClick = markerClick(onClick),
+    ) {
         Box(Modifier.size(17.dp).background(WheelColors.Panel, CircleShape).border(3.dp, WheelColors.Ink, CircleShape))
     }
 }
 
-/** The whole route of a saved trip. [replayPosition] adds the replay marker. With [kept], the rest of the route is grey. */
+/** A tap on a marker does the same as one on the map, or else shows the title of the marker. */
+private fun markerClick(onClick: (() -> Unit)?): (Marker) -> Boolean = {
+    onClick?.invoke()
+    onClick != null
+}
+
+/**
+ * The whole route of a saved trip. [replayPosition] adds the replay marker. With [kept], the rest of the route is grey.
+ * With [keysModifier], there are keys to zoom and to show the whole route again.
+ */
 @Composable
 fun RouteMap(
     segments: List<TrackSegment>,
@@ -150,6 +171,8 @@ fun RouteMap(
     replayPosition: LatLng? = null,
     padding: PaddingValues = PaddingValues(),
     kept: List<TrackSegment>? = null,
+    onClick: (() -> Unit)? = null,
+    keysModifier: Modifier? = null,
 ) {
     val points = remember(segments) { segments.flatMap { it.points }.map { LatLng(it.lat, it.lng) } }
     if (points.isEmpty()) {
@@ -164,36 +187,67 @@ fun RouteMap(
         LatLngBounds.builder().apply { points.forEach { include(it) } }.build()
     }
     val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(start, 14f) }
-    LaunchedEffect(bounds) {
+    suspend fun showAll() {
         if (bounds.northeast == bounds.southwest) {
             camera.animateTo(context) { CameraUpdateFactory.newLatLngZoom(bounds.northeast, 16f) }
         } else {
             camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(bounds, 100) }
         }
     }
-    DarkMap(camera, modifier, padding) {
-        if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
-        RouteLines(kept ?: segments, width = 12f)
-        StartMarker(start)
-        MarkerComposable(state = rememberUpdatedMarkerState(end), anchor = Offset(0.5f, 0.5f), title = "End") {
-            Box(Modifier.size(14.dp).background(WheelColors.Ink, CircleShape))
-        }
-        startLabel?.let { PlaceLabel(it, start, bounds) }
-        endLabel?.let { PlaceLabel(it, end, bounds) }
-        if (replayPosition != null) {
-            MarkerComposable(
-                state = rememberUpdatedMarkerState(replayPosition),
-                anchor = Offset(0.5f, 0.5f),
-                title = "Replay",
-                zIndex = 1f,
-            ) {
-                Box(
-                    Modifier
-                        .size(20.dp)
-                        .background(if (ClusterStyle.isW206) WheelColors.Yellow else WheelColors.Accent, CircleShape)
-                        .border(3.dp, if (ClusterStyle.isW206) WheelColors.Ink else WheelColors.Background, CircleShape),
-                )
+    LaunchedEffect(bounds) { showAll() }
+    val scope = rememberCoroutineScope()
+    val expandable = if (onClick == null) {
+        Modifier
+    } else {
+        // The map takes the touches itself. This is for TalkBack.
+        Modifier.semantics {
+            contentDescription = "Map of the trip"
+            onClick("Expand map") {
+                onClick()
+                true
             }
+        }
+    }
+    Box(modifier.then(expandable)) {
+        DarkMap(camera, Modifier.matchParentSize(), padding, onClick) {
+            if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
+            RouteLines(kept ?: segments, width = 12f)
+            StartMarker(start, onClick)
+            MarkerComposable(
+                state = rememberUpdatedMarkerState(end),
+                anchor = Offset(0.5f, 0.5f),
+                title = "End",
+                onClick = markerClick(onClick),
+            ) {
+                Box(Modifier.size(14.dp).background(WheelColors.Ink, CircleShape))
+            }
+            startLabel?.let { PlaceLabel(it, start, bounds, onClick) }
+            endLabel?.let { PlaceLabel(it, end, bounds, onClick) }
+            if (replayPosition != null) {
+                MarkerComposable(
+                    state = rememberUpdatedMarkerState(replayPosition),
+                    anchor = Offset(0.5f, 0.5f),
+                    title = "Replay",
+                    onClick = markerClick(onClick),
+                    zIndex = 1f,
+                ) {
+                    Box(
+                        Modifier
+                            .size(20.dp)
+                            .background(if (ClusterStyle.isW206) WheelColors.Yellow else WheelColors.Accent, CircleShape)
+                            .border(3.dp, if (ClusterStyle.isW206) WheelColors.Ink else WheelColors.Background, CircleShape),
+                    )
+                }
+            }
+        }
+        if (keysModifier != null) {
+            MapKeys(
+                camera,
+                WheelIcons.Map,
+                "Show the whole route",
+                onCentre = { scope.launch { showAll() } },
+                keysModifier.align(Alignment.BottomEnd),
+            )
         }
     }
 }
@@ -201,12 +255,13 @@ fun RouteMap(
 /** A street name beside its point, on the side that has more room. */
 @Composable
 @GoogleMapComposable
-private fun PlaceLabel(text: String, position: LatLng, bounds: LatLngBounds) {
+private fun PlaceLabel(text: String, position: LatLng, bounds: LatLngBounds, onClick: (() -> Unit)?) {
     val onRightHalf = position.longitude > bounds.center.longitude
     MarkerComposable(
         text,
         state = rememberUpdatedMarkerState(position),
         anchor = Offset(if (onRightHalf) 1f else 0f, 0.5f),
+        onClick = markerClick(onClick),
     ) {
         Text(
             text,
@@ -247,7 +302,6 @@ fun LiveMap(
     padding: PaddingValues = PaddingValues(),
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var following by rememberSaveable { mutableStateOf(true) }
     val points = segments.lastOrNull()?.points.orEmpty()
     val first = segments.firstOrNull()?.points?.firstOrNull()?.let { LatLng(it.lat, it.lng) }
@@ -282,27 +336,41 @@ fun LiveMap(
                 PositionArrow()
             }
         }
-        val w201 = ClusterStyle.isW201
-        Column(
-            modifier = keysModifier.align(Alignment.BottomEnd).then(if (w201) Modifier.well().padding(4.dp) else Modifier),
-            verticalArrangement = Arrangement.spacedBy(if (w201) 3.dp else 10.dp),
-        ) {
-            IconKey(WheelIcons.Gps, "Centre on my position", { following = true }, width = 48.dp, height = 48.dp)
-            IconKey(
-                WheelIcons.Plus,
-                "Zoom in",
-                { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomIn() } } },
-                width = 48.dp,
-                height = 48.dp,
-            )
-            IconKey(
-                WheelIcons.Minus,
-                "Zoom out",
-                { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomOut() } } },
-                width = 48.dp,
-                height = 48.dp,
-            )
-        }
+        MapKeys(
+            camera,
+            WheelIcons.Gps,
+            "Centre on my position",
+            onCentre = { following = true },
+            keysModifier.align(Alignment.BottomEnd),
+        )
+    }
+}
+
+/** Keys above each other to centre the map and to zoom. */
+@Composable
+private fun MapKeys(camera: CameraPositionState, centreIcon: ImageVector, centreLabel: String, onCentre: () -> Unit, modifier: Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val w201 = ClusterStyle.isW201
+    Column(
+        modifier = modifier.then(if (w201) Modifier.well().padding(4.dp) else Modifier),
+        verticalArrangement = Arrangement.spacedBy(if (w201) 3.dp else 10.dp),
+    ) {
+        IconKey(centreIcon, centreLabel, onCentre, width = 48.dp, height = 48.dp)
+        IconKey(
+            WheelIcons.Plus,
+            "Zoom in",
+            { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomIn() } } },
+            width = 48.dp,
+            height = 48.dp,
+        )
+        IconKey(
+            WheelIcons.Minus,
+            "Zoom out",
+            { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomOut() } } },
+            width = 48.dp,
+            height = 48.dp,
+        )
     }
 }
 

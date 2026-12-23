@@ -500,6 +500,11 @@ fun WheelSheet(title: String, onDismiss: () -> Unit, content: @Composable Column
     }
 }
 
+/** A page over the current one, with nothing left of the page below. */
+@Composable
+fun FullScreenDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) =
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), content)
+
 /** Confirmation for something that cannot be undone. */
 @Composable
 fun DeleteDialog(

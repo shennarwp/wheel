@@ -44,13 +44,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.shennarwp.wheel.core.photo.PhotoCrop
 import com.shennarwp.wheel.data.VehiclePhotos
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.CancelAndSaveKeys
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.FullScreenDialog
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.isLandscape
@@ -85,7 +84,7 @@ internal fun CropPhotoDialog(source: File, onCropped: (ByteArray) -> Unit, onErr
         photo?.onSuccess { if (crop == null) crop = PhotoCrop.of(it.width, it.height) }
             ?.onFailure { onError("Could not use this photo: ${it.message}") }
     }
-    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullScreenDialog(onDismiss) {
         CropPhotoContent(
             photo = photo?.getOrNull(),
             crop = crop,

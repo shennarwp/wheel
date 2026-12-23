@@ -4,13 +4,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -47,6 +51,7 @@ import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.ControlBar
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
+import com.shennarwp.wheel.ui.components.FullScreenDialog
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.KeyTone
@@ -71,6 +76,7 @@ import com.shennarwp.wheel.ui.components.buildReplayTimeline
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.elevationChartSeries
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
 import com.shennarwp.wheel.ui.components.replayFrameAt
 import com.shennarwp.wheel.ui.components.speedChartSeries
@@ -257,7 +263,9 @@ internal fun TripDetailContent(
     val titleHeight = with(LocalDensity.current) { (if (hasHero) HeroHeight - 100.dp else 60.dp).roundToPx() }
     val titleHidden by remember(titleHeight) { derivedStateOf { scrollState.value > titleHeight } }
 
-    val map = @Composable { modifier: Modifier, padding: PaddingValues ->
+    var mapExpanded by rememberSaveable { mutableStateOf(false) }
+    // The keys to zoom belong to the expanded map. A tap on the small one expands it.
+    val map = @Composable { modifier: Modifier, padding: PaddingValues, keysModifier: Modifier? ->
         RouteMap(
             segments = trip.segments,
             startLabel = trip.startAddress?.substringBefore(','),
@@ -265,13 +273,35 @@ internal fun TripDetailContent(
             replayPosition = frame?.let { LatLng(it.lat, it.lng) },
             padding = padding,
             modifier = modifier,
+            onClick = if (keysModifier == null) ({ mapExpanded = true }) else null,
+            keysModifier = keysModifier,
         )
+    }
+
+    val replayControls = @Composable {
+        if (totalReplaySeconds > 0.0) {
+            ReplayControls(
+                seconds = replaySeconds,
+                totalSeconds = totalReplaySeconds,
+                playing = playing,
+                rate = replayRate,
+                onPlayPause = {
+                    if (!playing && replaySeconds >= totalReplaySeconds) replaySeconds = 0.0
+                    playing = !playing
+                },
+                onSeek = {
+                    playing = false
+                    replaySeconds = it
+                },
+                onRate = { replayRate = it },
+            )
+        }
     }
 
     WheelPage(
         scrollState = scrollState,
         hero = if (hasHero) {
-            { map(Modifier.fillMaxWidth().height(HeroHeight).photoFade(), PaddingValues(top = 84.dp, bottom = 26.dp)) }
+            { map(Modifier.fillMaxWidth().height(HeroHeight).photoFade(), PaddingValues(top = 84.dp, bottom = 26.dp), null) }
         } else {
             null
         },
@@ -339,25 +369,10 @@ internal fun TripDetailContent(
                     .clip(mapShape)
                     .border(1.dp, WheelColors.Divider, mapShape),
                 PaddingValues(),
+                null,
             )
         }
-        if (totalReplaySeconds > 0.0) {
-            ReplayControls(
-                seconds = replaySeconds,
-                totalSeconds = totalReplaySeconds,
-                playing = playing,
-                rate = replayRate,
-                onPlayPause = {
-                    if (!playing && replaySeconds >= totalReplaySeconds) replaySeconds = 0.0
-                    playing = !playing
-                },
-                onSeek = {
-                    playing = false
-                    replaySeconds = it
-                },
-                onRate = { replayRate = it },
-            )
-        }
+        replayControls()
         Row(
             Modifier.padding(top = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -376,6 +391,17 @@ internal fun TripDetailContent(
                 ValueRow("Climb", "${stats.elevationGainMeters.toInt()} m")
                 ValueRow("Descent", "${stats.elevationLossMeters.toInt()} m", divider = false)
             }
+        }
+    }
+
+    if (mapExpanded) {
+        FullScreenDialog(onDismiss = { mapExpanded = false }) {
+            ExpandedMap(
+                title = tripTitle(trip),
+                onBack = { mapExpanded = false },
+                map = { map(it, PaddingValues(), Modifier.padding(end = 16.dp, bottom = 16.dp)) },
+                controls = replayControls,
+            )
         }
     }
 
@@ -436,6 +462,33 @@ internal fun TripDetailContent(
 }
 
 private val HeroHeight = 250.dp
+
+/** The map of a trip on the whole screen, with the replay below it, or beside it in landscape. */
+@Composable
+private fun ExpandedMap(title: String, onBack: () -> Unit, map: @Composable (Modifier) -> Unit, controls: @Composable () -> Unit) {
+    if (isLandscape()) {
+        Row(Modifier.fillMaxSize().pageBackground()) {
+            map(Modifier.weight(1.5f).fillMaxHeight())
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .safeDrawingPadding()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+                Arrangement.SpaceBetween,
+            ) {
+                BackHeader(title, onBack)
+                controls()
+            }
+        }
+    } else {
+        Column(Modifier.fillMaxSize().pageBackground().safeDrawingPadding()) {
+            Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp)) { BackHeader(title, onBack) }
+            map(Modifier.fillMaxWidth().weight(1f))
+            Box(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) { controls() }
+        }
+    }
+}
 
 @Composable
 private fun ReplayControls(
