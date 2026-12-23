@@ -1,5 +1,6 @@
 package com.shennarwp.wheel.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +37,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -50,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -59,16 +63,32 @@ import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 
-/** Standard page: a fixed header, scrolling content and an optional footer that stays above the system bars. */
+/** True when the window is wider than tall. Pages then split into two columns about as wide as an upright phone. */
+@Composable
+@ReadOnlyComposable
+fun isLandscape(): Boolean = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+/**
+ * Standard page: a fixed header, content and an optional footer that stays above the system bars.
+ * [second] continues the content below it, or in landscape in its own column on the right.
+ * The content scrolls unless [scrolls] is false, in which case it has to fit the space it is given.
+ */
 @Composable
 fun WheelPage(
     header: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     footer: (@Composable () -> Unit)? = null,
     scrollState: ScrollState = rememberScrollState(),
+    scrolls: Boolean = true,
+    second: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
+    val twoColumns = second != null && isLandscape()
+    val secondScrollState = rememberScrollState()
+
+    fun Modifier.scrolling(state: ScrollState) =
+        if (scrolls) verticalScroll(state).padding(bottom = 20.dp) else this
+    Row(
         modifier = modifier
             .fillMaxSize()
             .background(WheelColors.Background)
@@ -76,17 +96,23 @@ fun WheelPage(
             .navigationBarsPadding()
             .imePadding()
             .padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        Box(Modifier.padding(top = 8.dp)) { header() }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(scrollState)
-                .padding(bottom = 20.dp),
-            content = content,
-        )
-        if (footer != null) {
-            Box(Modifier.padding(top = 8.dp, bottom = 12.dp)) { footer() }
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            Box(Modifier.padding(top = 8.dp)) { header() }
+            Column(Modifier.weight(1f).scrolling(scrollState)) {
+                content()
+                if (second != null && !twoColumns) second()
+            }
+            if (footer != null) {
+                Box(Modifier.padding(top = 8.dp, bottom = 12.dp)) { footer() }
+            }
+        }
+        if (second != null && twoColumns) {
+            Column(
+                Modifier.weight(1f).fillMaxHeight().scrolling(secondScrollState).padding(top = 8.dp),
+                content = second,
+            )
         }
     }
 }
@@ -330,24 +356,20 @@ fun StackedLamp(
     tone: LampTone,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    height: Dp = 54.dp,
-    selected: Boolean = false,
-    textSize: TextUnit = 12.sp,
 ) {
     Column(
         modifier = modifier
-            .height(height)
+            .height(54.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(tone.background)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
-        Icon(icon, contentDescription = null, tint = tone.ink, modifier = Modifier.size(if (height > 60.dp) 26.dp else 22.dp))
+        Icon(icon, contentDescription = null, tint = tone.ink, modifier = Modifier.size(22.dp))
         Text(
             label,
-            style = WheelType.Lamp.copy(fontSize = textSize),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            style = WheelType.Lamp.copy(fontSize = 12.sp),
             color = tone.ink,
             maxLines = 1,
         )
@@ -391,6 +413,7 @@ fun DeleteDialog(
         Column(
             modifier = Modifier
                 .padding(horizontal = 28.dp)
+                .widthIn(max = 480.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
                 .background(WheelColors.Panel)

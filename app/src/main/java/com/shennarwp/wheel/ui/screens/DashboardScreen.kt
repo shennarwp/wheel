@@ -19,8 +19,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,13 +48,12 @@ import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
-
-private const val RECENT_TRIPS = 4
 
 @Composable
 fun DashboardScreen(
@@ -78,6 +82,7 @@ internal fun DashboardContent(
     onOpenTrip: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val landscape = isLandscape()
     val allTrips = trips.orEmpty()
     val last30Threshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
     val last30 = allTrips.filter { it.startUtcMs >= last30Threshold }
@@ -110,32 +115,60 @@ internal fun DashboardContent(
                 }
             }
         },
+        scrolls = false,
+        second = {
+            RecentTrips(
+                trips,
+                loadRoute,
+                onAllTrips,
+                onOpenTrip,
+                Modifier.weight(1f).padding(top = if (landscape) 0.dp else 14.dp),
+            )
+        },
     ) {
-        Row(
-            modifier = Modifier.padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DistanceDial(last30.sumOf { it.stats?.distanceMeters ?: 0.0 }, Modifier.weight(2f))
-            Column(Modifier.weight(1.05f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                Column(Modifier.semantics(mergeDescendants = true) {}) {
-                    Caption("Last 30 days")
-                    TripCount(last30.size)
-                }
-                Column {
-                    Caption("All time, km", Modifier.padding(bottom = 6.dp))
-                    DistanceDrums(allTrips.sumOf { it.stats?.distanceMeters ?: 0.0 }, digits = 5, size = DrumSize.Small)
-                }
-                TripCount(allTrips.size)
+        Totals(
+            allTrips,
+            last30,
+            if (landscape) Modifier.weight(1f) else Modifier.padding(top = 8.dp),
+            compact = landscape,
+        )
+    }
+}
+
+@Composable
+private fun Totals(allTrips: List<Trip>, last30: List<Trip>, modifier: Modifier, compact: Boolean) {
+    Row(modifier, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        DistanceDial(last30.sumOf { it.stats?.distanceMeters ?: 0.0 }, Modifier.weight(2f, fill = false))
+        Column(Modifier.weight(1.05f), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 18.dp)) {
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                Caption("Last 30 days")
+                TripCount(last30.size, compact)
             }
+            Column {
+                Caption("All time, km", Modifier.padding(bottom = 6.dp))
+                DistanceDrums(allTrips.sumOf { it.stats?.distanceMeters ?: 0.0 }, digits = 5, size = DrumSize.Small)
+            }
+            TripCount(allTrips.size, compact)
         }
+    }
+}
+
+@Composable
+private fun RecentTrips(
+    trips: List<Trip>?,
+    loadRoute: suspend (String) -> List<TrackSegment>,
+    onAllTrips: () -> Unit,
+    onOpenTrip: (String) -> Unit,
+    modifier: Modifier,
+) {
+    Column(modifier) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SectionTitle("Recent trips")
-            if (allTrips.isNotEmpty()) {
+            if (!trips.isNullOrEmpty()) {
                 KeyTray {
                     Key(onAllTrips, Modifier.height(36.dp)) {
                         Spacer(Modifier.width(12.dp))
@@ -147,27 +180,71 @@ internal fun DashboardContent(
                 }
             }
         }
-        if (trips != null && trips.isEmpty()) {
+        if (trips == null) return@Column
+        if (trips.isEmpty()) {
             Caption("Your trips appear here once you record or import one.", Modifier.padding(top = 8.dp))
         }
-        val recent = allTrips.take(RECENT_TRIPS)
-        recent.forEachIndexed { index, trip ->
+        FittingRows(trips.size, Modifier.weight(1f)) { index ->
+            val trip = trips[index]
             TripRow(
                 trip,
                 formatTripDate(trip, short = true),
                 loadRoute,
                 onClick = { onOpenTrip(trip.id) },
-                divider = index < recent.lastIndex,
+                modifier = if (index > 0) Modifier.topDivider() else Modifier,
+                divider = false,
             )
         }
     }
 }
 
+/** Shows as many whole rows from the start of a list as the height allows, and leaves out the rest. */
 @Composable
-private fun TripCount(count: Int) {
-    Column(Modifier.semantics(mergeDescendants = true) {}) {
-        Text(count.toString(), style = WheelType.PageTitle.copy(lineHeight = 34.sp))
-        Caption(if (count == 1) "trip" else "trips")
+private fun FittingRows(count: Int, modifier: Modifier, row: @Composable (Int) -> Unit) {
+    SubcomposeLayout(modifier.fillMaxWidth()) { constraints ->
+        val rowConstraints = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+        val rows = mutableListOf<Placeable>()
+        var used = 0
+        // Expect the next row to be as tall as the last one, to avoid loading a trip that will not fit.
+        while (rows.size < count && used + (rows.lastOrNull()?.height ?: 0) <= constraints.maxHeight) {
+            val index = rows.size
+            val next = subcompose(index) { row(index) }.first().measure(rowConstraints)
+            if (used + next.height > constraints.maxHeight) break
+            rows += next
+            used += next.height
+        }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            var y = 0
+            rows.forEach {
+                it.placeRelative(0, y)
+                y += it.height
+            }
+        }
+    }
+}
+
+private fun Modifier.topDivider() = drawWithContent {
+    drawContent()
+    drawLine(WheelColors.Divider, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+}
+
+/** A number of trips, with the word below it or, when [compact], beside it. */
+@Composable
+private fun TripCount(count: Int, compact: Boolean) {
+    val number = @Composable { modifier: Modifier ->
+        Text(count.toString(), modifier, style = WheelType.PageTitle.copy(lineHeight = 34.sp))
+    }
+    val noun = if (count == 1) "trip" else "trips"
+    if (compact) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(6.dp)) {
+            number(Modifier.alignByBaseline())
+            Caption(noun, Modifier.alignByBaseline())
+        }
+    } else {
+        Column(Modifier.semantics(mergeDescendants = true) {}) {
+            number(Modifier)
+            Caption(noun)
+        }
     }
 }
 

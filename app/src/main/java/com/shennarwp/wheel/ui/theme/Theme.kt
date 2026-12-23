@@ -28,7 +28,6 @@ object WheelColors {
     val Divider = Color(0xFF2A2D2F)
     val Lamp = Color(0xFF191B1D)
     val Track = Color(0xFF1B1E20)
-    val DrumBorder = Color(0xFF3A3E40)
     val Hub = Color(0xFF2B2E30)
     val HubBorder = Color(0xFF3E4244)
 

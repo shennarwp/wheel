@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,8 +16,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,14 +48,15 @@ import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SmallKeyText
 import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.components.TripRow
+import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.formatTripMonth
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.tripTitle
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 fun AllTripsScreen(
@@ -115,9 +119,16 @@ internal fun AllTripsContent(
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) { BackHeader(title, onBack) }
         error?.let { Caption(it, Modifier.padding(vertical = 6.dp), WheelColors.RedInk) }
         if (trips != null && trips.isEmpty()) Caption("No trips yet.", Modifier.padding(top = 12.dp))
-        LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
+        val columns = if (isLandscape()) 2 else 1
+        LazyVerticalGrid(
+            GridCells.Fixed(columns),
+            contentPadding = PaddingValues(bottom = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
             months.forEach { (month, monthTrips) ->
-                item(key = month) { SectionTitle(month, Modifier.padding(top = 6.dp, bottom = 2.dp)) }
+                item(key = month, span = { GridItemSpan(maxLineSpan) }) {
+                    SectionTitle(month, Modifier.padding(top = 6.dp, bottom = 2.dp))
+                }
                 itemsIndexed(monthTrips, key = { _, trip -> trip.id }) { index, trip ->
                     SwipeToDelete(onDelete = { deleting = trip }) { rowModifier ->
                         TripRow(
@@ -126,7 +137,7 @@ internal fun AllTripsContent(
                             loadRoute,
                             onClick = { onOpenTrip(trip.id) },
                             modifier = rowModifier,
-                            divider = index < monthTrips.lastIndex,
+                            divider = index / columns < monthTrips.lastIndex / columns,
                         )
                     }
                 }

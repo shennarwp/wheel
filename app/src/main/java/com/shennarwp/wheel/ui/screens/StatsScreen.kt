@@ -69,7 +69,23 @@ internal fun StatsContent(allTrips: List<Trip>?, vehicles: List<Vehicle>) {
         allTrips.orEmpty().filter { it.startUtcMs >= cutoff }
     }
 
+    val byWeekdayAndHour = remember(trips) {
+        val grid = List(7) { IntArray(24) }
+        trips.forEach { trip -> tripStart(trip).let { grid[it.dayOfWeek.value - 1][it.hour]++ } }
+        grid.map { it.toList() }
+    }
+
     WheelPage(
+        second = {
+            if (trips.isNotEmpty()) {
+                SectionTitle("Weekday", Modifier.padding(top = 18.dp, bottom = 8.dp))
+                WeekdayChart(byWeekdayAndHour.map { it.sum() })
+                SectionTitle("Weekday and hour", Modifier.padding(top = 18.dp, bottom = 10.dp))
+                WeekdayHourGrid(byWeekdayAndHour)
+                VehicleTotals(trips, vehicles)
+                Comparisons(trips)
+            }
+        },
         header = {
             Column {
                 PageTitle("Stats")
@@ -103,18 +119,7 @@ internal fun StatsContent(allTrips: List<Trip>?, vehicles: List<Vehicle>) {
             )
         }
         if (trips.isNotEmpty()) {
-            val byWeekdayAndHour = remember(trips) {
-                val grid = List(7) { IntArray(24) }
-                trips.forEach { trip -> tripStart(trip).let { grid[it.dayOfWeek.value - 1][it.hour]++ } }
-                grid.map { it.toList() }
-            }
             StartTimes(trips, byWeekdayAndHour)
-            SectionTitle("Weekday", Modifier.padding(top = 18.dp, bottom = 8.dp))
-            WeekdayChart(byWeekdayAndHour.map { it.sum() })
-            SectionTitle("Weekday and hour", Modifier.padding(top = 18.dp, bottom = 10.dp))
-            WeekdayHourGrid(byWeekdayAndHour)
-            VehicleTotals(trips, vehicles)
-            Comparisons(trips)
         }
     }
 }
@@ -170,14 +175,16 @@ private fun Comparisons(trips: List<Trip>) {
     val differences = trips.sortedBy { it.startUtcMs }.mapNotNull { trip ->
         val eta = trip.etaSeconds?.takeIf { it > 0 } ?: return@mapNotNull null
         val duration = trip.stats?.durationSeconds ?: return@mapNotNull null
-        (duration - eta) to (duration - eta) / eta * 100.0
+        (duration - eta) to eta
     }
     if (differences.isEmpty()) {
         waiting += "You against the ETA" to "No trips with an ETA yet."
     } else {
         SectionTitle("You against the ETA", Modifier.padding(top = 18.dp))
         ValueRow("Trips with an ETA", differences.size.toString())
-        val percent = String.format(Locale.ROOT, "%+.0f%%", differences.map { it.second }.average())
+        // From the totals, so that long trips count for more and the sign always matches the average time.
+        val share = differences.sumOf { it.first } / differences.sumOf { it.second } * 100.0
+        val percent = String.format(Locale.ROOT, "%+.0f%%", share)
         ValueRow(
             "Average difference",
             "${formatSignedDuration(differences.map { it.first }.average())} ($percent)",

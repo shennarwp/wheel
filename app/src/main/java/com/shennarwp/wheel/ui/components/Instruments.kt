@@ -28,6 +28,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.ui.theme.Arimo
 import com.shennarwp.wheel.ui.theme.GaugeFont
 import com.shennarwp.wheel.ui.theme.WheelColors
@@ -44,9 +45,17 @@ import kotlin.math.sin
 private const val GAUGE_TEXT_SCALE = 1.2f
 private const val GAUGE_DIGIT_HEIGHT = 0.632f
 
-/** How far needle shadows fall, as a share of the needle length. Two faint ones make a soft edge. */
-private val SHADOW_DEPTHS = listOf(0.025f, 0.045f)
-private val NeedleShadow = Color.Black.copy(alpha = 0.32f)
+/** How far shadows fall below needles and hubs. Like the keys, they are lit from straight above. */
+private val ShadowDrop = 6.dp
+
+/** Widths of the layers that build up a shadow, from its blurred edge in to its core. */
+private val ShadowLayers = listOf(5.dp, 3.dp, 1.5.dp, 0.dp)
+
+/** Four layers add up to about 0.6, between the shade on a key's lower edge and the one inside its well. */
+private val ShadowLayer = Color.Black.copy(alpha = 0.2f)
+
+/** The grey of the key faces, light enough for shadows to show on it. */
+private val DialFloor = Color(0xFF212527)
 
 /** Size of the dial floor inside its opening. The rest is the wall leading down to it. */
 private const val FLOOR_SCALE = 0.945f
@@ -60,6 +69,8 @@ internal class InstrumentScope(
 ) {
     /** Distance from the middle of a digit down to its baseline, as a share of the text size. */
     val digitCentre = if (gauge) GAUGE_DIGIT_HEIGHT * GAUGE_TEXT_SCALE / 2f else 0.36f
+
+    private val shadowDrop = with(draw) { ShadowDrop.toPx() }
 
     fun polar(cx: Float, cy: Float, radius: Float, angle: Float): Offset {
         val radians = Math.toRadians(angle.toDouble())
@@ -88,24 +99,70 @@ internal class InstrumentScope(
         color: Color = WheelColors.Amber,
         tail: Float = 0f,
     ) {
-        val path = Path().apply {
-            moveTo((cx - baseWidth / 2f) * unit, (cy + tail) * unit)
-            lineTo((cx - tipWidth / 2f) * unit, (cy - length) * unit)
-            lineTo((cx + tipWidth / 2f) * unit, (cy - length) * unit)
-            lineTo((cx + baseWidth / 2f) * unit, (cy + tail) * unit)
+        val pivot = Offset(cx * unit, cy * unit)
+        draw.translate(top = shadowDrop) {
+            rotate(angle, pivot) {
+                for (blur in ShadowLayers) {
+                    drawPath(needlePath(cx, cy, length, baseWidth, tipWidth, tail, blur.toPx() / 2f), ShadowLayer)
+                }
+            }
+        }
+        draw.rotate(angle, pivot) { drawPath(needlePath(cx, cy, length, baseWidth, tipWidth, tail), color) }
+    }
+
+    /** A needle pointing up, grown by [spread] pixels on every side. */
+    private fun needlePath(
+        cx: Float,
+        cy: Float,
+        length: Float,
+        baseWidth: Float,
+        tipWidth: Float,
+        tail: Float,
+        spread: Float = 0f,
+    ) = Path().apply {
+        val base = baseWidth / 2f * unit + spread
+        val tip = tipWidth / 2f * unit + spread
+        val bottom = (cy + tail) * unit + spread
+        val top = (cy - length) * unit - spread
+        moveTo(cx * unit - base, bottom)
+        lineTo(cx * unit - tip, top)
+        lineTo(cx * unit + tip, top)
+        lineTo(cx * unit + base, bottom)
+        close()
+    }
+
+    /** Diagonal amber stripes filling the part of a ring between two angles. */
+    fun hatch(cx: Float, cy: Float, outer: Float, length: Float, from: Float, to: Float, stripes: Int) {
+        val center = Offset(cx * unit, cy * unit)
+        val sweep = to - from
+        val block = Path().apply {
+            arcTo(Rect(center, outer * unit), from - 90f, sweep, forceMoveTo = true)
+            arcTo(Rect(center, (outer - length) * unit), to - 90f, -sweep, forceMoveTo = false)
             close()
         }
-        val pivot = Offset(cx * unit, cy * unit)
-        for (depth in SHADOW_DEPTHS) {
-            draw.translate(top = length * depth * unit) { rotate(angle, pivot) { drawPath(path, NeedleShadow) } }
+        // Each stripe drops by the length of the block on its way in, so the first ones start above it.
+        val height = Math.toRadians(sweep.toDouble()).toFloat() * outer
+        val step = (height + length) / (stripes + 2)
+        draw.clipPath(block) {
+            rotate((from + to) / 2f + 90f, center) {
+                for (index in 0..stripes + 2) {
+                    val y = cy - height / 2f - length + index * step
+                    drawLine(
+                        WheelColors.Amber,
+                        Offset((cx - outer) * unit, y * unit),
+                        Offset((cx - outer + length) * unit, (y + length) * unit),
+                        step * 0.36f * unit,
+                    )
+                }
+            }
         }
-        draw.rotate(angle, pivot) { drawPath(path, color) }
     }
 
     fun hub(cx: Float, cy: Float, radius: Float) {
         val center = Offset(cx * unit, cy * unit)
-        for (depth in SHADOW_DEPTHS) {
-            draw.drawCircle(NeedleShadow, radius * unit, center + Offset(0f, radius * depth * 5f * unit))
+        for (blur in ShadowLayers) {
+            val spread = with(draw) { blur.toPx() } / 2f
+            draw.drawCircle(ShadowLayer, radius * unit + spread, center + Offset(0f, shadowDrop))
         }
         draw.drawCircle(WheelColors.Hub, radius * unit, center)
         draw.drawCircle(WheelColors.HubBorder, radius * unit, center, style = Stroke(unit))
@@ -196,7 +253,7 @@ private fun DrawScope.drawRecess() {
         radius - lip / 2f,
         style = Stroke(lip),
     )
-    drawCircle(WheelColors.Panel, floor)
+    drawCircle(DialFloor, floor)
     clipPath(circlePath(floor)) {
         val shadow = floor * 1.12f
         drawCircle(
@@ -279,6 +336,15 @@ private const val SPEED_REST = -137f
 private fun speedAngle(kmh: Double): Float =
     ((kmh - 120.0) * SPEED_DEGREES_PER_KMH).toFloat().coerceIn(SPEED_REST, -SPEED_REST)
 
+/** The hatched amber block from 50 to 60 km/h, as on old Mercedes speedometers. Its ends are full-length ticks. */
+private fun InstrumentScope.townMark(cx: Float, cy: Float, outer: Float, length: Float, tickWidth: Float) {
+    val from = speedAngle(50.0)
+    val to = speedAngle(60.0)
+    tick(cx, cy, outer, length, from, tickWidth / 2f)
+    tick(cx, cy, outer, length, to, tickWidth)
+    hatch(cx, cy, outer - length * 0.05f, length * 0.9f, from + 1.4f, to - 1.9f, stripes = 5)
+}
+
 /** The main speedometer. The yellow marks show the speed thresholds from Settings. */
 @Composable
 fun Speedometer(
@@ -303,6 +369,7 @@ fun Speedometer(
             tick(175f, 175f, 166f, if (major) 22f else 14f, angle, if (major) 6f else 3f)
             if (major) scaleLabel(kmh.toString(), 175f, 175f, 113f, angle, 23f)
         }
+        townMark(175f, 175f, 166f, 22f, 6f)
         thresholdsKmh.filter { it in 20.0..220.0 }.forEach { threshold ->
             val angle = speedAngle(threshold)
             tick(175f, 175f, 141f, 9f, angle - 1.1f, 2f, WheelColors.Yellow)
@@ -336,6 +403,7 @@ fun CompactSpeedometer(speedKmh: Double, modifier: Modifier = Modifier) {
             tick(83f, 83f, 78f, if (major) 11f else if (kmh % 20 == 0) 8f else 5f, angle, if (major) 3.5f else 1.5f)
             if (major) scaleLabel(kmh.toString(), 83f, 83f, 52f, angle, 14f)
         }
+        townMark(83f, 83f, 78f, 11f, 3.5f)
         label("km/h", 83f, 141f, 13f)
         needle(83f, 83f, needle.value, 70f, 5f, 2.5f)
         hub(83f, 83f, 11f)

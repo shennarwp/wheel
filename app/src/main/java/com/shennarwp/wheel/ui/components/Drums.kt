@@ -65,18 +65,23 @@ fun CountDrums(count: Long, size: DrumSize, description: String, modifier: Modif
 @Composable
 private fun Drums(text: String, lastIsTenths: Boolean, size: DrumSize, description: String, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
-    val width = (size.cellWidth + 1.5.dp) * text.length + 1.dp
+    val rim = drumRim(size.cellHeight.value)
+    val width = size.cellWidth * text.length + 1.5.dp * (text.length - 1) + (rim * 2).dp
     Canvas(
         modifier
-            .size(width, size.cellHeight + 2.dp)
+            .size(width, size.cellHeight + (rim * 2).dp)
             .clearAndSetSemantics { contentDescription = description },
     ) {
         // Shrinks the drums where the full width does not fit.
         val instrument = InstrumentScope(this, measurer, this.size.width / width.value, gauge = true)
-        instrument.drums(text, lastIsTenths, 1f, 1f, size.cellWidth.value, size.cellHeight.value, size.textSize)
+        instrument.drums(text, lastIsTenths, rim, rim, size.cellWidth.value, size.cellHeight.value, size.textSize)
     }
 }
 
+/** Width of the wall around the drums, which sit below the panel. */
+private fun drumRim(cellHeight: Float) = (cellHeight * 0.09f).coerceAtMost(5f)
+
+/** Odometer drums behind a window cut into the panel. [left] and [top] are the corner of the first drum. */
 internal fun InstrumentScope.drums(
     text: String,
     lastIsTenths: Boolean,
@@ -86,19 +91,47 @@ internal fun InstrumentScope.drums(
     cellHeight: Float = DrumSize.Small.cellHeight.value,
     textSize: Float = DrumSize.Small.textSize,
 ) {
+    val rim = drumRim(cellHeight)
+    val width = text.length * (cellWidth + 1.5f) - 1.5f
+    val window = Offset((left - rim) * unit, (top - rim) * unit)
+    val windowSize = Size((width + 2 * rim) * unit, (cellHeight + 2 * rim) * unit)
+    val corner = CornerRadius(rim * 0.9f * unit)
+    // The wall is in shade at the top and catches the light at the bottom, like the wall around the dials.
+    draw.drawRoundRect(
+        Brush.verticalGradient(
+            0f to Color(0xFF020303),
+            0.6f to Color(0xFF141718),
+            1f to Color(0xFF565C5F),
+            startY = window.y,
+            endY = window.y + windowSize.height,
+        ),
+        window,
+        windowSize,
+        corner,
+    )
+    val opening = Offset(left * unit, top * unit)
+    val openingSize = Size(width * unit, cellHeight * unit)
+    draw.drawRect(Color.Black, opening, openingSize)
+
     text.forEachIndexed { index, digit ->
         val x = left + index * (cellWidth + 1.5f)
         val light = lastIsTenths && index == text.lastIndex
         val topLeft = Offset(x * unit, top * unit)
         val cell = Size(cellWidth * unit, cellHeight * unit)
-        val radius = CornerRadius(1.5f * unit)
-        draw.drawRoundRect(if (light) WheelColors.Ink else Color.Black, topLeft, cell, radius)
-        draw.drawRoundRect(
-            if (light) WheelColors.Ink else WheelColors.DrumBorder,
+        val middle = if (light) WheelColors.Ink else Color(0xFF1D2022)
+        val edge = if (light) Color(0xFF8E8D88) else Color(0xFF060707)
+        // Lighter in the middle, where the drum bulges towards you.
+        draw.drawRect(
+            Brush.verticalGradient(
+                0f to edge,
+                0.35f to middle,
+                0.7f to middle,
+                1f to edge,
+                startY = topLeft.y,
+                endY = topLeft.y + cell.height,
+            ),
             topLeft,
             cell,
-            radius,
-            style = Stroke(1f * unit),
         )
         label(
             text = digit.toString(),
@@ -109,6 +142,19 @@ internal fun InstrumentScope.drums(
             color = if (light) WheelColors.Background else WheelColors.Ink,
         )
     }
+
+    // The shadow of the upper edge falls across the digits.
+    draw.drawRect(
+        Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.85f),
+            0.4f to Color.Black.copy(alpha = 0.35f),
+            1f to Color.Transparent,
+            startY = opening.y,
+            endY = opening.y + openingSize.height * 0.42f,
+        ),
+        opening,
+        Size(openingSize.width, openingSize.height * 0.42f),
+    )
 }
 
 /**

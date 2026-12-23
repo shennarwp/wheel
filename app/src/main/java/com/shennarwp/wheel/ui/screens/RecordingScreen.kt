@@ -6,7 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -58,12 +60,13 @@ import com.shennarwp.wheel.ui.components.LiveMap
 import com.shennarwp.wheel.ui.components.SmallKeyText
 import com.shennarwp.wheel.ui.components.Speedometer
 import com.shennarwp.wheel.ui.components.StackedKey
+import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 private const val GPS_TIMEOUT_MS = 10_000L
 
@@ -178,7 +181,42 @@ internal fun RecordingContent(
     val distance = remember(status.liveSegments) { trackMeters(status.liveSegments) }
 
     Box(Modifier.fillMaxSize().background(WheelColors.Background)) {
-        if (showMap && status.isRecording) {
+        if (isLandscape()) {
+            Row(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val mapVisible = showMap && status.isRecording
+                if (mapVisible) {
+                    LiveMap(
+                        segments = status.liveSegments,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        keysModifier = Modifier.padding(end = 20.dp, bottom = 40.dp),
+                    )
+                } else {
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, top = 8.dp, bottom = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MainSpeedometer(status, setup, hasGps, distance)
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp)) {
+                    Box(Modifier.padding(horizontal = 20.dp)) {
+                        if (status.isRecording) StatusLamps(status, hasGps) else BackKey(onBack)
+                    }
+                    message?.let { Caption(it, Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), WheelColors.RedInk) }
+                    if (mapVisible) {
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.Center) {
+                            MapReadout(status, distance, elapsed)
+                        }
+                    } else {
+                        SmallDials(status, hasGps, elapsed, Modifier.weight(1f).padding(horizontal = 20.dp), shrink = true)
+                    }
+                    Footer(status, showMap, { showMap = !showMap }, onStart, onStop)
+                }
+            }
+        } else if (showMap && status.isRecording) {
             Column(Modifier.fillMaxSize()) {
                 LiveMap(
                     segments = status.liveSegments,
@@ -202,19 +240,30 @@ internal fun RecordingContent(
                 ) {
                     if (status.isRecording) StatusLamps(status, hasGps) else BackKey(onBack)
                     message?.let { Caption(it, Modifier.padding(top = 12.dp), WheelColors.RedInk) }
-                    Speedometer(
-                        speedKmh = if (hasGps) status.liveSpeedKmh else 0.0,
-                        tripMeters = distance,
-                        odometerKm = setup.odometerKm?.plus(distance / 1_000.0),
-                        thresholdsKmh = setup.thresholds.thresholdsKmh,
-                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    )
+                    MainSpeedometer(status, setup, hasGps, distance, Modifier.fillMaxWidth().padding(top = 12.dp))
                     SmallDials(status, hasGps, elapsed)
                 }
                 Footer(status, showMap, { showMap = !showMap }, onStart, onStop)
             }
         }
     }
+}
+
+@Composable
+private fun MainSpeedometer(
+    status: RecordingStatus,
+    setup: DialSetup,
+    hasGps: Boolean,
+    distance: Double,
+    modifier: Modifier = Modifier,
+) {
+    Speedometer(
+        speedKmh = if (hasGps) status.liveSpeedKmh else 0.0,
+        tripMeters = distance,
+        odometerKm = setup.odometerKm?.plus(distance / 1_000.0),
+        thresholdsKmh = setup.thresholds.thresholdsKmh,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -235,13 +284,21 @@ private fun StatusLamps(status: RecordingStatus, hasGps: Boolean) {
     }
 }
 
+/** Elevation and elapsed time. With [shrink] the dials give up width to fit the height they are given. */
 @Composable
-private fun SmallDials(status: RecordingStatus, hasGps: Boolean, elapsed: Long) {
+private fun SmallDials(
+    status: RecordingStatus,
+    hasGps: Boolean,
+    elapsed: Long,
+    modifier: Modifier = Modifier,
+    shrink: Boolean = false,
+) {
+    fun ColumnScope.dialSize() = if (shrink) Modifier.weight(1f, fill = false) else Modifier.fillMaxWidth()
     val accuracy = status.accuracyMeters.takeIf { hasGps }
     val elevation = status.elevationMeters.takeIf { hasGps }
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+    Row(modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            ElevationDial(elevation, accuracy, Modifier.fillMaxWidth())
+            ElevationDial(elevation, accuracy, dialSize())
             DialCaption(
                 when {
                     !status.isRecording -> "–"
@@ -258,7 +315,7 @@ private fun SmallDials(status: RecordingStatus, hasGps: Boolean, elapsed: Long) 
             )
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            ElapsedDial(elapsed, Modifier.fillMaxWidth())
+            ElapsedDial(elapsed, dialSize())
             DialCaption(formatDuration(elapsed.toDouble()), "Elapsed")
         }
     }

@@ -36,13 +36,13 @@ import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun BackupScreen(repository: WheelRepository, onBack: () -> Unit) {
@@ -163,7 +163,18 @@ internal fun BackupContent(
     onImportFuelio: () -> Unit,
     onBack: () -> Unit,
 ) {
-    WheelPage(header = { BackHeader("Backup and import", onBack) }) {
+    WheelPage(
+        header = { BackHeader("Backup and import", onBack) },
+        second = {
+            SectionTitle("Import from other apps", Modifier.padding(top = 28.dp))
+            LinkRow("GPX files", "One or more files, or a ZIP", onImportGpx, enabled = !busy)
+            LinkRow("Fuelio backup", "Vehicles and trip tracks", onImportFuelio, divider = false, enabled = !busy)
+            Caption(
+                "Trips you already have are skipped. Fuel and cost logs from Fuelio are not imported.",
+                Modifier.padding(top = 12.dp),
+            )
+        },
+    ) {
         message?.let { Caption(it, Modifier.padding(top = 16.dp), WheelColors.Ink) }
         SectionTitle("Backup", Modifier.padding(top = 18.dp))
         Caption("One ZIP file with your trips, vehicles and settings.", Modifier.padding(top = 4.dp, bottom = 12.dp))
@@ -171,13 +182,6 @@ internal fun BackupContent(
             StackedKey("Export backup", WheelIcons.Upload, onExport, Modifier.weight(1f), enabled = !busy)
             StackedKey("Restore backup", WheelIcons.Download, onRestore, Modifier.weight(1f), enabled = !busy)
         }
-        SectionTitle("Import from other apps", Modifier.padding(top = 28.dp))
-        LinkRow("GPX files", "One or more files, or a ZIP", onImportGpx, enabled = !busy)
-        LinkRow("Fuelio backup", "Vehicles and trip tracks", onImportFuelio, divider = false, enabled = !busy)
-        Caption(
-            "Trips you already have are skipped. Fuel and cost logs from Fuelio are not imported.",
-            Modifier.padding(top = 12.dp),
-        )
     }
 }
 

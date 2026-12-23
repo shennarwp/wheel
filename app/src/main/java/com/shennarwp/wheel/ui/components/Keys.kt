@@ -50,10 +50,28 @@ import androidx.compose.ui.unit.sp
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
 
-enum class KeyTone(val top: Color, val upper: Color, val lower: Color, val bottom: Color, val content: Color) {
-    Neutral(Color(0xFF3A3F43), Color(0xFF2C3033), Color(0xFF212527), Color(0xFF282C2F), WheelColors.Ink),
-    Primary(Color(0xFFFFB23F), Color(0xFFFF9F1C), Color(0xFFF29111), Color(0xFFF79A1A), WheelColors.OnAmber),
-    Danger(Color(0xFFDB3A20), Color(0xFFD3341B), Color(0xFFBF2C15), Color(0xFFC63018), Color.White),
+/** The face of a key from top to bottom, and the darker face it shows while held in. */
+enum class KeyTone(
+    val top: Color,
+    val upper: Color,
+    val lower: Color,
+    val bottom: Color,
+    val pressedTop: Color,
+    val pressedBottom: Color,
+    val content: Color,
+) {
+    Neutral(
+        Color(0xFF3A3F43), Color(0xFF2C3033), Color(0xFF212527), Color(0xFF282C2F),
+        Color(0xFF0E1011), Color(0xFF1D2022), WheelColors.Ink,
+    ),
+    Primary(
+        Color(0xFFFFB23F), Color(0xFFFF9F1C), Color(0xFFF29111), Color(0xFFF79A1A),
+        Color(0xFFB06A0A), Color(0xFFCC7E12), WheelColors.OnAmber,
+    ),
+    Danger(
+        Color(0xFFDB3A20), Color(0xFFD3341B), Color(0xFFBF2C15), Color(0xFFC63018),
+        Color(0xFF64160A), Color(0xFF86200F), Color.White,
+    ),
 }
 
 private val KeyShape = RoundedCornerShape(9.dp)
@@ -70,7 +88,7 @@ fun Modifier.well(shape: Shape = TrayShape): Modifier = this
 
 internal fun Modifier.keyFace(tone: KeyTone, pressed: Boolean): Modifier = drawBehind {
     if (pressed) {
-        drawRect(Brush.verticalGradient(listOf(Color(0xFF0E1011), Color(0xFF1D2022))))
+        drawRect(Brush.verticalGradient(listOf(tone.pressedTop, tone.pressedBottom)))
         drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), endY = 7.dp.toPx()))
     } else {
         drawRect(
@@ -119,7 +137,7 @@ fun Key(
     Row(
         modifier = modifier
             .clip(KeyShape)
-            .keyFace(tone, pressed && tone == KeyTone.Neutral)
+            .keyFace(tone, pressed)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(),
@@ -237,6 +255,30 @@ fun <T> SelectorKeys(
                 KeyLamp(isSelected)
             }
         }
+    }
+}
+
+/** A key for one of the app's tabs. Like a switch in Settings, it stays pressed in with its lamp lit while open. */
+@Composable
+fun TabKey(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Column(
+        modifier = modifier
+            .clip(KeyShape)
+            .keyFace(KeyTone.Neutral, selected || pressed)
+            .selectable(selected, interaction, ripple(), role = Role.Tab, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+        Text(
+            label,
+            style = if (selected) SmallKeyText else WheelType.Lamp,
+            color = if (selected) WheelColors.Amber else WheelColors.Ink,
+            maxLines = 1,
+        )
+        KeyLamp(selected)
     }
 }
 

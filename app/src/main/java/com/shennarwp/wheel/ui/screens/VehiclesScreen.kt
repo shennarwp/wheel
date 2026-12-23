@@ -6,8 +6,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,14 +55,15 @@ import com.shennarwp.wheel.ui.components.SwitchRow
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.VehiclePhoto
 import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
-import kotlinx.coroutines.launch
 import java.io.File
+import kotlinx.coroutines.launch
 
 /** A vehicle with what the vehicle screens show about it. */
 internal data class VehicleSummary(
@@ -160,52 +163,67 @@ private fun VehicleCard(
             .background(WheelColors.Panel)
             .border(1.dp, WheelColors.PanelBorder, shape),
     ) {
-        Column(Modifier.clickable(role = Role.Button) { onOpen(vehicle.id) }) {
-            if (summary.photo != null) {
-                VehiclePhoto(
-                    summary.photo,
-                    "Photo of ${formatVehicleName(vehicle)}",
-                    Modifier.fillMaxWidth().height(210.dp),
+        val openable = Modifier.clickable(role = Role.Button) { onOpen(vehicle.id) }
+        val description = "Photo of ${formatVehicleName(vehicle)}"
+        if (isLandscape()) {
+            Row(Modifier.height(IntrinsicSize.Min)) {
+                VehiclePhoto(summary.photo, description, Modifier.weight(1f).fillMaxHeight().then(openable))
+                Column(Modifier.weight(1f)) {
+                    VehicleFigures(summary, openable)
+                    HorizontalDivider(color = WheelColors.Divider)
+                    Box(Modifier.padding(horizontal = 20.dp)) { DefaultSwitch(summary, onDefaultChange) }
+                }
+            }
+        } else {
+            Column(openable) {
+                if (summary.photo != null) {
+                    VehiclePhoto(summary.photo, description, Modifier.fillMaxWidth().height(210.dp))
+                }
+                VehicleFigures(summary)
+            }
+            HorizontalDivider(color = WheelColors.Divider)
+            Box(Modifier.padding(horizontal = 20.dp)) { DefaultSwitch(summary, onDefaultChange) }
+        }
+    }
+}
+
+@Composable
+private fun VehicleFigures(summary: VehicleSummary, modifier: Modifier = Modifier) {
+    val vehicle = summary.vehicle
+    Column(modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                formatVehicleName(vehicle),
+                style = WheelType.Figure.copy(fontSize = 21.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(WheelIcons.Chevron, null, Modifier.size(20.dp), WheelColors.Muted)
+        }
+        makeAndYear(vehicle).takeIf { it.isNotEmpty() }?.let { Caption(it) }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column {
+                Caption("Odometer, km", Modifier.padding(bottom = 6.dp))
+                val km = wholeKilometres(vehicle)
+                CountDrums(km, DrumSize.Large, "$km km", digits = 6)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Caption("Trips", Modifier.padding(bottom = 6.dp))
+                CountDrums(
+                    summary.tripCount.toLong(),
+                    DrumSize.Large,
+                    formatCount(summary.tripCount, "trip"),
+                    digits = 2,
                 )
             }
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        formatVehicleName(vehicle),
-                        style = WheelType.Figure.copy(fontSize = 21.sp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(WheelIcons.Chevron, null, Modifier.size(20.dp), WheelColors.Muted)
-                }
-                makeAndYear(vehicle).takeIf { it.isNotEmpty() }?.let { Caption(it) }
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column {
-                        Caption("Odometer, km", Modifier.padding(bottom = 6.dp))
-                        val km = wholeKilometres(vehicle)
-                        CountDrums(km, DrumSize.Large, "$km km", digits = 6)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Caption("Trips", Modifier.padding(bottom = 6.dp))
-                        CountDrums(
-                            summary.tripCount.toLong(),
-                            DrumSize.Large,
-                            formatCount(summary.tripCount, "trip"),
-                            digits = 2,
-                        )
-                    }
-                }
-            }
         }
-        HorizontalDivider(color = WheelColors.Divider)
-        Box(Modifier.padding(horizontal = 20.dp)) { DefaultSwitch(summary, onDefaultChange) }
     }
 }
 
@@ -290,49 +308,42 @@ internal fun VehicleContent(
     var showPhotoSheet by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().background(WheelColors.Background)) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Box {
-                if (summary.photo != null) {
-                    VehiclePhoto(
-                        summary.photo,
-                        "Photo of ${formatVehicleName(vehicle)}",
-                        Modifier.fillMaxWidth().height(300.dp),
-                        photoVersion,
-                    )
-                }
-                Row(
-                    Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    BackKey(onBack)
-                    KeyTray {
-                        IconKey(WheelIcons.Camera, "Vehicle photo", { showPhotoSheet = true })
-                        IconKey(WheelIcons.Edit, "Edit vehicle", onEdit)
-                        IconKey(
-                            WheelIcons.Trash,
-                            "Delete vehicle",
-                            { showDelete = true },
-                            contentColor = WheelColors.RedInk,
-                        )
-                    }
-                }
-            }
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-                Text(formatVehicleName(vehicle), style = WheelType.TripTitle)
-                makeAndYear(vehicle).takeIf { it.isNotEmpty() }?.let { Caption(it) }
-                message?.let { Caption(it, Modifier.padding(top = 8.dp), WheelColors.RedInk) }
-                Caption("Odometer, km", Modifier.padding(top = 18.dp, bottom = 6.dp))
-                val km = wholeKilometres(vehicle)
-                CountDrums(km, DrumSize.Huge, "$km km", digits = 6)
-                Spacer(Modifier.height(14.dp))
-                ValueRow("Logged with Wheel", formatDistance(summary.meters))
-                ValueRow("Plate", vehicle.plate.ifBlank { "Not set" })
-                ValueRow("Fuel type", vehicle.fuelType.ifBlank { "Not set" })
-                if (vehicle.notes.isNotBlank()) ValueRow("Notes", vehicle.notes)
-                DefaultSwitch(summary) { _, isDefault -> onDefaultChange(isDefault) }
+    val description = "Photo of ${formatVehicleName(vehicle)}"
+    val keys = @Composable {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            BackKey(onBack)
+            KeyTray {
+                IconKey(WheelIcons.Camera, "Vehicle photo", { showPhotoSheet = true })
+                IconKey(WheelIcons.Edit, "Edit vehicle", onEdit)
+                IconKey(
+                    WheelIcons.Trash,
+                    "Delete vehicle",
+                    { showDelete = true },
+                    contentColor = WheelColors.RedInk,
+                )
             }
         }
+    }
+    val details = @Composable {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+            Text(formatVehicleName(vehicle), style = WheelType.TripTitle)
+            makeAndYear(vehicle).takeIf { it.isNotEmpty() }?.let { Caption(it) }
+            message?.let { Caption(it, Modifier.padding(top = 8.dp), WheelColors.RedInk) }
+            Caption("Odometer, km", Modifier.padding(top = 18.dp, bottom = 6.dp))
+            val km = wholeKilometres(vehicle)
+            CountDrums(km, DrumSize.Huge, "$km km", digits = 6)
+            Spacer(Modifier.height(14.dp))
+            ValueRow("Logged with Wheel", formatDistance(summary.meters))
+            ValueRow("Plate", vehicle.plate.ifBlank { "Not set" })
+            ValueRow("Fuel type", vehicle.fuelType.ifBlank { "Not set" })
+            if (vehicle.notes.isNotBlank()) ValueRow("Notes", vehicle.notes)
+            DefaultSwitch(summary) { _, isDefault -> onDefaultChange(isDefault) }
+        }
+    }
+    val showTrips = @Composable {
         KeyTray(
             Modifier
                 .navigationBarsPadding()
@@ -348,6 +359,32 @@ internal fun VehicleContent(
                 Icon(WheelIcons.Chevron, null, Modifier.size(22.dp))
                 Spacer(Modifier.width(14.dp))
             }
+        }
+    }
+
+    if (isLandscape()) {
+        Row(Modifier.fillMaxSize().background(WheelColors.Background)) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                VehiclePhoto(summary.photo, description, Modifier.fillMaxSize(), photoVersion)
+                keys()
+            }
+            Column(Modifier.weight(1f).statusBarsPadding()) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { details() }
+                showTrips()
+            }
+        }
+    } else {
+        Column(Modifier.fillMaxSize().background(WheelColors.Background)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                Box {
+                    if (summary.photo != null) {
+                        VehiclePhoto(summary.photo, description, Modifier.fillMaxWidth().height(300.dp), photoVersion)
+                    }
+                    keys()
+                }
+                details()
+            }
+            showTrips()
         }
     }
 

@@ -88,37 +88,40 @@ internal fun SettingsContent(
     onGps: () -> Unit,
     onBackup: () -> Unit,
 ) {
-    WheelPage(header = { PageTitle("Settings") }) {
+    WheelPage(
+        header = { PageTitle("Settings") },
+        second = {
+            SectionTitle("Speed thresholds, km/h", Modifier.padding(top = 8.dp, bottom = 10.dp))
+            val thresholds = settings.speedThresholds.thresholdsKmh
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = if (thresholds.size % 4 == 0) Arrangement.SpaceBetween else Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                maxItemsInEachRow = 4,
+            ) {
+                thresholds.indices.forEach { index ->
+                    fun neighbour(direction: Int): String? =
+                        stepThreshold(thresholds, index, direction)[index].takeIf { it != thresholds[index] }?.let(::plainNumber)
+                    Thumbwheel(
+                        description = "Speed threshold ${index + 1}, km/h",
+                        previous = neighbour(-1),
+                        current = plainNumber(thresholds[index]),
+                        next = neighbour(1),
+                        onStep = { onThresholdStep(index, it) },
+                    )
+                }
+            }
+
+            SectionTitle("Recording and data", Modifier.padding(top = 18.dp))
+            val sensitivity = if (settings.gpsFilter.sensitivity == GpsSensitivity.STRICT) "Strict" else "Normal"
+            LinkRow("GPS and maps", "$sensitivity sensitivity", onGps)
+            LinkRow("Backup and import", "ZIP, GPX or Fuelio", onBackup, divider = false)
+        },
+    ) {
         permissions()
         SectionTitle("Start automatically", Modifier.padding(top = 14.dp))
         TriggerSwitches(settings.triggers, onTriggers)
         LinkRow("Auto-stop", autoStopSummary(settings.triggers), onAutomatic, divider = false)
-
-        SectionTitle("Speed thresholds, km/h", Modifier.padding(top = 8.dp, bottom = 10.dp))
-        val thresholds = settings.speedThresholds.thresholdsKmh
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = if (thresholds.size % 4 == 0) Arrangement.SpaceBetween else Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            maxItemsInEachRow = 4,
-        ) {
-            thresholds.indices.forEach { index ->
-                fun neighbour(direction: Int): String? =
-                    stepThreshold(thresholds, index, direction)[index].takeIf { it != thresholds[index] }?.let(::plainNumber)
-                Thumbwheel(
-                    description = "Speed threshold ${index + 1}, km/h",
-                    previous = neighbour(-1),
-                    current = plainNumber(thresholds[index]),
-                    next = neighbour(1),
-                    onStep = { onThresholdStep(index, it) },
-                )
-            }
-        }
-
-        SectionTitle("Recording and data", Modifier.padding(top = 18.dp))
-        val sensitivity = if (settings.gpsFilter.sensitivity == GpsSensitivity.STRICT) "Strict" else "Normal"
-        LinkRow("GPS and maps", "$sensitivity sensitivity", onGps)
-        LinkRow("Backup and import", "ZIP, GPX or Fuelio", onBackup, divider = false)
     }
 }
 

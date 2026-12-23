@@ -151,7 +151,70 @@ internal fun AutomaticRecordingContent(
     onOpenAppInfo: () -> Unit,
     onBack: () -> Unit,
 ) {
-    WheelPage(header = { BackHeader("Automatic recording", onBack) }) {
+    WheelPage(
+        header = { BackHeader("Automatic recording", onBack) },
+        second = {
+            SectionTitle("Stop", Modifier.padding(top = 20.dp, bottom = 10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TimingWheel(
+                    "After disconnect",
+                    disconnectChoices,
+                    triggers.autoStopDelaySeconds,
+                    Modifier.weight(1f),
+                    read = { it.autoStopDelaySeconds },
+                    write = { settings, seconds -> settings.copy(autoStopDelaySeconds = seconds ?: 0) },
+                    onUpdate = onUpdate,
+                )
+                TimingWheel(
+                    "When stationary",
+                    stationaryChoices,
+                    triggers.stationaryStopSeconds,
+                    Modifier.weight(1f),
+                    read = { it.stationaryStopSeconds },
+                    write = { settings, seconds -> settings.copy(stationaryStopSeconds = seconds) },
+                    onUpdate = onUpdate,
+                )
+                TimingWheel(
+                    "Discard window",
+                    discardChoices,
+                    triggers.discardWindowSeconds,
+                    Modifier.weight(1f),
+                    read = { it.discardWindowSeconds },
+                    write = { settings, seconds -> settings.copy(discardWindowSeconds = seconds ?: 0) },
+                    onUpdate = onUpdate,
+                )
+            }
+
+            SectionTitle("Routines and automation", Modifier.padding(top = 20.dp))
+            Caption(
+                "In Samsung Routines, tap the Wheel widget, tile or shortcut. Other apps can open these links:",
+                Modifier.padding(top = 4.dp),
+            )
+            Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("wheel://record/start", "wheel://record/stop").forEach { link ->
+                    val shape = RoundedCornerShape(8.dp)
+                    Text(
+                        link,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(WheelColors.Well, shape)
+                            .border(1.dp, WheelColors.Divider, shape)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    )
+                }
+            }
+            Caption(
+                "If recording stops in the background, allow autostart in app info.",
+                Modifier.padding(top = 14.dp, bottom = 10.dp),
+            )
+            KeyTray(Modifier.fillMaxWidth()) {
+                LabelKey("Open app info", onOpenAppInfo, Modifier.weight(1f), height = 50.dp)
+            }
+        },
+    ) {
         SectionTitle("Start", Modifier.padding(top = 18.dp))
         TriggerSwitches(triggers, onTriggers)
         KeyTray(Modifier.fillMaxWidth().padding(top = 12.dp)) {
@@ -176,66 +239,6 @@ internal fun AutomaticRecordingContent(
             }
         }
         message?.let { Caption(it, Modifier.padding(top = 8.dp), WheelColors.Ink) }
-
-        SectionTitle("Stop", Modifier.padding(top = 20.dp, bottom = 10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TimingWheel(
-                "After disconnect",
-                disconnectChoices,
-                triggers.autoStopDelaySeconds,
-                Modifier.weight(1f),
-                read = { it.autoStopDelaySeconds },
-                write = { settings, seconds -> settings.copy(autoStopDelaySeconds = seconds ?: 0) },
-                onUpdate = onUpdate,
-            )
-            TimingWheel(
-                "When stationary",
-                stationaryChoices,
-                triggers.stationaryStopSeconds,
-                Modifier.weight(1f),
-                read = { it.stationaryStopSeconds },
-                write = { settings, seconds -> settings.copy(stationaryStopSeconds = seconds) },
-                onUpdate = onUpdate,
-            )
-            TimingWheel(
-                "Discard window",
-                discardChoices,
-                triggers.discardWindowSeconds,
-                Modifier.weight(1f),
-                read = { it.discardWindowSeconds },
-                write = { settings, seconds -> settings.copy(discardWindowSeconds = seconds ?: 0) },
-                onUpdate = onUpdate,
-            )
-        }
-
-        SectionTitle("Routines and automation", Modifier.padding(top = 20.dp))
-        Caption(
-            "In Samsung Routines, tap the Wheel widget, tile or shortcut. Other apps can open these links:",
-            Modifier.padding(top = 4.dp),
-        )
-        Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("wheel://record/start", "wheel://record/stop").forEach { link ->
-                val shape = RoundedCornerShape(8.dp)
-                Text(
-                    link,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(WheelColors.Well, shape)
-                        .border(1.dp, WheelColors.Divider, shape)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                )
-            }
-        }
-        Caption(
-            "If recording stops in the background, allow autostart in app info.",
-            Modifier.padding(top = 14.dp, bottom = 10.dp),
-        )
-        KeyTray(Modifier.fillMaxWidth()) {
-            LabelKey("Open app info", onOpenAppInfo, Modifier.weight(1f), height = 50.dp)
-        }
     }
 }
 

@@ -51,11 +51,11 @@ import com.shennarwp.wheel.ui.components.well
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
 
 private const val ODOMETER_DIGITS = 6
 
@@ -196,6 +196,27 @@ internal fun VehicleEditContent(
                 )
             }
         },
+        second = {
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    WheelTextField(
+                        "Year",
+                        year,
+                        { text -> year = text.filter(Char::isDigit).take(4) },
+                        Modifier.weight(0.65f),
+                        "Year",
+                        KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    WheelTextField("Plate", plate, { plate = it }, Modifier.weight(1f), "Plate")
+                    WheelTextField("Fuel type", fuelType, { fuelType = it }, Modifier.weight(1f), "Not set")
+                }
+                Column {
+                    Caption("Odometer, km", Modifier.padding(bottom = 6.dp))
+                    OdometerWheels(odometer, onChange = { change -> odometer = change(odometer) })
+                }
+                WheelTextField("Notes", notes, { notes = it }, placeholder = "Add a note", singleLine = false)
+            }
+        },
     ) {
         Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (photo == null) {
@@ -238,23 +259,6 @@ internal fun VehicleEditContent(
                 WheelTextField("Make", make, { make = it }, Modifier.weight(1f), "Make")
                 WheelTextField("Model", model, { model = it }, Modifier.weight(1f), "Model")
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                WheelTextField(
-                    "Year",
-                    year,
-                    { text -> year = text.filter(Char::isDigit).take(4) },
-                    Modifier.weight(0.65f),
-                    "Year",
-                    KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-                WheelTextField("Plate", plate, { plate = it }, Modifier.weight(1f), "Plate")
-                WheelTextField("Fuel type", fuelType, { fuelType = it }, Modifier.weight(1f), "Not set")
-            }
-            Column {
-                Caption("Odometer, km", Modifier.padding(bottom = 6.dp))
-                OdometerWheels(odometer, onChange = { change -> odometer = change(odometer) })
-            }
-            WheelTextField("Notes", notes, { notes = it }, placeholder = "Add a note", singleLine = false)
         }
     }
 

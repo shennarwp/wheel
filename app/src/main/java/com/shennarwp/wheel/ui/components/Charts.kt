@@ -1,11 +1,9 @@
 package com.shennarwp.wheel.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,11 +20,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -189,7 +189,7 @@ fun elevationChartSeries(
     points.takeIf { it.size >= 2 }
 }
 
-/** Time spent in each speed range. The longest one is amber. */
+/** Time spent in each speed range, as the sliders of an old Mercedes heater panel. The longest one is amber. */
 @Composable
 fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier) {
     val max = histogram.seconds.maxOrNull() ?: 0.0
@@ -197,7 +197,7 @@ fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier)
     Column(modifier) {
         histogram.seconds.forEachIndexed { index, seconds ->
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp).semantics(mergeDescendants = true) {},
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).semantics(mergeDescendants = true) {},
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -208,15 +208,11 @@ fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier)
                     maxLines = 1,
                     modifier = Modifier.widthIn(min = 64.dp),
                 )
-                Box(Modifier.weight(1f).height(12.dp).background(WheelColors.Track)) {
-                    val fraction = if (max > 0.0) (seconds / max).toFloat() else 0f
-                    Box(
-                        Modifier
-                            .fillMaxWidth(fraction)
-                            .height(12.dp)
-                            .background(if (index == busiest) WheelColors.Amber else WheelColors.Ink),
-                    )
-                }
+                HeaterSlider(
+                    fraction = if (max > 0.0) (seconds / max).toFloat() else 0f,
+                    color = if (index == busiest) WheelColors.Amber else WheelColors.Ink,
+                    modifier = Modifier.weight(1f),
+                )
                 Text(
                     formatDuration(seconds),
                     style = WheelType.RowBold,
@@ -225,6 +221,72 @@ fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier)
                 )
             }
         }
+    }
+}
+
+/** Widths of the marks under a slider, from min to max, relative to the gap between them. */
+private val SliderMarks = listOf(1f, 1f, 1f, 1f, 1.5f, 2.2f, 3.2f, 4.5f, 6f, 8f)
+
+/** A knob in a slot, above marks that grow longer towards the right and are lit up to the knob. */
+@Composable
+private fun HeaterSlider(fraction: Float, color: Color, modifier: Modifier) {
+    Canvas(modifier.height(38.dp)) {
+        val knob = Size(13.dp.toPx(), 25.dp.toPx())
+        val start = knob.width / 2
+        val travel = size.width - knob.width
+        val position = start + travel * fraction
+        val slotY = 13.5.dp.toPx()
+
+        val slot = Size(size.width, 8.dp.toPx())
+        val slotTop = Offset(0f, slotY - slot.height / 2)
+        val slotCorner = CornerRadius(2.dp.toPx())
+        drawRoundRect(WheelColors.Well, slotTop, slot, slotCorner)
+        drawRoundRect(
+            Brush.verticalGradient(
+                listOf(Color.Black, WheelColors.WellBorder.copy(alpha = 0.7f)),
+                startY = slotTop.y,
+                endY = slotTop.y + slot.height,
+            ),
+            slotTop,
+            slot,
+            slotCorner,
+            style = Stroke(1.dp.toPx()),
+        )
+
+        val gap = travel / (SliderMarks.sum() + SliderMarks.size - 1)
+        val markTop = 30.dp.toPx()
+        val markHeight = 5.dp.toPx()
+        fun marks(ink: Color) {
+            var x = start
+            SliderMarks.forEach { width ->
+                drawRect(ink, Offset(x, markTop), Size(width * gap, markHeight))
+                x += (width + 1) * gap
+            }
+        }
+        marks(WheelColors.PanelBorder)
+        clipRect(right = position) { marks(color) }
+
+        val knobTop = Offset(position - knob.width / 2, slotY - knob.height / 2)
+        val corner = CornerRadius(3.dp.toPx())
+        for (drop in listOf(1.dp, 2.dp, 3.dp)) {
+            drawRoundRect(Color.Black.copy(alpha = 0.3f), knobTop + Offset(0f, drop.toPx()), knob, corner)
+        }
+        drawRoundRect(
+            Brush.verticalGradient(
+                0f to KeyTone.Neutral.top,
+                0.49f to KeyTone.Neutral.upper,
+                0.51f to KeyTone.Neutral.lower,
+                1f to KeyTone.Neutral.bottom,
+                startY = knobTop.y,
+                endY = knobTop.y + knob.height,
+            ),
+            knobTop,
+            knob,
+            corner,
+        )
+        drawRoundRect(WheelColors.WellBorder, knobTop, knob, corner, style = Stroke(1.dp.toPx()))
+        val line = 2.dp.toPx()
+        drawRect(color, Offset(position - line / 2, slotY - 7.dp.toPx()), Size(line, 14.dp.toPx()))
     }
 }
 

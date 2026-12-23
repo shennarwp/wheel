@@ -43,10 +43,10 @@ import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 /** State of the offline speed limit data. [bytes] is null while nothing is downloaded. */
 internal data class SpeedLimitData(
@@ -124,7 +124,21 @@ internal fun GpsContent(
     var choosingVehicle by remember { mutableStateOf(false) }
     val filter = settings.gpsFilter
 
-    WheelPage(header = { BackHeader("GPS and maps", onBack) }) {
+    WheelPage(
+        header = { BackHeader("GPS and maps", onBack) },
+        second = {
+            SectionTitle("Speed limit data", Modifier.padding(top = 18.dp, bottom = 8.dp))
+            SpeedLimitSection(data, onDownload, onDeleteData)
+
+            SectionTitle("Defaults", Modifier.padding(top = 18.dp))
+            LinkRow(
+                title = "Default vehicle",
+                subtitle = vehicles.firstOrNull { it.id == settings.defaultVehicleId }?.let(::formatVehicleName) ?: "Not set",
+                onClick = { choosingVehicle = true },
+                divider = false,
+            )
+        },
+    ) {
         SectionTitle("GPS sensitivity", Modifier.padding(top = 18.dp, bottom = 10.dp))
         SelectorKeys(
             listOf(GpsSensitivity.NORMAL to "Normal", GpsSensitivity.STRICT to "Strict"),
@@ -133,25 +147,8 @@ internal fun GpsContent(
             Modifier.fillMaxWidth().padding(bottom = 8.dp),
         )
         ValueRow("Accuracy", "${filter.accMaxMeters.toInt()} m or better")
-        ValueRow("Highest speed", "${filter.maxSpeedKmh.toInt()} km/h")
-        ValueRow("Counts as a gap after", "${filter.gapSeconds.toInt()} s")
-        ValueRow("Mock locations", if (filter.rejectMock) "Rejected" else "Accepted", divider = false)
-
-        SectionTitle("Speed limit data", Modifier.padding(top = 18.dp, bottom = 8.dp))
-        SpeedLimitSection(data, onDownload, onDeleteData)
-
-        SectionTitle("Defaults", Modifier.padding(top = 18.dp))
-        ValueRow("Map provider", "Google")
-        LinkRow(
-            title = "Default vehicle",
-            subtitle = vehicles.firstOrNull { it.id == settings.defaultVehicleId }?.let(::formatVehicleName) ?: "Not set",
-            onClick = { choosingVehicle = true },
-            divider = false,
-        )
-        Caption(
-            "Routing and address lookup send each trip’s start and end points to Google Maps Platform.",
-            Modifier.padding(top = 14.dp),
-        )
+        ValueRow("Ignore GPS jumps above", "${filter.maxSpeedKmh.toInt()} km/h")
+        ValueRow("Counts as a gap after", "${filter.gapSeconds.toInt()} s", divider = false)
     }
 
     if (choosingVehicle) {

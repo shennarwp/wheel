@@ -63,7 +63,6 @@ import com.shennarwp.wheel.ui.components.buildReplayTimeline
 import com.shennarwp.wheel.ui.components.elevationChartSeries
 import com.shennarwp.wheel.ui.components.replayFrameAt
 import com.shennarwp.wheel.ui.components.speedChartSeries
-import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatGpxFileName
@@ -75,11 +74,11 @@ import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 import com.shennarwp.wheel.ui.tripTitle
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 @Composable
 fun TripDetailScreen(
@@ -200,6 +199,16 @@ internal fun TripDetailContent(
 
     WheelPage(
         scrollState = scrollState,
+        second = {
+            SectionTitle("Speed, km/h", Modifier.padding(top = 12.dp, bottom = 4.dp))
+            TimeChart(speedSeries, "Speed over trip time", fixedMinY = 0.0, cursorX = frame?.realSeconds)
+            SectionTitle("Elevation, m", Modifier.padding(top = 16.dp, bottom = 4.dp))
+            TimeChart(elevationSeries, "Elevation over trip time", cursorX = frame?.realSeconds)
+            SectionTitle("Time by speed, km/h", Modifier.padding(top = 16.dp))
+            SpeedBuckets(stats.timeInSpeedBuckets, Modifier.padding(top = 4.dp))
+            TripDetails(trip, stats, vehicles)
+            OverspeedDetails(trip)
+        },
         header = {
             if (titleHidden) {
                 BackHeader(tripTitle(trip), onBack) {
@@ -280,14 +289,6 @@ internal fun TripDetailContent(
                 ValueRow("Descent", "${stats.elevationLossMeters.toInt()} m", divider = false)
             }
         }
-        SectionTitle("Speed, km/h", Modifier.padding(top = 12.dp, bottom = 4.dp))
-        TimeChart(speedSeries, "Speed over trip time", fixedMinY = 0.0, cursorX = frame?.realSeconds)
-        SectionTitle("Elevation, m", Modifier.padding(top = 16.dp, bottom = 4.dp))
-        TimeChart(elevationSeries, "Elevation over trip time", cursorX = frame?.realSeconds)
-        SectionTitle("Time by speed, km/h", Modifier.padding(top = 16.dp))
-        SpeedBuckets(stats.timeInSpeedBuckets, Modifier.padding(top = 4.dp))
-        TripDetails(trip, stats, vehicles)
-        OverspeedDetails(trip)
     }
 
     when (panel) {
@@ -398,20 +399,13 @@ private fun TripDetails(trip: Trip, stats: TripStats, vehicles: List<Vehicle>) {
     ValueRow("Vehicle", vehicle)
     val eta = trip.etaSeconds
     if (eta == null) {
-        ValueRow("ETA", "Not computed")
+        ValueRow("ETA", "Not computed", divider = false)
     } else {
         ValueRow("ETA", formatDuration(eta.toDouble()))
         val difference = stats.durationSeconds - eta
         val percent = if (eta > 0) String.format(Locale.ROOT, " (%+.0f%%)", difference / eta * 100.0) else ""
-        ValueRow("Against the ETA", formatSignedDuration(difference) + percent)
+        ValueRow("Against the ETA", formatSignedDuration(difference) + percent, divider = false)
     }
-    ValueRow("GPS track", "${formatCount(stats.pointCount, "point")}, ${formatCount(stats.segmentCount, "segment")}")
-    ValueRow("GPS gaps", trip.anomalies.gaps.size.toString())
-    val mock = trip.anomalies.mockRejected
-    val fastest = trip.anomalies.maxImpliedRejectedKmh
-    ValueRow("Rejected points", trip.anomalies.droppedOutliers.toString(), divider = mock > 0 || fastest != null)
-    if (mock > 0) ValueRow("Rejected mock locations", mock.toString(), divider = fastest != null)
-    if (fastest != null) ValueRow("Fastest rejected jump", formatSpeed(fastest), divider = false)
 }
 
 @Composable
