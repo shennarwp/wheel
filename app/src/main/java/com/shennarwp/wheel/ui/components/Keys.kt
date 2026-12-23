@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -36,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -47,35 +49,60 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.shennarwp.wheel.ui.theme.ByDesign
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
 
 /** The face of a key from top to bottom, and the darker face it shows while held in. */
-enum class KeyTone(
+class KeyFace(
     val top: Color,
     val upper: Color,
     val lower: Color,
     val bottom: Color,
     val pressedTop: Color,
     val pressedBottom: Color,
-    val content: Color,
-) {
-    Neutral(
-        Color(0xFF3A3F43), Color(0xFF2C3033), Color(0xFF212527), Color(0xFF282C2F),
-        Color(0xFF0E1011), Color(0xFF1D2022), WheelColors.Ink,
-    ),
+)
+
+private val DarkFace = KeyFace(
+    Color(0xFF3A3F43), Color(0xFF2C3033), Color(0xFF212527), Color(0xFF282C2F),
+    Color(0xFF0E1011), Color(0xFF1D2022),
+)
+
+/** W204 keys are all dark. Only their symbols are coloured. */
+private val W204Face = KeyFace(
+    Color(0xFF393D41), Color(0xFF2B2F32), Color(0xFF232629), Color(0xFF1C1F21),
+    Color(0xFF0B0C0D), Color(0xFF191B1D),
+)
+
+enum class KeyTone(private val w201Face: KeyFace) {
+    Neutral(DarkFace),
     Primary(
-        Color(0xFFFFB23F), Color(0xFFFF9F1C), Color(0xFFF29111), Color(0xFFF79A1A),
-        Color(0xFFB06A0A), Color(0xFFCC7E12), WheelColors.OnAmber,
+        KeyFace(
+            Color(0xFFFFB23F), Color(0xFFFF9F1C), Color(0xFFF29111), Color(0xFFF79A1A),
+            Color(0xFFB06A0A), Color(0xFFCC7E12),
+        ),
     ),
     Danger(
-        Color(0xFFDB3A20), Color(0xFFD3341B), Color(0xFFBF2C15), Color(0xFFC63018),
-        Color(0xFF64160A), Color(0xFF86200F), Color.White,
+        KeyFace(
+            Color(0xFFDB3A20), Color(0xFFD3341B), Color(0xFFBF2C15), Color(0xFFC63018),
+            Color(0xFF64160A), Color(0xFF86200F),
+        ),
     ),
+    ;
+
+    val face: KeyFace get() = if (ClusterStyle.isW204) W204Face else w201Face
+
+    val content: Color
+        get() = when (this) {
+            Neutral -> WheelColors.Ink
+            Primary -> if (ClusterStyle.isW204) WheelColors.Amber else WheelColors.OnAmber
+            Danger -> if (ClusterStyle.isW204) WheelColors.Red else Color.White
+        }
 }
 
-private val KeyShape = RoundedCornerShape(9.dp)
-private val TrayShape = RoundedCornerShape(13.dp)
+private val KeyShape: Shape by ByDesign(RoundedCornerShape(9.dp), RectangleShape)
+private val TrayShape: Shape by ByDesign(RoundedCornerShape(13.dp), RoundedCornerShape(4.dp))
 
 /** The dark recess that keys sit in. */
 fun Modifier.well(shape: Shape = TrayShape): Modifier = this
@@ -88,15 +115,15 @@ fun Modifier.well(shape: Shape = TrayShape): Modifier = this
 
 internal fun Modifier.keyFace(tone: KeyTone, pressed: Boolean): Modifier = drawBehind {
     if (pressed) {
-        drawRect(Brush.verticalGradient(listOf(tone.pressedTop, tone.pressedBottom)))
+        drawRect(Brush.verticalGradient(listOf(tone.face.pressedTop, tone.face.pressedBottom)))
         drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), endY = 7.dp.toPx()))
     } else {
         drawRect(
             Brush.verticalGradient(
-                0f to tone.top,
-                0.49f to tone.upper,
-                0.51f to tone.lower,
-                1f to tone.bottom,
+                0f to tone.face.top,
+                0.49f to tone.face.upper,
+                0.51f to tone.face.lower,
+                1f to tone.face.bottom,
             ),
         )
         drawRect(Color.White.copy(alpha = 0.22f), size = Size(size.width, 1.dp.toPx()))
@@ -116,10 +143,20 @@ internal fun Modifier.keyFace(tone: KeyTone, pressed: Boolean): Modifier = drawB
 @Composable
 fun KeyTray(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(
-        modifier = modifier.well().padding(4.dp),
+        modifier = if (ClusterStyle.isW204) modifier.chromeBar() else modifier.well().padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         content = content,
     )
+}
+
+/** Holds [IconKey]s: a tray, or loose round buttons in the W204 design. */
+@Composable
+fun IconKeyTray(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    if (ClusterStyle.isW204) {
+        Row(modifier, Arrangement.spacedBy(10.dp), content = content)
+    } else {
+        KeyTray(modifier, content)
+    }
 }
 
 @Composable
@@ -130,13 +167,14 @@ fun Key(
     contentColor: Color = tone.content,
     enabled: Boolean = true,
     description: String? = null,
+    shape: Shape = KeyShape,
     content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Row(
         modifier = modifier
-            .clip(KeyShape)
+            .clip(shape)
             .keyFace(tone, pressed)
             .clickable(
                 interactionSource = interaction,
@@ -212,7 +250,9 @@ fun IconKey(
     contentColor: Color = tone.content,
     enabled: Boolean = true,
 ) {
-    Key(onClick, modifier.size(width, height), tone, contentColor, enabled, description) {
+    val w204 = ClusterStyle.isW204
+    val frame = if (w204) modifier.size(50.dp).roundKeyFrame() else modifier.size(width, height)
+    Key(onClick, frame, tone, contentColor, enabled, description, if (w204) CircleShape else KeyShape) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
     }
 }
@@ -245,14 +285,15 @@ fun <T> SelectorKeys(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
             ) {
+                if (ClusterStyle.isW204) KeyLamp(isSelected)
                 Text(
                     label,
                     style = if (isSelected) WheelType.RowBold else WheelType.Row,
-                    color = if (isSelected) WheelColors.Amber else WheelColors.Ink,
+                    color = selectableInk(isSelected),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                KeyLamp(isSelected)
+                if (!ClusterStyle.isW204) KeyLamp(isSelected)
             }
         }
     }
@@ -271,22 +312,28 @@ fun TabKey(label: String, icon: ImageVector, selected: Boolean, onClick: () -> U
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
-        Text(
-            label,
-            style = if (selected) SmallKeyText else WheelType.Lamp,
-            color = if (selected) WheelColors.Amber else WheelColors.Ink,
-            maxLines = 1,
-        )
-        KeyLamp(selected)
+        val w204 = ClusterStyle.isW204
+        val ink = selectableInk(selected)
+        if (w204) KeyLamp(selected)
+        Icon(icon, contentDescription = null, Modifier.size(24.dp), if (w204) ink else LocalContentColor.current)
+        Text(label, style = if (selected) SmallKeyText else WheelType.Lamp, color = ink, maxLines = 1)
+        if (!w204) KeyLamp(selected)
     }
 }
+
+/** Label of a key that stays pressed in while selected. W204 keys leave the amber to the lamp. */
+private fun selectableInk(selected: Boolean): Color = when {
+    ClusterStyle.isW204 -> if (selected) WheelColors.Ink else WheelColors.Muted
+    else -> if (selected) WheelColors.Amber else WheelColors.Ink
+}
+
+private val UnlitLamp by ByDesign(Color(0xFF0A0B0C), Color(0xFF45494C))
 
 @Composable
 internal fun KeyLamp(lit: Boolean) {
     Box(
         Modifier
-            .size(16.dp, 4.dp)
+            .size(if (ClusterStyle.isW204) 20.dp else 16.dp, 4.dp)
             .drawBehind {
                 if (lit) {
                     val glow = 6.dp.toPx()
@@ -298,12 +345,12 @@ internal fun KeyLamp(lit: Boolean) {
                     )
                 }
                 drawRoundRect(
-                    color = if (lit) WheelColors.Amber else Color(0xFF0A0B0C),
+                    color = if (lit) WheelColors.Amber else UnlitLamp,
                     cornerRadius = CornerRadius(2.dp.toPx()),
                 )
             },
     )
 }
 
-val LargeKeyText = WheelType.BodyBold.copy(fontSize = 18.sp)
-val SmallKeyText = WheelType.Lamp.copy(fontWeight = FontWeight.Bold)
+val LargeKeyText get() = WheelType.BodyBold.copy(fontSize = 18.sp)
+val SmallKeyText get() = WheelType.Lamp.copy(fontWeight = FontWeight.Bold)

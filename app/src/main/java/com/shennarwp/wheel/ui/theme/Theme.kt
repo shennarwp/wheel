@@ -7,6 +7,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -16,35 +17,35 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.shennarwp.wheel.R
 
-/** Colours of the instrument cluster. The design is dark only, like the dashboard it is modelled on. */
+/** Colours of the instrument clusters. Both designs are dark only, like the dashboards they are modelled on. */
 object WheelColors {
-    val Background = Color(0xFF0C0D0E)
-    val Panel = Color(0xFF131516)
-    val PanelBorder = Color(0xFF34383A)
-    val Tile = Color(0xFF17191B)
-    val Well = Color(0xFF030404)
-    val WellBorder = Color(0xFF6A6F72)
-    val Strip = Color(0xFF050606)
-    val Divider = Color(0xFF2A2D2F)
-    val Lamp = Color(0xFF191B1D)
-    val Track = Color(0xFF1B1E20)
+    val Background by ByDesign(Color(0xFF0C0D0E), Color(0xFF1C1E20))
+    val Panel by ByDesign(Color(0xFF131516), Color(0xFF202326))
+    val PanelBorder by ByDesign(Color(0xFF34383A), Color(0xFF3A3E41))
+    val Tile by ByDesign(Color(0xFF17191B), Color(0xFF0A0B0C))
+    val Well by ByDesign(Color(0xFF030404), Color(0xFF050506))
+    val WellBorder by ByDesign(Color(0xFF6A6F72), Color(0xFF5A5F63))
+    val Strip by ByDesign(Color(0xFF050606), Color(0xFF070809))
+    val Divider by ByDesign(Color(0xFF2A2D2F), Color(0xFF35383B))
+    val Lamp by ByDesign(Color(0xFF191B1D), Color.Transparent)
+    val Track by ByDesign(Color(0xFF1B1E20), Color(0xFF2C3033))
     val Hub = Color(0xFF2B2E30)
     val HubBorder = Color(0xFF3E4244)
 
-    val Ink = Color(0xFFF4F3EE)
-    val Muted = Color(0xFFA9ADAC)
+    val Ink by ByDesign(Color(0xFFF4F3EE), Color(0xFFF2F2EE))
+    val Muted by ByDesign(Color(0xFFA9ADAC), Color(0xFFA7AAAC))
     val WheelInk = Color(0xFFC9CDCC)
 
-    val Amber = Color(0xFFFF9F1C)
-    val AmberDim = Color(0xFF2A1E0B)
+    val Amber by ByDesign(Color(0xFFFF9F1C), Color(0xFFFF8A1E))
+    val AmberDim by ByDesign(Color(0xFF2A1E0B), Color.Transparent)
     val OnAmber = Color(0xFF171003)
-    val Green = Color(0xFF7FD08A)
-    val GreenDim = Color(0xFF10231A)
-    val Red = Color(0xFFFF6B52)
-    val RedDim = Color(0xFF2B100B)
-    val RedInk = Color(0xFFFF7A63)
+    val Green by ByDesign(Color(0xFF7FD08A), Color(0xFF6FD08A))
+    val GreenDim by ByDesign(Color(0xFF10231A), Color.Transparent)
+    val Red by ByDesign(Color(0xFFFF6B52), Color(0xFFFF5A4A))
+    val RedDim by ByDesign(Color(0xFF2B100B), Color.Transparent)
+    val RedInk by ByDesign(Color(0xFFFF7A63), Color(0xFFFF5A4A))
     val RedZone = Color(0xFFE5482F)
-    val Yellow = Color(0xFFF2C62E)
+    val Yellow by ByDesign(Color(0xFFF2C62E), Color(0xFFFF8A1E))
 }
 
 val Arimo = FontFamily(
@@ -55,29 +56,59 @@ val Arimo = FontFamily(
 /** Lettering of the dials and odometer drums, after old Mercedes instrument clusters. It has a single weight. */
 val GaugeFont = FontFamily(Font(R.font.accidental_presidency))
 
+private val Barlow = FontFamily(
+    Font(R.font.barlow_regular, FontWeight.Normal),
+    Font(R.font.barlow_semibold, FontWeight.Bold),
+)
+
+/** Lettering of the W204 dials. */
+val DialFont = FontFamily(Font(R.font.barlow_semi_condensed_medium_italic))
+val DialUnitFont = FontFamily(Font(R.font.barlow_semi_condensed_medium))
+
+/** Lettering of the W204 display. */
+val DisplayFont = FontFamily(Font(R.font.dotgothic16))
+
+val TextFont by ByDesign(Arimo, Barlow)
+
 object WheelType {
+    private val styles by ByDesign(WheelTextStyles(Arimo), WheelTextStyles(Barlow))
+
+    val PageTitle get() = styles.pageTitle
+    val TripTitle get() = styles.tripTitle
+    val ScreenTitle get() = styles.screenTitle
+    val Figure get() = styles.figure
+    val Section get() = styles.section
+    val Body get() = styles.body
+    val BodyBold get() = styles.bodyBold
+    val Row get() = styles.row
+    val RowBold get() = styles.rowBold
+    val Caption get() = styles.caption
+    val Lamp get() = styles.lamp
+}
+
+private class WheelTextStyles(private val family: FontFamily) {
     private fun style(size: TextUnit, line: TextUnit, weight: FontWeight = FontWeight.Normal) = TextStyle(
-        fontFamily = Arimo,
+        fontFamily = family,
         fontSize = size,
         lineHeight = line,
         fontWeight = weight,
         fontFeatureSettings = "tnum",
     )
 
-    val PageTitle = style(28.sp, 48.sp, FontWeight.Bold).copy(letterSpacing = (-0.3).sp)
-    val TripTitle = style(26.sp, 32.sp, FontWeight.Bold)
-    val ScreenTitle = style(24.sp, 32.sp, FontWeight.Bold)
-    val Figure = style(22.sp, 28.sp, FontWeight.Bold)
-    val Section = style(16.sp, 24.sp, FontWeight.Bold)
-    val Body = style(16.sp, 22.sp)
-    val BodyBold = style(16.sp, 22.sp, FontWeight.Bold)
-    val Row = style(15.sp, 20.sp)
-    val RowBold = style(15.sp, 20.sp, FontWeight.Bold)
-    val Caption = style(14.sp, 20.sp)
-    val Lamp = style(13.sp, 16.sp)
+    val pageTitle = style(28.sp, 48.sp, FontWeight.Bold).copy(letterSpacing = (-0.3).sp)
+    val tripTitle = style(26.sp, 32.sp, FontWeight.Bold)
+    val screenTitle = style(24.sp, 32.sp, FontWeight.Bold)
+    val figure = style(22.sp, 28.sp, FontWeight.Bold)
+    val section = style(16.sp, 24.sp, FontWeight.Bold)
+    val body = style(16.sp, 22.sp)
+    val bodyBold = style(16.sp, 22.sp, FontWeight.Bold)
+    val row = style(15.sp, 20.sp)
+    val rowBold = style(15.sp, 20.sp, FontWeight.Bold)
+    val caption = style(14.sp, 20.sp)
+    val lamp = style(13.sp, 16.sp)
 }
 
-private val ClusterColorScheme = darkColorScheme(
+private fun clusterColorScheme() = darkColorScheme(
     primary = WheelColors.Amber,
     onPrimary = WheelColors.OnAmber,
     secondary = WheelColors.Amber,
@@ -92,7 +123,7 @@ private val ClusterColorScheme = darkColorScheme(
     error = WheelColors.RedInk,
 )
 
-private val ClusterTypography = Typography(
+private fun clusterTypography() = Typography(
     bodyLarge = WheelType.Body,
     bodyMedium = WheelType.Row,
     bodySmall = WheelType.Caption,
@@ -100,7 +131,8 @@ private val ClusterTypography = Typography(
 
 @Composable
 fun WheelTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = ClusterColorScheme, typography = ClusterTypography) {
+    val design = ClusterStyle.design
+    MaterialTheme(remember(design) { clusterColorScheme() }, typography = remember(design) { clusterTypography() }) {
         CompositionLocalProvider(LocalContentColor provides WheelColors.Ink) {
             ProvideTextStyle(WheelType.Body, content)
         }

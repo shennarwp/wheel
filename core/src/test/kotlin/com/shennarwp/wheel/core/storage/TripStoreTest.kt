@@ -2,6 +2,7 @@ package com.shennarwp.wheel.core.storage
 
 import com.shennarwp.wheel.core.TestTracks.point
 import com.shennarwp.wheel.core.model.AppSettings
+import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GpsFilterSettings
 import com.shennarwp.wheel.core.model.GpsSensitivity
 import com.shennarwp.wheel.core.model.SpeedThresholds
@@ -486,5 +487,15 @@ class TripStoreTest {
         assertEquals(points.first().lat, preview.first().lat)
         assertEquals(points.last().lat, preview.last().lat)
         assertEquals(emptyList(), store.loadRoutePreview("missing"))
+    }
+
+    @Test
+    fun keepsTheDesignAndDefaultsToTheFirstOne() {
+        val store = newStore("store-design")
+        assertEquals(ClusterDesign.W201, store.loadSettings().design)
+        store.saveSettings(AppSettings(design = ClusterDesign.W204))
+        assertEquals(ClusterDesign.W204, store.loadSettings().design)
+        // Settings saved before there was a choice.
+        assertEquals(ClusterDesign.W201, JsonCodec.decodeSettings("""{"schemaVersion":1}""").design)
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import java.util.Locale
 import kotlin.math.PI
@@ -44,15 +46,20 @@ enum class DrumSize(val cellWidth: Dp, val cellHeight: Dp, val textSize: Float) 
     Huge(56.dp, 74.dp, 54f),
 }
 
-/** Kilometres with one decimal; the white drum shows the tenths. */
+/** Kilometres with one decimal; the white drum shows the tenths. The W204 shows them on a small display. */
 @Composable
 fun DistanceDrums(meters: Double, digits: Int, size: DrumSize, modifier: Modifier = Modifier) {
     val tenths = (meters / 100.0).roundToLong().coerceAtLeast(0L)
+    val description = String.format(Locale.ROOT, "%.1f km", tenths / 10.0)
+    if (ClusterStyle.isW204) {
+        Readout(description, if (size == DrumSize.Small) 18f else 24f, description, modifier)
+        return
+    }
     Drums(
         text = tenths.toString().padStart(digits, '0'),
         lastIsTenths = true,
         size = size,
-        description = String.format(Locale.ROOT, "%.1f km", tenths / 10.0),
+        description = description,
         modifier = modifier,
     )
 }
@@ -73,7 +80,7 @@ private fun Drums(text: String, lastIsTenths: Boolean, size: DrumSize, descripti
             .clearAndSetSemantics { contentDescription = description },
     ) {
         // Shrinks the drums where the full width does not fit.
-        val instrument = InstrumentScope(this, measurer, this.size.width / width.value, gauge = true)
+        val instrument = InstrumentScope(this, measurer, this.size.width / width.value, Lettering.Gauge)
         instrument.drums(text, lastIsTenths, rim, rim, size.cellWidth.value, size.cellHeight.value, size.textSize)
     }
 }
@@ -159,7 +166,8 @@ internal fun InstrumentScope.drums(
 
 /**
  * A knurled thumbwheel. Drag it, or tap its upper or lower part, to move one step. [previous] and [next] are
- * the neighbouring values, null at either end of the range.
+ * the neighbouring values, null at either end of the range. In the W204 design it is a rotary knob [knobSize] wide,
+ * whose mark stands at [position] between 0 and 1, and its left and right halves can be tapped.
  */
 @Composable
 fun Thumbwheel(
@@ -173,7 +181,10 @@ fun Thumbwheel(
     height: Dp = 92.dp,
     textSize: Float = 24f,
     sideTextSize: Float = 16f,
+    position: Float = 0f,
+    knobSize: Dp = 82.dp,
 ) {
+    val w204 = ClusterStyle.isW204
     val measurer: TextMeasurer = rememberTextMeasurer()
     val haptics = LocalHapticFeedback.current
     val currentPrevious by rememberUpdatedState(previous)
@@ -188,7 +199,7 @@ fun Thumbwheel(
 
     Canvas(
         modifier
-            .size(width, height)
+            .then(if (w204) Modifier.size(knobSize) else Modifier.size(width, height))
             .pointerInput(Unit) {
                 val stepPx = 26.dp.toPx()
                 var travelled = 0f
@@ -205,8 +216,11 @@ fun Thumbwheel(
                     }
                 }
             }
-            .pointerInput(Unit) {
-                detectTapGestures { step(if (it.y < this.size.height / 2f) -1 else 1) }
+            .pointerInput(w204) {
+                detectTapGestures {
+                    val before = if (w204) it.x < this.size.width / 2f else it.y < this.size.height / 2f
+                    step(if (before) -1 else 1)
+                }
             }
             .clearAndSetSemantics {
                 contentDescription = description
@@ -228,6 +242,14 @@ fun Thumbwheel(
                 )
             },
     ) {
+        if (w204) {
+            // The space can be wider than the knob, which stays round in its middle.
+            val side = size.minDimension / 1.dp.toPx()
+            inset((size.width - size.minDimension) / 2f, (size.height - size.minDimension) / 2f) {
+                InstrumentScope(this, measurer, 1.dp.toPx()).rotaryKnob(side, current, side * 0.25f, position)
+            }
+            return@Canvas
+        }
         InstrumentScope(this, measurer, 1.dp.toPx())
             .thumbwheel(size.width / 1.dp.toPx(), height.value, previous, current, next, textSize, sideTextSize)
     }

@@ -23,14 +23,23 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import com.shennarwp.wheel.ui.theme.Arimo
+import androidx.compose.ui.unit.em
+import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.ui.theme.DialFont
+import com.shennarwp.wheel.ui.theme.DialUnitFont
+import com.shennarwp.wheel.ui.theme.DisplayFont
 import com.shennarwp.wheel.ui.theme.GaugeFont
+import com.shennarwp.wheel.ui.theme.TextFont
 import com.shennarwp.wheel.ui.theme.WheelColors
 import java.util.Locale
 import kotlin.math.cos
@@ -41,18 +50,14 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
 
-// The gauge font is narrow with low digits, so it is set larger to fill the same space as Arimo.
-private const val GAUGE_TEXT_SCALE = 1.2f
-private const val GAUGE_DIGIT_HEIGHT = 0.632f
-
 /** How far shadows fall below needles and hubs. Like the keys, they are lit from straight above. */
 private val ShadowDrop = 6.dp
 
 /** Widths of the layers that build up a shadow, from its blurred edge in to its core. */
-private val ShadowLayers = listOf(5.dp, 3.dp, 1.5.dp, 0.dp)
+internal val ShadowLayers = listOf(5.dp, 3.dp, 1.5.dp, 0.dp)
 
 /** Four layers add up to about 0.6, between the shade on a key's lower edge and the one inside its well. */
-private val ShadowLayer = Color.Black.copy(alpha = 0.2f)
+internal val ShadowLayer = Color.Black.copy(alpha = 0.2f)
 
 /** The grey of the key faces, light enough for shadows to show on it. */
 private val DialFloor = Color(0xFF212527)
@@ -60,15 +65,52 @@ private val DialFloor = Color(0xFF212527)
 /** Size of the dial floor inside its opening. The rest is the wall leading down to it. */
 private const val FLOOR_SCALE = 0.945f
 
+/**
+ * The fonts used in drawings. [scale] evens out their sizes, and [digitCentre] is the distance from the middle of
+ * a digit down to its baseline, as a share of the text size.
+ */
+internal enum class Lettering(val scale: Float, val digitCentre: Float, val features: String, val hasBold: Boolean = false) {
+    Text(1f, 0.36f, "tnum", hasBold = true),
+
+    /** Dials and drums of the W201. The font is narrow with low digits, so it is set larger. Its kerning would swallow the decimal point. */
+    Gauge(1.2f, 0.632f * 1.2f / 2f, "\"kern\" 0"),
+
+    /** Scales of the W204. */
+    Scale(1f, 0.35f, "tnum"),
+
+    /** Small words on the W204 dials. */
+    Unit(1f, 0.35f, "tnum"),
+
+    /** Dot matrix display of the W204. */
+    Display(1f, 0.38f, "\"kern\" 0"),
+    ;
+
+    val family: FontFamily
+        get() = when (this) {
+            Text -> TextFont
+            Gauge -> GaugeFont
+            Scale -> DialFont
+            Unit -> DialUnitFont
+            Display -> DisplayFont
+        }
+}
+
+/** Closes the gap that the dot matrix font leaves after a decimal point, where every character is equally wide. */
+internal fun displayString(text: String) = buildAnnotatedString {
+    append(text)
+    text.forEachIndexed { index, char ->
+        if (char == '.') addStyle(SpanStyle(letterSpacing = (-0.08).em), index, index + 1)
+    }
+}
+
 /** Drawing helpers in design units, where [unit] is the size of one design unit in pixels. Angles start at 12 o'clock. */
 internal class InstrumentScope(
     val draw: DrawScope,
     private val measurer: TextMeasurer,
     val unit: Float,
-    private val gauge: Boolean = false,
+    private val lettering: Lettering = Lettering.Text,
 ) {
-    /** Distance from the middle of a digit down to its baseline, as a share of the text size. */
-    val digitCentre = if (gauge) GAUGE_DIGIT_HEIGHT * GAUGE_TEXT_SCALE / 2f else 0.36f
+    val digitCentre = lettering.digitCentre
 
     private val shadowDrop = with(draw) { ShadowDrop.toPx() }
 
@@ -160,24 +202,28 @@ internal class InstrumentScope(
 
     fun hub(cx: Float, cy: Float, radius: Float) {
         val center = Offset(cx * unit, cy * unit)
-        for (blur in ShadowLayers) {
-            val spread = with(draw) { blur.toPx() } / 2f
-            draw.drawCircle(ShadowLayer, radius * unit + spread, center + Offset(0f, shadowDrop))
-        }
+        hubShadow(cx, cy, radius)
         draw.drawCircle(WheelColors.Hub, radius * unit, center)
         draw.drawCircle(WheelColors.HubBorder, radius * unit, center, style = Stroke(unit))
     }
 
-    private fun measure(text: String, size: Float, bold: Boolean, color: Color) = with(draw) {
+    fun hubShadow(cx: Float, cy: Float, radius: Float) {
+        val center = Offset(cx * unit, cy * unit)
+        for (blur in ShadowLayers) {
+            val spread = with(draw) { blur.toPx() } / 2f
+            draw.drawCircle(ShadowLayer, radius * unit + spread, center + Offset(0f, shadowDrop))
+        }
+    }
+
+    private fun measure(text: String, size: Float, bold: Boolean, color: Color, lettering: Lettering) = with(draw) {
         measurer.measure(
-            text,
+            if (lettering == Lettering.Display) displayString(text) else AnnotatedString(text),
             TextStyle(
-                fontFamily = if (gauge) GaugeFont else Arimo,
-                fontSize = (size * unit * if (gauge) GAUGE_TEXT_SCALE else 1f).toSp(),
-                // The gauge font is heavy already and has no bold, which Android would otherwise fake.
-                fontWeight = if (bold && !gauge) FontWeight.Bold else FontWeight.Normal,
-                // Kerning in the gauge font would swallow the decimal point.
-                fontFeatureSettings = if (gauge) "\"kern\" 0" else "tnum",
+                fontFamily = lettering.family,
+                fontSize = (size * unit * lettering.scale).toSp(),
+                // Android would fake a bold that the font does not have.
+                fontWeight = if (bold && lettering.hasBold) FontWeight.Bold else FontWeight.Normal,
+                fontFeatureSettings = lettering.features,
                 color = color,
             ),
             softWrap = false,
@@ -194,19 +240,28 @@ internal class InstrumentScope(
         bold: Boolean = false,
         color: Color = WheelColors.Ink,
         align: Float = 0.5f,
+        lettering: Lettering = this.lettering,
     ) {
-        val layout = measure(text, size, bold, color)
+        val layout = measure(text, size, bold, color, lettering)
         draw.drawText(layout, topLeft = Offset(x * unit - layout.size.width * align, baseline * unit - layout.firstBaseline))
     }
 
     /** A scale number centred on a point of the dial. */
-    fun scaleLabel(text: String, cx: Float, cy: Float, radius: Float, angle: Float, size: Float) {
+    fun scaleLabel(
+        text: String,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        angle: Float,
+        size: Float,
+        lettering: Lettering = this.lettering,
+    ) {
         val center = polar(cx, cy, radius, angle)
-        label(text, center.x / unit, center.y / unit + size * digitCentre, size)
+        label(text, center.x / unit, center.y / unit + size * lettering.digitCentre, size, lettering = lettering)
     }
 
-    fun fitTextSize(text: String, size: Float, maxWidth: Float): Float {
-        val width = measure(text, size, bold = true, color = Color.Black).size.width / unit
+    fun fitTextSize(text: String, size: Float, maxWidth: Float, lettering: Lettering = this.lettering): Float {
+        val width = measure(text, size, bold = true, color = Color.Black, lettering).size.width / unit
         return if (width <= maxWidth) size else size * maxWidth / width
     }
 }
@@ -237,8 +292,8 @@ internal fun Dial(
     val measurer = rememberTextMeasurer(cacheSize = 32)
     Canvas(modifier.aspectRatio(1f).clearAndSetSemantics { contentDescription = description }) {
         drawRecess()
-        scale(FLOOR_SCALE) { InstrumentScope(this, measurer, size.width / units, gauge = true).onDraw() }
-        drawGlass()
+        scale(FLOOR_SCALE) { InstrumentScope(this, measurer, size.width / units, Lettering.Gauge).onDraw() }
+        drawGlass(size.minDimension / 2f * FLOOR_SCALE)
     }
 }
 
@@ -271,8 +326,7 @@ private fun DrawScope.drawRecess() {
 }
 
 /** A faint reflection across the upper part of the glass. */
-private fun DrawScope.drawGlass() {
-    val radius = size.minDimension / 2f * FLOOR_SCALE
+internal fun DrawScope.drawGlass(radius: Float) {
     clipPath(circlePath(radius)) {
         val height = radius * 1.5f
         drawOval(
@@ -287,7 +341,7 @@ private fun DrawScope.drawGlass() {
     }
 }
 
-private fun DrawScope.circlePath(radius: Float) = Path().apply { addOval(Rect(center, radius)) }
+internal fun DrawScope.circlePath(radius: Float) = Path().apply { addOval(Rect(center, radius)) }
 
 /** Swings a needle from its [rest] position to [target], and on to later targets. */
 @Composable
@@ -365,7 +419,7 @@ private fun InstrumentScope.speedometerFace(thresholdsKmh: List<Double>, odomete
     }
 }
 
-/** The main speedometer. The yellow marks show the speed thresholds from Settings. */
+/** The main speedometer. [note] appears only on the W204 display. The yellow marks show the speed thresholds from Settings. */
 @Composable
 fun Speedometer(
     speedKmh: Double,
@@ -373,6 +427,7 @@ fun Speedometer(
     odometerKm: Double?,
     thresholdsKmh: List<Double>,
     modifier: Modifier = Modifier,
+    note: String? = null,
 ) {
     val needle = rememberNeedle(speedAngle(speedKmh), SPEED_REST)
     val speedText = speedKmh.roundToInt().toString()
@@ -381,6 +436,10 @@ fun Speedometer(
         append("Speedometer, $speedText km/h. ")
         if (odometerKm != null) append("Odometer ${odometerKm.toLong()} km, ")
         append("trip ${tenths / 10.0} km")
+    }
+    if (ClusterStyle.isW204) {
+        W204Speedometer(speedKmh, tripMeters, odometerKm, thresholdsKmh, note, description, modifier)
+        return
     }
     Dial(350f, description, modifier) {
         speedometerFace(thresholdsKmh, odometerKm)
@@ -402,6 +461,7 @@ fun PeriodSpeedometer(
     maximumKmh: Double,
     totalMeters: Double,
     trips: Int,
+    period: String,
     thresholdsKmh: List<Double>,
     modifier: Modifier = Modifier,
 ) {
@@ -413,6 +473,19 @@ fun PeriodSpeedometer(
     val tripsLabel = if (trips == 1) "trip" else "trips"
     val description = "Average speed $averageText km/h, maximum speed $maximumText km/h. " +
         "Total distance ${totalKm.toLong()} km, $trips $tripsLabel"
+    if (ClusterStyle.isW204) {
+        W204PeriodSpeedometer(
+            averageKmh,
+            maximumKmh,
+            totalMeters,
+            "$trips $tripsLabel",
+            period,
+            thresholdsKmh,
+            description,
+            modifier,
+        )
+        return
+    }
     Dial(350f, description, modifier) {
         speedometerFace(thresholdsKmh, totalKm)
         centeredDrums(trips.toString().padStart(4, '0'), false, 209f)
@@ -467,6 +540,10 @@ fun ElevationDial(elevationMeters: Double?, accuracyMeters: Double?, modifier: M
             "GPS accuracy ${accuracyMeters.roundToInt()} m",
         ).joinToString(", ")
     }
+    if (ClusterStyle.isW204) {
+        W204ElevationDial(elevationMeters, accuracyMeters, description, modifier)
+        return
+    }
     Dial(166f, description, modifier) {
         for (index in 0..4) {
             val major = index % 2 == 0
@@ -503,7 +580,12 @@ fun ElevationDial(elevationMeters: Double?, accuracyMeters: Double?, modifier: M
 fun ElapsedDial(elapsedSeconds: Long, modifier: Modifier = Modifier) {
     val minutes = elapsedSeconds / 60
     val seconds = elapsedSeconds % 60
-    Dial(166f, "Elapsed time $minutes minutes $seconds seconds", modifier) {
+    val description = "Elapsed time $minutes minutes $seconds seconds"
+    if (ClusterStyle.isW204) {
+        W204ElapsedDial(elapsedSeconds, description, modifier)
+        return
+    }
+    Dial(166f, description, modifier) {
         for (index in 0 until 60) {
             val major = index % 5 == 0
             tick(83f, 83f, 78f, if (major) 11f else 5f, index * 6f, if (major) 3.5f else 1f)
@@ -529,6 +611,17 @@ fun TripSpeedDial(averageKmh: Double, maximumKmh: Double, replayKmh: Double?, mo
     } else {
         "Average ${averageKmh.roundToInt()} km/h, maximum ${maximumKmh.roundToInt()} km/h"
     }
+    if (ClusterStyle.isW204) {
+        W204TripSpeedDial(
+            scale,
+            angle(averageKmh),
+            angle(replayKmh ?: maximumKmh),
+            replaying = replayKmh != null,
+            description,
+            modifier,
+        )
+        return
+    }
     Dial(170f, description, modifier) {
         for (index in 0..16) {
             val major = index % 4 == 0
@@ -550,6 +643,10 @@ fun StartHourDial(tripsByHour: List<Int>, modifier: Modifier = Modifier) {
     val max = tripsByHour.max()
     val busiest = if (max > 0) tripsByHour.indexOf(max) else -1
     val description = if (max > 0) "Trips by start hour. Most trips start at $busiest" else "Trips by start hour. No trips"
+    if (ClusterStyle.isW204) {
+        W204StartHourDial(tripsByHour, busiest, description, modifier)
+        return
+    }
     Dial(224f, description, modifier) {
         for (hour in 0 until 24) {
             val angle = hour * 15f

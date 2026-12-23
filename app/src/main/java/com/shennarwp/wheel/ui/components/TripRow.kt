@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -44,6 +45,7 @@ fun TripRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     divider: Boolean = true,
+    background: Color = WheelColors.Background,
 ) {
     val route by produceState(trip.segments, trip) {
         value = trip.segments.ifEmpty { runCatching { loadRoute(trip.id) }.getOrDefault(emptyList()) }
@@ -52,7 +54,7 @@ fun TripRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 68.dp)
-            .background(WheelColors.Background)
+            .background(background)
             .drawBehind {
                 if (divider) {
                     val y = size.height - 0.5.dp.toPx()

@@ -10,6 +10,13 @@ enum class GpsSensitivity {
     STRICT,
 }
 
+/** Look of the app, named after the Mercedes models whose instrument clusters it follows. */
+@Serializable
+enum class ClusterDesign {
+    W201,
+    W204,
+}
+
 @Serializable
 enum class MapProvider {
     GOOGLE,
@@ -76,4 +83,5 @@ data class AppSettings(
     val defaultVehicleId: String? = null,
     val mapProvider: MapProvider = MapProvider.GOOGLE,
     val gpsFilter: GpsFilterSettings = GpsFilterSettings.NORMAL,
+    val design: ClusterDesign = ClusterDesign.W201,
 )

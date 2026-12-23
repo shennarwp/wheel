@@ -1,6 +1,5 @@
 package com.shennarwp.wheel
 
-import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.ui.WheelApp
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelTheme
 
 class MainActivity : ComponentActivity() {
@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         val repository = (application as WheelApplication).repository
         setContent {
             WheelTheme {
-                WheelApp(repository = repository, initialAction = initialAction)
+                if (ClusterStyle.isLoaded) WheelApp(repository = repository, initialAction = initialAction)
             }
         }
     }

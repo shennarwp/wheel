@@ -33,6 +33,7 @@ import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WeekdayChart
 import com.shennarwp.wheel.ui.components.WeekdayHourGrid
 import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
@@ -99,13 +100,13 @@ internal fun StatsContent(
                     StatsPeriod.entries.map { it to it.label },
                     period,
                     { period = it },
-                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    Modifier.edgeToEdge().fillMaxWidth().padding(top = 4.dp),
                     height = 48.dp,
                 )
             }
         },
     ) {
-        PeriodSpeeds(trips, thresholds, Modifier.padding(top = 16.dp))
+        PeriodSpeeds(trips, period, thresholds, Modifier.padding(top = 16.dp))
         if (allTrips != null && trips.isEmpty()) {
             Caption(
                 if (allTrips.isEmpty()) "Your statistics appear here after the first trip." else "No trips in this period.",
@@ -121,7 +122,7 @@ internal fun StatsContent(
 private val Trip.meters: Double get() = stats?.distanceMeters ?: 0.0
 
 @Composable
-private fun PeriodSpeeds(trips: List<Trip>, thresholds: SpeedThresholds, modifier: Modifier = Modifier) {
+private fun PeriodSpeeds(trips: List<Trip>, period: StatsPeriod, thresholds: SpeedThresholds, modifier: Modifier = Modifier) {
     val stats = trips.mapNotNull { it.stats }
     // Total distance over total time, so that long trips count for more.
     val timed = stats.filter { it.durationSeconds > 0.0 }
@@ -131,6 +132,7 @@ private fun PeriodSpeeds(trips: List<Trip>, thresholds: SpeedThresholds, modifie
         maximumKmh = stats.maxOfOrNull { it.maxSpeedKmh } ?: 0.0,
         totalMeters = trips.sumOf { it.meters },
         trips = trips.size,
+        period = period.label,
         thresholdsKmh = thresholds.thresholdsKmh,
         modifier = modifier.fillMaxWidth(),
     )

@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.shennarwp.wheel.core.model.AppSettings
+import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GpsSensitivity
 import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TriggerSettings
@@ -38,11 +39,14 @@ import com.shennarwp.wheel.ui.components.LampTone
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
+import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.StackedLamp
 import com.shennarwp.wheel.ui.components.SwitchRow
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.formatSeconds
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import kotlin.math.ceil
@@ -68,6 +72,10 @@ fun SettingsScreen(
         settings = settings ?: return,
         permissions = { PermissionLamps() },
         onTriggers = { triggers -> update { it.copy(triggers = triggers) } },
+        onDesign = { design ->
+            ClusterStyle.design = design
+            update { it.copy(design = design) }
+        },
         onThresholdStep = { index, direction ->
             update { it.copy(speedThresholds = SpeedThresholds(stepThreshold(it.speedThresholds.thresholdsKmh, index, direction))) }
         },
@@ -83,6 +91,7 @@ internal fun SettingsContent(
     settings: AppSettings,
     permissions: @Composable () -> Unit,
     onTriggers: (TriggerSettings) -> Unit,
+    onDesign: (ClusterDesign) -> Unit,
     onThresholdStep: (Int, Int) -> Unit,
     onAutomatic: () -> Unit,
     onGps: () -> Unit,
@@ -91,7 +100,19 @@ internal fun SettingsContent(
     WheelPage(
         header = { PageTitle("Settings") },
         second = {
-            SectionTitle("Speed thresholds, km/h", Modifier.padding(top = 8.dp, bottom = 10.dp))
+            SectionTitle("Design", Modifier.padding(top = 8.dp, bottom = 10.dp))
+            SelectorKeys(
+                ClusterDesign.entries.map { it to it.name },
+                settings.design,
+                onDesign,
+                Modifier.edgeToEdge().fillMaxWidth(),
+            )
+            Caption(
+                if (settings.design == ClusterDesign.W204) "Silver rings and a display" else "Classic dials with a rolling odometer",
+                Modifier.padding(top = 8.dp),
+            )
+
+            SectionTitle("Speed thresholds, km/h", Modifier.padding(top = 18.dp, bottom = 10.dp))
             val thresholds = settings.speedThresholds.thresholdsKmh
             FlowRow(
                 Modifier.fillMaxWidth(),
@@ -108,6 +129,7 @@ internal fun SettingsContent(
                         current = plainNumber(thresholds[index]),
                         next = neighbour(1),
                         onStep = { onThresholdStep(index, it) },
+                        position = (thresholds[index] / if (thresholds.last() > 160.0) MAX_THRESHOLD else 160.0).toFloat(),
                     )
                 }
             }

@@ -40,7 +40,10 @@ import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
+import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.formatSeconds
+import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.ui.theme.DisplayFont
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 
@@ -195,8 +198,8 @@ internal fun AutomaticRecordingContent(
                     val shape = RoundedCornerShape(8.dp)
                     Text(
                         link,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp,
+                        fontFamily = if (ClusterStyle.isW204) DisplayFont else FontFamily.Monospace,
+                        fontSize = if (ClusterStyle.isW204) 16.sp else 13.sp,
                         lineHeight = 18.sp,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -210,14 +213,14 @@ internal fun AutomaticRecordingContent(
                 "If recording stops in the background, allow autostart in app info.",
                 Modifier.padding(top = 14.dp, bottom = 10.dp),
             )
-            KeyTray(Modifier.fillMaxWidth()) {
+            KeyTray(Modifier.edgeToEdge().fillMaxWidth()) {
                 LabelKey("Open app info", onOpenAppInfo, Modifier.weight(1f), height = 50.dp)
             }
         },
     ) {
         SectionTitle("Start", Modifier.padding(top = 18.dp))
         TriggerSwitches(triggers, onTriggers)
-        KeyTray(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        KeyTray(Modifier.edgeToEdge().fillMaxWidth().padding(top = 12.dp)) {
             LabelKey("Add car Bluetooth device", onAddDevice, Modifier.weight(1f), WheelIcons.Plus, height = 50.dp)
         }
         if (linkedCount > 0) {
@@ -274,6 +277,8 @@ private fun TimingWheel(
             modifier = Modifier.fillMaxWidth(),
             width = 108.dp,
             textSize = 20f,
+            position = index.toFloat() / options.lastIndex.coerceAtLeast(1),
+            knobSize = 102.dp,
         )
         Caption(label, Modifier.padding(top = 6.dp))
     }

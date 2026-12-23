@@ -306,6 +306,8 @@ private fun OdometerWheels(km: Long, onChange: ((Long) -> Long) -> Unit) {
                 width = 54.dp,
                 textSize = 26f,
                 sideTextSize = 18f,
+                position = digit / 9f,
+                knobSize = 54.dp,
             )
         }
     }

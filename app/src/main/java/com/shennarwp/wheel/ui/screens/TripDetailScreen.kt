@@ -41,16 +41,20 @@ import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.BackKey
 import com.shennarwp.wheel.ui.components.CancelAndSaveKeys
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.ControlBar
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
 import com.shennarwp.wheel.ui.components.IconKey
+import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
+import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.ReplayRuler
 import com.shennarwp.wheel.ui.components.RouteMap
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
+import com.shennarwp.wheel.ui.components.SideAction
 import com.shennarwp.wheel.ui.components.SpeedBuckets
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.TimeChart
@@ -60,6 +64,7 @@ import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.WheelTextField
 import com.shennarwp.wheel.ui.components.buildReplayTimeline
+import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.elevationChartSeries
 import com.shennarwp.wheel.ui.components.replayFrameAt
 import com.shennarwp.wheel.ui.components.speedChartSeries
@@ -70,6 +75,7 @@ import com.shennarwp.wheel.ui.formatSignedDuration
 import com.shennarwp.wheel.ui.formatSpeed
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.formatVehicleName
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -217,7 +223,7 @@ internal fun TripDetailContent(
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     BackKey(onBack)
-                    KeyTray {
+                    IconKeyTray {
                         IconKey(WheelIcons.Share, "Share trip", { panel = TripPanel.Share })
                         IconKey(WheelIcons.Edit, "Edit trip", { panel = TripPanel.Edit })
                         IconKey(
@@ -282,9 +288,10 @@ internal fun TripDetailContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TripSpeedDial(stats.avgSpeedKmh, stats.maxSpeedKmh, frame?.speedKmh, Modifier.weight(1f))
-            Column(Modifier.weight(1f)) {
-                ValueRow("Average", formatSpeed(stats.avgSpeedKmh))
-                ValueRow("Maximum", formatSpeed(stats.maxSpeedKmh))
+            val w204 = ClusterStyle.isW204
+            Column(Modifier.weight(if (w204) 1.2f else 1f)) {
+                ValueRow("Average", formatSpeed(stats.avgSpeedKmh), marker = WheelColors.Ink.takeIf { w204 })
+                ValueRow("Maximum", formatSpeed(stats.maxSpeedKmh), marker = WheelColors.Amber.takeIf { w204 })
                 ValueRow("Climb", "${stats.elevationGainMeters.toInt()} m")
                 ValueRow("Descent", "${stats.elevationLossMeters.toInt()} m", divider = false)
             }
@@ -348,6 +355,31 @@ private fun ReplayControls(
     onSeek: (Double) -> Unit,
     onRate: (Int) -> Unit,
 ) {
+    val rates = listOf(1, 2, 4, 8, 16)
+    val index = rates.indexOf(rate).coerceAtLeast(0)
+    if (ClusterStyle.isW204) {
+        Column(Modifier.padding(top = 8.dp)) {
+            ReplayRuler(seconds, totalSeconds, onSeek)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Caption(formatDuration(seconds))
+                Caption(formatDuration(totalSeconds))
+            }
+            ControlBar(
+                knob = KnobAction(
+                    "${rates[index]}×",
+                    if (playing) WheelIcons.Pause else WheelIcons.Play,
+                    WheelColors.Amber,
+                    (if (playing) "Pause replay" else "Play replay") + ", speed ${rates[index]}×",
+                    onClick = onPlayPause,
+                ),
+                modifier = Modifier.edgeToEdge(8.dp).padding(top = 6.dp),
+                left = SideAction("Slower", WheelIcons.Slower, enabled = index > 0) { onRate(rates[index - 1]) },
+                right = SideAction("Faster", WheelIcons.Faster, enabled = index < rates.lastIndex) { onRate(rates[index + 1]) },
+                knobSize = 92.dp,
+            )
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().padding(top = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -370,8 +402,6 @@ private fun ReplayControls(
                 Caption(formatDuration(totalSeconds))
             }
         }
-        val rates = listOf(1, 2, 4, 8, 16)
-        val index = rates.indexOf(rate).coerceAtLeast(0)
         Thumbwheel(
             description = "Replay speed",
             previous = rates.getOrNull(index - 1)?.let { "$it×" },

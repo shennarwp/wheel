@@ -43,9 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -67,6 +70,30 @@ import com.shennarwp.wheel.ui.theme.WheelType
 @Composable
 @ReadOnlyComposable
 fun isLandscape(): Boolean = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+/** The panel behind every page: plain black, or grey fading down in the W204 design. */
+fun Modifier.pageBackground(): Modifier = drawBehind {
+    if (ClusterStyle.isW204) drawRect(W204Panel) else drawRect(WheelColors.Background)
+}
+
+private val W204Panel = Brush.verticalGradient(
+    0f to Color(0xFF26282B),
+    0.45f to Color(0xFF1C1E20),
+    1f to Color(0xFF17191B),
+)
+
+/** Stretches a bar over the page [margin] to both edges of the screen, as in the W204 design held upright. */
+@Composable
+fun Modifier.edgeToEdge(margin: Dp = 20.dp): Modifier = if (!ClusterStyle.isW204 || isLandscape()) {
+    this
+} else {
+    layout { measurable, constraints ->
+        val extra = margin.roundToPx()
+        val width = constraints.maxWidth + 2 * extra
+        val bar = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        layout(constraints.maxWidth, bar.height) { bar.place(-extra, 0) }
+    }
+}
 
 /**
  * Standard page: a fixed header, content and an optional footer that stays above the system bars.
@@ -91,7 +118,7 @@ fun WheelPage(
     Row(
         modifier = modifier
             .fillMaxSize()
-            .background(WheelColors.Background)
+            .pageBackground()
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
@@ -131,7 +158,7 @@ fun PageTitle(title: String, action: (@Composable () -> Unit)? = null) {
 
 @Composable
 fun BackKey(onBack: () -> Unit) {
-    KeyTray { IconKey(WheelIcons.Back, "Back", onBack, width = 48.dp) }
+    IconKeyTray { IconKey(WheelIcons.Back, "Back", onBack, width = 48.dp) }
 }
 
 @Composable
@@ -173,7 +200,7 @@ private fun Modifier.bottomDivider(show: Boolean): Modifier = if (!show) {
 }
 
 @Composable
-fun ValueRow(label: String, value: String, divider: Boolean = true) {
+fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Color? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -184,6 +211,7 @@ fun ValueRow(label: String, value: String, divider: Boolean = true) {
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (marker != null) Box(Modifier.size(14.dp, 4.dp).background(marker, RoundedCornerShape(1.dp)))
         Text(label, style = WheelType.Row, color = WheelColors.Muted)
         Text(value, style = WheelType.RowBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
     }
@@ -244,6 +272,17 @@ fun SwitchRow(
             style = WheelType.RowBold,
             color = if (checked) WheelColors.Amber else WheelColors.Muted,
         )
+        if (ClusterStyle.isW204) {
+            Column(
+                modifier = Modifier.chromeBar().size(62.dp, 44.dp).keyFace(KeyTone.Neutral, checked).padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                KeyLamp(checked)
+                Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+            }
+            return@Row
+        }
         Box(Modifier.well(RoundedCornerShape(11.dp)).padding(3.dp)) {
             Column(
                 modifier = Modifier
@@ -286,7 +325,7 @@ fun WheelTextField(
                 Box(
                     modifier = Modifier
                         .heightIn(min = 50.dp)
-                        .well(RoundedCornerShape(10.dp))
+                        .well(RoundedCornerShape(if (ClusterStyle.isW204) 4.dp else 10.dp))
                         .padding(horizontal = 14.dp, vertical = 13.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -315,11 +354,28 @@ fun LampStrip(modifier: Modifier = Modifier, content: @Composable RowScope.() ->
     )
 }
 
-enum class LampTone(val ink: Color, val background: Color) {
-    Off(WheelColors.Muted, WheelColors.Lamp),
-    Red(WheelColors.Red, WheelColors.RedDim),
-    Green(WheelColors.Green, WheelColors.GreenDim),
-    Amber(WheelColors.Amber, WheelColors.AmberDim),
+enum class LampTone {
+    Off,
+    Red,
+    Green,
+    Amber,
+    ;
+
+    val ink: Color
+        get() = when (this) {
+            Off -> WheelColors.Muted
+            Red -> WheelColors.Red
+            Green -> WheelColors.Green
+            Amber -> WheelColors.Amber
+        }
+
+    val background: Color
+        get() = when (this) {
+            Off -> WheelColors.Lamp
+            Red -> WheelColors.RedDim
+            Green -> WheelColors.GreenDim
+            Amber -> WheelColors.AmberDim
+        }
 }
 
 /** One lamp of a [LampStrip]. A null icon shows a round recording light. */

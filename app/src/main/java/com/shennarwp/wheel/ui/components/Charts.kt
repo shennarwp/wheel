@@ -39,6 +39,7 @@ import com.shennarwp.wheel.core.geo.Geodesic
 import com.shennarwp.wheel.core.model.SpeedBucketHistogram
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.ui.formatDuration
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
 import kotlin.math.ceil
@@ -189,7 +190,10 @@ fun elevationChartSeries(
     points.takeIf { it.size >= 2 }
 }
 
-/** Time spent in each speed range, as the sliders of an old Mercedes heater panel. The longest one is amber. */
+/**
+ * Time spent in each speed range, as the sliders of an old Mercedes heater panel. The longest one is amber.
+ * The W204 design shows rows of lit blocks instead.
+ */
 @Composable
 fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier) {
     val max = histogram.seconds.maxOrNull() ?: 0.0
@@ -208,11 +212,15 @@ fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier)
                     maxLines = 1,
                     modifier = Modifier.widthIn(min = 64.dp),
                 )
-                HeaterSlider(
-                    fraction = if (max > 0.0) (seconds / max).toFloat() else 0f,
-                    color = if (index == busiest) WheelColors.Amber else WheelColors.Ink,
-                    modifier = Modifier.weight(1f),
-                )
+                if (ClusterStyle.isW204) {
+                    BlockBar(if (max > 0.0) (seconds / max).toFloat() else 0f, Modifier.weight(1f))
+                } else {
+                    HeaterSlider(
+                        fraction = if (max > 0.0) (seconds / max).toFloat() else 0f,
+                        color = if (index == busiest) WheelColors.Amber else WheelColors.Ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 Text(
                     formatDuration(seconds),
                     style = WheelType.RowBold,
@@ -273,10 +281,10 @@ private fun HeaterSlider(fraction: Float, color: Color, modifier: Modifier) {
         }
         drawRoundRect(
             Brush.verticalGradient(
-                0f to KeyTone.Neutral.top,
-                0.49f to KeyTone.Neutral.upper,
-                0.51f to KeyTone.Neutral.lower,
-                1f to KeyTone.Neutral.bottom,
+                0f to KeyTone.Neutral.face.top,
+                0.49f to KeyTone.Neutral.face.upper,
+                0.51f to KeyTone.Neutral.face.lower,
+                1f to KeyTone.Neutral.face.bottom,
                 startY = knobTop.y,
                 endY = knobTop.y + knob.height,
             ),
@@ -329,7 +337,7 @@ fun WeekdayChart(tripsByWeekday: List<Int>, modifier: Modifier = Modifier) {
     }
 }
 
-private val heatLevels = listOf(
+private val heatLevels get() = listOf(
     WheelColors.Track,
     Color(0xFF3E2A10),
     Color(0xFF654112),

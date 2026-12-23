@@ -2,7 +2,6 @@ package com.shennarwp.wheel.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,10 +12,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -45,23 +50,32 @@ import com.shennarwp.wheel.recording.RecordingStatus
 import com.shennarwp.wheel.ui.components.BackKey
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.CompactSpeedometer
+import com.shennarwp.wheel.ui.components.ControlBar
+import com.shennarwp.wheel.ui.components.DisplayText
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
 import com.shennarwp.wheel.ui.components.ElapsedDial
 import com.shennarwp.wheel.ui.components.ElevationDial
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
+import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.Lamp
 import com.shennarwp.wheel.ui.components.LampStrip
 import com.shennarwp.wheel.ui.components.LampTone
 import com.shennarwp.wheel.ui.components.LargeKeyText
 import com.shennarwp.wheel.ui.components.LiveMap
+import com.shennarwp.wheel.ui.components.MapField
+import com.shennarwp.wheel.ui.components.SideAction
 import com.shennarwp.wheel.ui.components.SmallKeyText
 import com.shennarwp.wheel.ui.components.Speedometer
 import com.shennarwp.wheel.ui.components.StackedKey
+import com.shennarwp.wheel.ui.components.W204CompactSpeedometer
+import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.formatDuration
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -179,8 +193,9 @@ internal fun RecordingContent(
         elapsed >= 0 && System.currentTimeMillis() - it < GPS_TIMEOUT_MS
     } ?: false
     val distance = remember(status.liveSegments) { trackMeters(status.liveSegments) }
+    val w204 = ClusterStyle.isW204
 
-    Box(Modifier.fillMaxSize().background(WheelColors.Background)) {
+    Box(Modifier.fillMaxSize().pageBackground()) {
         if (isLandscape()) {
             Row(
                 Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
@@ -203,12 +218,21 @@ internal fun RecordingContent(
                 }
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp)) {
                     Box(Modifier.padding(horizontal = 20.dp)) {
-                        if (status.isRecording) StatusLamps(status, hasGps) else BackKey(onBack)
+                        when {
+                            !status.isRecording -> BackKey(onBack)
+                            !(w204 && mapVisible) -> StatusLamps(status, hasGps)
+                        }
                     }
                     message?.let { Caption(it, Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), WheelColors.RedInk) }
                     if (mapVisible) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.Center) {
-                            MapReadout(status, distance, elapsed)
+                            if (w204) {
+                                Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                                    MapInstruments(status, hasGps, distance, elapsed)
+                                }
+                            } else {
+                                MapReadout(status, distance, elapsed)
+                            }
                         }
                     } else {
                         SmallDials(status, hasGps, elapsed, Modifier.weight(1f).padding(horizontal = 20.dp), shrink = true)
@@ -224,11 +248,11 @@ internal fun RecordingContent(
                     keysModifier = Modifier.padding(end = 20.dp, bottom = 40.dp),
                 )
                 HorizontalDivider(color = WheelColors.WellBorder)
-                MapReadout(status, distance, elapsed)
+                if (!w204) MapReadout(status, distance, elapsed)
                 Footer(status, showMap, { showMap = !showMap }, onStart, onStop)
             }
             Box(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp)) {
-                StatusLamps(status, hasGps)
+                if (w204) MapInstruments(status, hasGps, distance, elapsed) else StatusLamps(status, hasGps)
             }
         } else {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -238,9 +262,19 @@ internal fun RecordingContent(
                         .verticalScroll(rememberScrollState())
                         .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
                 ) {
-                    if (status.isRecording) StatusLamps(status, hasGps) else BackKey(onBack)
-                    message?.let { Caption(it, Modifier.padding(top = 12.dp), WheelColors.RedInk) }
-                    MainSpeedometer(status, setup, hasGps, distance, Modifier.fillMaxWidth().padding(top = 12.dp))
+                    if (w204) {
+                        message?.let { Caption(it, Modifier.padding(bottom = 12.dp), WheelColors.RedInk) }
+                        // The lamps sit in the corners beside the top of the dial.
+                        Box {
+                            val dial = Modifier.edgeToEdge(12.dp).fillMaxWidth().padding(top = 26.dp)
+                            MainSpeedometer(status, setup, hasGps, distance, dial)
+                            if (status.isRecording) StatusLamps(status, hasGps) else BackKey(onBack)
+                        }
+                    } else {
+                        if (status.isRecording) StatusLamps(status, hasGps) else BackKey(onBack)
+                        message?.let { Caption(it, Modifier.padding(top = 12.dp), WheelColors.RedInk) }
+                        MainSpeedometer(status, setup, hasGps, distance, Modifier.fillMaxWidth().padding(top = 12.dp))
+                    }
                     SmallDials(status, hasGps, elapsed)
                 }
                 Footer(status, showMap, { showMap = !showMap }, onStart, onStop)
@@ -263,24 +297,65 @@ private fun MainSpeedometer(
         odometerKm = setup.odometerKm?.plus(distance / 1_000.0),
         thresholdsKmh = setup.thresholds.thresholdsKmh,
         modifier = modifier,
+        note = triggerLabel(status.triggerSource).first.takeIf { status.isRecording },
     )
 }
 
+private fun triggerLabel(source: TriggerSource?): Pair<String, ImageVector> = when (source) {
+    TriggerSource.CAR_BLUETOOTH -> "Bluetooth" to WheelIcons.Bluetooth
+    TriggerSource.ANDROID_AUTO -> "Android Auto" to WheelIcons.Navigation
+    TriggerSource.QUICK_SETTINGS_TILE -> "Tile" to WheelIcons.Settings
+    TriggerSource.APP_SHORTCUT -> "Shortcut" to WheelIcons.Play
+    TriggerSource.WIDGET -> "Widget" to WheelIcons.Home
+    TriggerSource.AUTOMATION_INTENT -> "Automation" to WheelIcons.Settings
+    else -> "Manual" to WheelIcons.Play
+}
+
+private fun recordingLabel(status: RecordingStatus) = if (status.isFinalizing) "Saving" else "Recording"
+
+private fun gpsLabel(hasGps: Boolean) = if (hasGps) "GPS" else "No GPS"
+
 @Composable
 private fun StatusLamps(status: RecordingStatus, hasGps: Boolean) {
-    LampStrip {
-        Lamp(if (status.isFinalizing) "Saving" else "Recording", null, LampTone.Red, 1.25f)
-        Lamp(if (hasGps) "GPS" else "No GPS", WheelIcons.Gps, if (hasGps) LampTone.Green else LampTone.Amber, 1f)
-        val (label, icon) = when (status.triggerSource) {
-            TriggerSource.CAR_BLUETOOTH -> "Bluetooth" to WheelIcons.Bluetooth
-            TriggerSource.ANDROID_AUTO -> "Android Auto" to WheelIcons.Navigation
-            TriggerSource.QUICK_SETTINGS_TILE -> "Tile" to WheelIcons.Settings
-            TriggerSource.APP_SHORTCUT -> "Shortcut" to WheelIcons.Play
-            TriggerSource.WIDGET -> "Widget" to WheelIcons.Home
-            TriggerSource.AUTOMATION_INTENT -> "Automation" to WheelIcons.Settings
-            else -> "Manual" to WheelIcons.Play
+    if (ClusterStyle.isW204) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            CornerLamp(recordingLabel(status), WheelIcons.Record, WheelColors.Red)
+            CornerLamp(gpsLabel(hasGps), WheelIcons.Gps, if (hasGps) WheelColors.Green else WheelColors.Amber)
         }
+        return
+    }
+    LampStrip {
+        Lamp(recordingLabel(status), null, LampTone.Red, 1.25f)
+        Lamp(gpsLabel(hasGps), WheelIcons.Gps, if (hasGps) LampTone.Green else LampTone.Amber, 1f)
+        val (label, icon) = triggerLabel(status.triggerSource)
         Lamp(label, icon, LampTone.Off, 1.25f)
+    }
+}
+
+@Composable
+private fun CornerLamp(label: String, icon: ImageVector, color: Color) {
+    Column(
+        Modifier.semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(icon, contentDescription = null, Modifier.size(26.dp), color)
+        Text(label, style = SmallKeyText, color = color)
+    }
+}
+
+/** What the W204 design shows over the map: a small speedometer, and the lamps and the time beside it. */
+@Composable
+private fun MapInstruments(status: RecordingStatus, hasGps: Boolean, distance: Double, elapsed: Long) {
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+        W204CompactSpeedometer(if (hasGps) status.liveSpeedKmh else 0.0, distance, Modifier.weight(1f, fill = false).widthIn(max = 212.dp))
+        Column(Modifier.padding(start = 16.dp, top = 6.dp).width(112.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MapField { CornerLamp(gpsLabel(hasGps), WheelIcons.Gps, if (hasGps) WheelColors.Green else WheelColors.Amber) }
+            MapField {
+                Text(recordingLabel(status), style = SmallKeyText, color = WheelColors.Red)
+                DisplayText(formatDuration(elapsed.toDouble()), 26f)
+            }
+        }
     }
 }
 
@@ -377,6 +452,27 @@ private fun Footer(
     onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
+    if (ClusterStyle.isW204) {
+        ControlBar(
+            knob = if (status.isRecording) {
+                KnobAction(
+                    if (status.isFinalizing) "Saving" else "Stop",
+                    WheelIcons.Stop,
+                    WheelColors.Red,
+                    if (status.isFinalizing) "Saving trip" else "Stop trip",
+                    enabled = !status.isFinalizing,
+                    onClick = onStop,
+                )
+            } else {
+                KnobAction("Start", WheelIcons.Play, WheelColors.Amber, "Start trip", onClick = onStart)
+            },
+            modifier = Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 14.dp),
+            left = SideAction("Gauges", WheelIcons.Dial, !showMap) { if (showMap) onToggleMap() }.takeIf { status.isRecording },
+            right = SideAction("Map", WheelIcons.Map, showMap) { if (!showMap) onToggleMap() }.takeIf { status.isRecording },
+            knobSize = if (isLandscape()) 92.dp else 114.dp,
+        )
+        return
+    }
     Box(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp)) {
         KeyTray(Modifier.fillMaxWidth()) {
             if (status.isRecording) {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -21,11 +22,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,6 +40,7 @@ import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.recording.RecordingStatus
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.ControlBar
 import com.shennarwp.wheel.ui.components.DistanceDial
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
@@ -42,15 +48,20 @@ import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.Key
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
+import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LargeKeyText
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
+import com.shennarwp.wheel.ui.components.SideAction
 import com.shennarwp.wheel.ui.components.TripRow
+import com.shennarwp.wheel.ui.components.W204DistanceDial
 import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatTripDate
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -61,6 +72,7 @@ fun DashboardScreen(
     onStartTrip: () -> Unit,
     onOpenRecording: () -> Unit,
     onAllTrips: () -> Unit,
+    onAutomatic: () -> Unit,
     onOpenTrip: (String) -> Unit,
 ) {
     val status by RecordingController.status.collectAsStateWithLifecycle()
@@ -68,7 +80,7 @@ fun DashboardScreen(
     val trips by produceState<List<Trip>?>(initialValue = null, repository, dataVersion) {
         value = repository.listTripSummaries()
     }
-    DashboardContent(trips, status, repository::loadRoutePreview, onStartTrip, onOpenRecording, onAllTrips, onOpenTrip)
+    DashboardContent(trips, status, repository::loadRoutePreview, onStartTrip, onOpenRecording, onAllTrips, onAutomatic, onOpenTrip)
 }
 
 @Composable
@@ -79,6 +91,7 @@ internal fun DashboardContent(
     onStartTrip: () -> Unit,
     onOpenRecording: () -> Unit,
     onAllTrips: () -> Unit,
+    onAutomatic: () -> Unit,
     onOpenTrip: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -86,6 +99,33 @@ internal fun DashboardContent(
     val allTrips = trips.orEmpty()
     val last30Threshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
     val last30 = allTrips.filter { it.startUtcMs >= last30Threshold }
+
+    if (ClusterStyle.isW204) {
+        val control = @Composable { HomeControl(status, onStartTrip, onOpenRecording, onAllTrips, onAutomatic) }
+        WheelPage(
+            header = { PageTitle("Wheel") },
+            footer = if (landscape) null else control,
+            scrolls = false,
+            second = {
+                RecentTrips(trips, loadRoute, onAllTrips, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 10.dp))
+                if (landscape) Box(Modifier.padding(vertical = 10.dp)) { control() }
+            },
+        ) {
+            // Upright, the dial leaves at least half of the screen to the trips and the keys.
+            val dial = if (landscape) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().raised(20.dp)
+            val largest = LocalConfiguration.current.screenHeightDp.dp * 0.38f
+            Box(dial, contentAlignment = Alignment.Center) {
+                W204DistanceDial(
+                    last30.sumOf { it.stats?.distanceMeters ?: 0.0 },
+                    last30.size,
+                    allTrips.sumOf { it.stats?.distanceMeters ?: 0.0 },
+                    allTrips.size,
+                    if (landscape) Modifier.padding(bottom = 14.dp) else Modifier.widthIn(max = largest),
+                )
+            }
+        }
+        return
+    }
 
     WheelPage(
         header = { PageTitle("Wheel") },
@@ -135,6 +175,47 @@ internal fun DashboardContent(
     }
 }
 
+/** Moves content up by [distance] and gives that space to what follows. The top of the dial fits beside the title. */
+private fun Modifier.raised(distance: Dp) = layout { measurable, constraints ->
+    val content = measurable.measure(constraints)
+    val shift = distance.roundToPx()
+    layout(content.width, content.height - shift) { content.place(0, -shift) }
+}
+
+/** The round start key of the W204 design. While recording it stops the trip, and the right key opens the recording. */
+@Composable
+private fun HomeControl(
+    status: RecordingStatus,
+    onStartTrip: () -> Unit,
+    onOpenRecording: () -> Unit,
+    onAllTrips: () -> Unit,
+    onAutomatic: () -> Unit,
+) {
+    val context = LocalContext.current
+    val elapsed = formatDuration(rememberElapsedSeconds(status).toDouble())
+    ControlBar(
+        knob = if (status.isRecording) {
+            KnobAction(
+                if (status.isFinalizing) "Saving" else "Stop",
+                WheelIcons.Stop,
+                WheelColors.Red,
+                if (status.isFinalizing) "Saving trip" else "Stop trip",
+                enabled = !status.isFinalizing,
+            ) { RecordingController.stop(context) }
+        } else {
+            KnobAction("Start", WheelIcons.Play, WheelColors.Amber, "Start trip", onClick = onStartTrip)
+        },
+        modifier = Modifier.edgeToEdge(8.dp),
+        left = SideAction("All trips", WheelIcons.List, onClick = onAllTrips),
+        right = if (status.isRecording) {
+            SideAction(elapsed, WheelIcons.Dial, selected = true, description = "Open recording, $elapsed", onClick = onOpenRecording)
+        } else {
+            SideAction("Automatic", WheelIcons.Automatic, description = "Automatic recording", onClick = onAutomatic)
+        },
+        knobSize = if (isLandscape()) 92.dp else 108.dp,
+    )
+}
+
 @Composable
 private fun Totals(allTrips: List<Trip>, last30: List<Trip>, modifier: Modifier, compact: Boolean) {
     Row(modifier, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -168,7 +249,7 @@ private fun RecentTrips(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SectionTitle("Recent trips")
-            if (!trips.isNullOrEmpty()) {
+            if (!trips.isNullOrEmpty() && !ClusterStyle.isW204) {
                 KeyTray {
                     Key(onAllTrips, Modifier.height(36.dp)) {
                         Spacer(Modifier.width(12.dp))
@@ -193,6 +274,7 @@ private fun RecentTrips(
                 onClick = { onOpenTrip(trip.id) },
                 modifier = if (index > 0) Modifier.topDivider() else Modifier,
                 divider = false,
+                background = Color.Transparent,
             )
         }
     }

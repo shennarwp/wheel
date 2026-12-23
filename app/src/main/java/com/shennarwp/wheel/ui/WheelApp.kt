@@ -26,6 +26,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
@@ -41,7 +42,9 @@ import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.TabKey
+import com.shennarwp.wheel.ui.components.chromeBar
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.well
 import com.shennarwp.wheel.ui.screens.AllTripsScreen
 import com.shennarwp.wheel.ui.screens.AutomaticRecordingScreen
@@ -55,6 +58,7 @@ import com.shennarwp.wheel.ui.screens.TripDetailScreen
 import com.shennarwp.wheel.ui.screens.VehicleEditScreen
 import com.shennarwp.wheel.ui.screens.VehicleScreen
 import com.shennarwp.wheel.ui.screens.VehiclesScreen
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 
@@ -127,14 +131,14 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
     Row(
         Modifier
             .fillMaxSize()
-            .background(WheelColors.Background)
+            .pageBackground()
             // Held sideways, the camera cutout and the navigation buttons can be at the sides.
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
     ) {
         if (showTabs && landscape) TabRail(currentRoute, onSelect = { navController.openTab(it) })
         Scaffold(
             modifier = Modifier.weight(1f),
-            containerColor = WheelColors.Background,
+            containerColor = Color.Transparent,
             contentColor = WheelColors.Ink,
             contentWindowInsets = WindowInsets(0),
             bottomBar = {
@@ -161,6 +165,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                         onStartTrip = { navController.navigate(Routes.record(TriggerSource.MANUAL)) { launchSingleTop = true } },
                         onOpenRecording = { navController.navigate(Routes.record()) { launchSingleTop = true } },
                         onAllTrips = { navController.navigate(Routes.trips()) },
+                        onAutomatic = { navController.navigate(Routes.SETTINGS_AUTOMATIC) },
                         onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
                     )
                 }
@@ -249,6 +254,12 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
 
 @Composable
 private fun BottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
+    if (ClusterStyle.isW204) {
+        KeyTray(Modifier.navigationBarsPadding().padding(top = 6.dp, bottom = 10.dp).fillMaxWidth().selectableGroup()) {
+            bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).height(68.dp)) }
+        }
+        return
+    }
     Box(
         Modifier
             .background(WheelColors.Background)
@@ -272,8 +283,7 @@ private fun TabRail(currentRoute: String?, onSelect: (String) -> Unit) {
             .padding(start = 12.dp, top = 8.dp, bottom = 12.dp)
             .width(76.dp)
             .selectableGroup()
-            .well()
-            .padding(4.dp),
+            .then(if (ClusterStyle.isW204) Modifier.chromeBar() else Modifier.well().padding(4.dp)),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).fillMaxWidth()) }

@@ -49,6 +49,7 @@ import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import com.shennarwp.wheel.core.model.TrackSegment
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -234,9 +235,10 @@ fun LiveMap(segments: List<TrackSegment>, modifier: Modifier = Modifier, keysMod
                 PositionArrow()
             }
         }
+        val w204 = ClusterStyle.isW204
         Column(
-            modifier = keysModifier.align(Alignment.BottomEnd).well().padding(4.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = keysModifier.align(Alignment.BottomEnd).then(if (w204) Modifier else Modifier.well().padding(4.dp)),
+            verticalArrangement = Arrangement.spacedBy(if (w204) 10.dp else 3.dp),
         ) {
             IconKey(WheelIcons.Gps, "Centre on my position", { following = true }, width = 48.dp, height = 48.dp)
             IconKey(
