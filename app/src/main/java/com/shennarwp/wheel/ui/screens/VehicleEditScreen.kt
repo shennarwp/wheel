@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.photo.PhotoCrop
 import com.shennarwp.wheel.data.SharedFiles
 import com.shennarwp.wheel.data.VehiclePhotos
 import com.shennarwp.wheel.data.WheelRepository
@@ -170,7 +172,7 @@ internal fun VehicleEditContent(
     var notes by rememberSaveable { mutableStateOf(original?.notes.orEmpty()) }
     val originalKm = original?.odometerKm?.toLong() ?: 0L
     var odometer by rememberSaveable { mutableStateOf(originalKm) }
-    var showPhotoSheet by remember { mutableStateOf(false) }
+    var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
 
     WheelPage(
         header = { BackHeader(if (original == null) "Add vehicle" else "Edit vehicle", onBack) },
@@ -236,10 +238,10 @@ internal fun VehicleEditContent(
                     VehiclePhoto(
                         photo,
                         "Vehicle photo",
-                        Modifier.size(180.dp, 118.dp).clip(shape).border(1.dp, WheelColors.WellBorder, shape),
+                        Modifier.size(180.dp, 120.dp).clip(shape).border(1.dp, WheelColors.WellBorder, shape),
                         photoVersion,
                     )
-                    KeyColumn(Modifier.weight(1f).height(118.dp)) {
+                    KeyColumn(Modifier.weight(1f).height(120.dp)) {
                         LabelKey(
                             "Change",
                             { showPhotoSheet = true },
@@ -354,7 +356,7 @@ internal fun VehiclePhotoSheet(
             VehiclePhoto(
                 photo,
                 "Current vehicle photo",
-                Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(12.dp)),
+                Modifier.fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO).clip(RoundedCornerShape(12.dp)),
                 photoVersion,
             )
             Spacer(Modifier.height(16.dp))
@@ -382,15 +384,18 @@ internal fun VehiclePhotoSheet(
 
 private class PhotoPicker(val takePhoto: () -> Unit, val choosePhoto: () -> Unit)
 
+/** Hands over a new photo once the user has cropped it. */
 @Composable
 private fun rememberPhotoPicker(onPhoto: (ByteArray) -> Unit, onError: (String) -> Unit): PhotoPicker {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val source = remember { File(context.cacheDir, "vehicle-photo-source.jpg") }
+    var cropping by rememberSaveable { mutableStateOf(false) }
 
     fun read(uri: Uri) {
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { VehiclePhotos.readAsJpeg(context, uri) } }
-                .onSuccess(onPhoto)
+            runCatching { withContext(Dispatchers.IO) { VehiclePhotos.readSource(context, uri, source) } }
+                .onSuccess { cropping = true }
                 .onFailure { onError("Could not use this photo: ${it.message}") }
         }
     }
@@ -400,6 +405,24 @@ private fun rememberPhotoPicker(onPhoto: (ByteArray) -> Unit, onError: (String) 
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) read(uri)
+    }
+    if (cropping) {
+        CropPhotoDialog(
+            source = source,
+            onCropped = {
+                cropping = false
+                source.delete()
+                onPhoto(it)
+            },
+            onError = {
+                cropping = false
+                onError(it)
+            },
+            onDismiss = {
+                cropping = false
+                source.delete()
+            },
+        )
     }
     return PhotoPicker(
         takePhoto = {

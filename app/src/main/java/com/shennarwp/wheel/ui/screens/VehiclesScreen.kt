@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.photo.PhotoCrop
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackKey
 import com.shennarwp.wheel.ui.components.Caption
@@ -186,7 +189,7 @@ private fun VehicleCard(
             Column(openable) {
                 if (summary.photo != null) {
                     val frame = (if (w201) Modifier else Modifier.overMargins()).photoFrame()
-                    VehiclePhoto(summary.photo, description, frame.fillMaxWidth().height(if (w201) 210.dp else 230.dp))
+                    VehiclePhoto(summary.photo, description, frame.fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO))
                 }
                 VehicleFigures(summary)
             }
@@ -330,7 +333,7 @@ internal fun VehicleContent(
     onBack: () -> Unit,
 ) {
     val vehicle = summary.vehicle
-    var showPhotoSheet by remember { mutableStateOf(false) }
+    var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
 
     val description = "Photo of ${formatVehicleName(vehicle)}"
@@ -408,7 +411,7 @@ internal fun VehicleContent(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Box {
                     if (summary.photo != null) {
-                        VehiclePhoto(summary.photo, description, Modifier.photoFrame().fillMaxWidth().height(300.dp), photoVersion)
+                        VehiclePhoto(summary.photo, description, Modifier.photoFrame().fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO), photoVersion)
                     }
                     keys()
                 }
