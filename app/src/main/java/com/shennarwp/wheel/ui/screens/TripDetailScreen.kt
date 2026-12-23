@@ -43,6 +43,7 @@ import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.stats.StatsCalculator
 import com.shennarwp.wheel.core.storage.GpxCodec
 import com.shennarwp.wheel.data.SafFiles
 import com.shennarwp.wheel.data.SharedFiles
@@ -272,6 +273,7 @@ internal fun TripDetailContent(
     val titleHidden by remember(titleHeight) { derivedStateOf { scrollState.value > titleHeight } }
 
     var mapExpanded by rememberSaveable { mutableStateOf(false) }
+    val fastest = remember(trip.segments) { StatsCalculator.fastestPoint(trip.segments)?.let { LatLng(it.lat, it.lng) } }
     // The keys to zoom belong to the expanded map. A tap on the small one expands it.
     val map = @Composable { modifier: Modifier, padding: PaddingValues, keysModifier: Modifier? ->
         RouteMap(
@@ -283,6 +285,8 @@ internal fun TripDetailContent(
             modifier = modifier,
             onClick = if (keysModifier == null) ({ mapExpanded = true }) else null,
             keysModifier = keysModifier,
+            fastest = fastest,
+            fastestLabel = formatSpeed(trip.stats?.maxSpeedKmh ?: 0.0),
         )
     }
 

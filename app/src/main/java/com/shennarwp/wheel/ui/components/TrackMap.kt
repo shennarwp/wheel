@@ -202,7 +202,7 @@ private fun markerClick(onClick: (() -> Unit)?): (Marker) -> Boolean = {
 
 /**
  * The whole route of a saved trip. [replayPosition] adds the replay marker. With [kept], the rest of the route is grey.
- * With [keysModifier], there are keys to zoom and to show the whole route again.
+ * With [keysModifier], there are keys to zoom and to show the whole route again. A pin with [fastestLabel] marks [fastest].
  */
 @Composable
 fun RouteMap(
@@ -215,6 +215,8 @@ fun RouteMap(
     kept: List<TrackSegment>? = null,
     onClick: (() -> Unit)? = null,
     keysModifier: Modifier? = null,
+    fastest: LatLng? = null,
+    fastestLabel: String = "",
 ) {
     val points = remember(segments) { segments.flatMap { it.points }.map { LatLng(it.lat, it.lng) } }
     if (points.isEmpty()) {
@@ -269,6 +271,18 @@ fun RouteMap(
             }
             startLabel?.let { PlaceLabel(it, start, bounds, onClick) }
             endLabel?.let { PlaceLabel(it, end, bounds, onClick) }
+            if (fastest != null) {
+                MarkerComposable(
+                    fastestLabel,
+                    state = rememberUpdatedMarkerState(fastest),
+                    anchor = Offset(0.5f, 1f),
+                    title = "Maximum speed",
+                    onClick = markerClick(onClick),
+                    zIndex = 0.5f,
+                ) {
+                    SpeedPin(fastestLabel)
+                }
+            }
             if (replayPosition != null) {
                 MarkerComposable(
                     state = rememberUpdatedMarkerState(replayPosition),
@@ -298,6 +312,34 @@ fun RouteMap(
                 onCentre = { scope.launch { showAll() } },
                 keysModifier.align(Alignment.BottomEnd),
             )
+        }
+    }
+}
+
+/** A pin that carries a speed, in the colour of the maximum on the trip's dial. */
+@Composable
+internal fun SpeedPin(text: String) {
+    val color = when (ClusterStyle.design) {
+        ClusterDesign.W201, ClusterDesign.W204 -> WheelColors.Accent
+        ClusterDesign.W206 -> WheelColors.Green
+        ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> ModernColors.Second
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .background(WheelColors.Panel, CircleShape)
+                .border(2.dp, color, CircleShape)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+            Text(text, style = WheelType.Lamp.copy(fontWeight = FontWeight.Bold), color = WheelColors.Ink, maxLines = 1)
+        }
+        Canvas(Modifier.size(12.dp, 9.dp)) {
+            val tip = Path().apply {
+                lineTo(size.width, 0f)
+                lineTo(size.width / 2f, size.height)
+                close()
+            }
+            drawPath(tip, color)
         }
     }
 }

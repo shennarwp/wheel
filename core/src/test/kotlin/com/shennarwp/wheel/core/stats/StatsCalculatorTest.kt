@@ -109,4 +109,19 @@ class StatsCalculatorTest {
         assertEquals("80–120 km/h", histogram.labelFor(3))
         assertEquals("≥120 km/h", histogram.labelFor(4))
     }
+
+    @Test
+    fun findsTheFastestPoint() {
+        val slow = TrackSegment(listOf(point(0.0, eastMeters = 0.0, speedMps = 5f), point(1.0, eastMeters = 9.0, speedMps = 8f)))
+        val fast = TrackSegment(listOf(point(9.0, eastMeters = 90.0, speedMps = 20f), point(10.0, eastMeters = 95.0, speedMps = 3f)))
+        assertEquals(fast.points[0], StatsCalculator.fastestPoint(listOf(slow, fast)))
+
+        // Without reported speeds, the end of the fastest stretch. The way between segments does not count.
+        val first = TrackSegment(listOf(point(0.0, eastMeters = 0.0), point(1.0, eastMeters = 10.0), point(2.0, eastMeters = 15.0)))
+        val second = TrackSegment(listOf(point(3.0, eastMeters = 900.0), point(4.0, eastMeters = 904.0)))
+        assertEquals(first.points[1], StatsCalculator.fastestPoint(listOf(first, second)))
+
+        assertEquals(null, StatsCalculator.fastestPoint(listOf(TrackSegment(listOf(point(0.0, eastMeters = 0.0, speedMps = 0f))))))
+        assertEquals(null, StatsCalculator.fastestPoint(emptyList()))
+    }
 }

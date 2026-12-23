@@ -3,11 +3,26 @@ package com.shennarwp.wheel.core.stats
 import com.shennarwp.wheel.core.filter.PointMath
 import com.shennarwp.wheel.core.model.SpeedBucketHistogram
 import com.shennarwp.wheel.core.model.SpeedThresholds
+import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.TripStats
 import kotlin.math.max
 
 object StatsCalculator {
+    /** Where [TripStats.maxSpeedKmh] was reached, or null if the car never moved. */
+    fun fastestPoint(segments: List<TrackSegment>): TrackPoint? {
+        val points = segments.flatMap { it.points }
+        if (points.any { it.reportedMps != null }) {
+            return points.maxBy { it.reportedMps ?: -1.0 }.takeIf { (it.reportedMps ?: 0.0) > 0.0 }
+        }
+        return segments.flatMap { it.points.zipWithNext() }
+            .filter { (from, to) -> PointMath.deltaSeconds(from, to) > 0.0 && PointMath.distanceMeters(from, to) > 0.0 }
+            .maxByOrNull { (from, to) -> PointMath.distanceMeters(from, to) / PointMath.deltaSeconds(from, to) }
+            ?.second
+    }
+
+    private val TrackPoint.reportedMps: Double? get() = speedMetersPerSecond?.toDouble()?.takeIf { it >= 0.0 }
+
     fun compute(
         segments: List<TrackSegment>,
         thresholds: SpeedThresholds = SpeedThresholds(),
