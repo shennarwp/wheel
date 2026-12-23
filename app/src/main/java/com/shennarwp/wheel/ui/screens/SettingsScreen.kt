@@ -39,6 +39,7 @@ import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
 import com.shennarwp.wheel.triggers.RecordingAutomation
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LampStrip
 import com.shennarwp.wheel.ui.components.LampTone
 import com.shennarwp.wheel.ui.components.LinkRow
@@ -47,6 +48,7 @@ import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.StackedLamp
+import com.shennarwp.wheel.ui.components.SwitchKey
 import com.shennarwp.wheel.ui.components.SwitchRow
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
@@ -228,29 +230,40 @@ private fun autoStopSummary(triggers: TriggerSettings): String {
 @Composable
 internal fun TriggerSwitches(triggers: TriggerSettings, onTriggers: (TriggerSettings) -> Unit) {
     val context = LocalContext.current
+    fun onBluetooth(checked: Boolean) {
+        onTriggers(triggers.copy(carBluetoothEnabled = checked))
+        if (!checked) RecordingAutomation.onSourceDisabled(context, TriggerSource.CAR_BLUETOOTH)
+    }
+
+    fun onAndroidAuto(checked: Boolean) {
+        onTriggers(triggers.copy(androidAutoEnabled = checked))
+        if (checked) {
+            AndroidAutoMonitor.refresh()
+        } else {
+            RecordingAutomation.onSourceDisabled(context, TriggerSource.ANDROID_AUTO)
+        }
+    }
+
+    if (ClusterStyle.isW204) {
+        KeyTray(Modifier.padding(vertical = 10.dp).edgeToEdge().fillMaxWidth()) {
+            SwitchKey("Car Bluetooth", WheelIcons.Bluetooth, triggers.carBluetoothEnabled, ::onBluetooth)
+            SwitchKey("Android Auto", WheelIcons.Navigation, triggers.androidAutoEnabled, ::onAndroidAuto)
+        }
+        return
+    }
     SwitchRow(
         title = "Car Bluetooth",
         subtitle = "When your car connects",
         icon = WheelIcons.Bluetooth,
         checked = triggers.carBluetoothEnabled,
-        onCheckedChange = { checked ->
-            onTriggers(triggers.copy(carBluetoothEnabled = checked))
-            if (!checked) RecordingAutomation.onSourceDisabled(context, TriggerSource.CAR_BLUETOOTH)
-        },
+        onCheckedChange = ::onBluetooth,
     )
     SwitchRow(
         title = "Android Auto",
         subtitle = "When Android Auto connects",
         icon = WheelIcons.Navigation,
         checked = triggers.androidAutoEnabled,
-        onCheckedChange = { checked ->
-            onTriggers(triggers.copy(androidAutoEnabled = checked))
-            if (checked) {
-                AndroidAutoMonitor.refresh()
-            } else {
-                RecordingAutomation.onSourceDisabled(context, TriggerSource.ANDROID_AUTO)
-            }
-        },
+        onCheckedChange = ::onAndroidAuto,
     )
 }
 

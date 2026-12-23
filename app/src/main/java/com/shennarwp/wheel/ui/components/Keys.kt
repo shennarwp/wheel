@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -374,6 +375,25 @@ fun <T> SelectorKeys(
                 if (!ClusterStyle.isW204) KeyLamp(isSelected)
             }
         }
+    }
+}
+
+/** A switch as one of several keys in a W204 [KeyTray]. It stays pressed in with its lamp lit while on. */
+@Composable
+fun RowScope.SwitchKey(label: String, icon: ImageVector, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .height(72.dp)
+            .keyFace(KeyTone.Neutral, checked)
+            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+    ) {
+        val ink = selectableInk(checked)
+        KeyLamp(checked)
+        Icon(icon, contentDescription = null, Modifier.size(24.dp), ink)
+        Text(label, style = if (checked) WheelType.RowBold else WheelType.Row, color = ink, maxLines = 1)
     }
 }
 
