@@ -65,9 +65,32 @@ internal data class WidgetState(
     val isSaving: Boolean = false,
     val startedAtUtcMs: Long? = null,
     val design: ClusterDesign = ClusterDesign.W201,
-) {
-    val isW204: Boolean get() = design == ClusterDesign.W204
-}
+)
+
+/** The drawables of one design. Without a [key], keys are coloured by what they do. */
+private class WidgetLook(val panel: Int, val idleDial: Int, val recordingDial: Int, val key: Int?)
+
+private val ClusterDesign.widgetLook: WidgetLook
+    get() = when (this) {
+        ClusterDesign.W201 -> WidgetLook(
+            R.drawable.widget_panel,
+            R.drawable.widget_dial_idle,
+            R.drawable.widget_dial_recording,
+            key = null,
+        )
+        ClusterDesign.W204 -> WidgetLook(
+            R.drawable.widget_panel_w204,
+            R.drawable.widget_dial_idle_w204,
+            R.drawable.widget_dial_recording_w204,
+            R.drawable.widget_key_w204,
+        )
+        ClusterDesign.W206 -> WidgetLook(
+            R.drawable.widget_panel_w206,
+            R.drawable.widget_dial_idle_w206,
+            R.drawable.widget_dial_recording_w206,
+            R.drawable.widget_key_w206,
+        )
+    }
 
 /** Changes with the design, and when a recording starts, stops or is saved, but not with every GPS fix. */
 private val widgetStates: Flow<WidgetState> =
@@ -119,7 +142,7 @@ internal fun WheelWidgetContent(state: WidgetState) {
     val panel = GlanceModifier
         .fillMaxSize()
         .appWidgetBackground()
-        .background(ImageProvider(if (state.isW204) R.drawable.widget_panel_w204 else R.drawable.widget_panel))
+        .background(ImageProvider(state.design.widgetLook.panel))
         .padding(8.dp)
     when {
         size.height >= WheelWidget.Tall.height -> Column(panel) {
@@ -141,11 +164,7 @@ private fun Status(state: WidgetState, narrow: Boolean, modifier: GlanceModifier
     Row(modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Image(
             ImageProvider(
-                when {
-                    state.isW204 -> if (state.isRecording) R.drawable.widget_dial_recording_w204 else R.drawable.widget_dial_idle_w204
-                    state.isRecording -> R.drawable.widget_dial_recording
-                    else -> R.drawable.widget_dial_idle
-                },
+                if (state.isRecording) state.design.widgetLook.recordingDial else state.design.widgetLook.idleDial,
             ),
             contentDescription = null,
             modifier = GlanceModifier.size(40.dp),
@@ -162,7 +181,7 @@ private fun Status(state: WidgetState, narrow: Boolean, modifier: GlanceModifier
                     narrow -> since
                     else -> "Since $since"
                 },
-                style = widgetText(if (state.isRecording) WheelColors.Amber else WheelColors.Muted, 13),
+                style = widgetText(if (state.isRecording) WheelColors.Accent else WheelColors.Muted, 13),
                 maxLines = 1,
             )
         }
@@ -177,8 +196,10 @@ private fun RecordKey(state: WidgetState, narrow: Boolean, modifier: GlanceModif
         state.isRecording -> Triple(if (narrow) "Stop" else "Stop trip", R.drawable.widget_key_stop, KeyTone.Danger.content)
         else -> Triple(if (narrow) "Start" else "Start trip", R.drawable.widget_key_start, KeyTone.Primary.content)
     }
-    // W204 keys are all dark. Only their symbols are coloured.
-    val background = if (state.isW204) R.drawable.widget_key_w204 else face
+    // On W204 and W206 keys, only the symbol tells the action by its colour.
+    val background = state.design.widgetLook.key ?: face
+    val symbol = if (state.design == ClusterDesign.W206) WheelColors.Yellow else content
+    val text = if (state.design == ClusterDesign.W206 && !state.isSaving) WheelColors.Ink else content
     val action = when {
         state.isSaving -> GlanceModifier
         state.isRecording -> GlanceModifier.clickable(actionRunCallback<WidgetStopCallback>())
@@ -193,12 +214,12 @@ private fun RecordKey(state: WidgetState, narrow: Boolean, modifier: GlanceModif
             Image(
                 ImageProvider(if (state.isRecording) R.drawable.ic_stop else R.drawable.ic_play),
                 contentDescription = null,
-                colorFilter = ColorFilter.tint(ColorProvider(content)),
+                colorFilter = ColorFilter.tint(ColorProvider(symbol)),
                 modifier = GlanceModifier.size(16.dp),
             )
             Spacer(GlanceModifier.width(8.dp))
         }
-        Text(label, style = widgetText(content, 15, bold = true), maxLines = 1)
+        Text(label, style = widgetText(text, 15, bold = true), maxLines = 1)
     }
 }
 

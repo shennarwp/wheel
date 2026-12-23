@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,8 +22,8 @@ import com.shennarwp.wheel.core.storage.TripChangeRecord
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
-import com.shennarwp.wheel.ui.components.KeyTray
-import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.RowDivider
+import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatMoment
@@ -80,9 +79,9 @@ internal fun RestoreContent(
                     Caption("${actionOf(change.kind)} ${formatMoment(change.atUtcMs).replaceFirst("Today", "today")}")
                     if (!change.canUndo) Caption("Changed again since. Restore the later change first.")
                 }
-                KeyTray { LabelKey("Restore", { onUndo(change) }, height = 44.dp, enabled = change.canUndo) }
+                SmallKey("Restore", { onUndo(change) }, height = 44.dp, enabled = change.canUndo)
             }
-            if (index < changes.orEmpty().lastIndex) HorizontalDivider(color = WheelColors.Divider)
+            if (index < changes.orEmpty().lastIndex) RowDivider()
         }
     }
 }

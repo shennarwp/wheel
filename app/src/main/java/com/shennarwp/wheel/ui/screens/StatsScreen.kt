@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.SpeedThresholds
@@ -36,6 +37,7 @@ import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WeekdayChart
 import com.shennarwp.wheel.ui.components.WeekdayHourGrid
 import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.components.WideFigure
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
@@ -43,6 +45,8 @@ import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatSignedDuration
 import com.shennarwp.wheel.ui.formatSpeed
 import com.shennarwp.wheel.ui.formatVehicleName
+import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.tripStart
 import java.util.Locale
 
@@ -149,6 +153,18 @@ private fun PeriodSpeeds(trips: List<Trip>, period: StatsPeriod, thresholds: Spe
 @Composable
 private fun StartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>) {
     SectionTitle("Start time", Modifier.padding(top = 18.dp, bottom = 8.dp))
+    if (ClusterStyle.isW206) {
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            StartHourDial(List(24) { hour -> byWeekdayAndHour.sumOf { it[hour] } }, Modifier.weight(1f))
+            Column(Modifier.weight(1.35f)) {
+                val stats = trips.mapNotNull { it.stats }
+                FigureRow("Median trip", formatDistance(median(stats.map { it.distanceMeters })))
+                FigureRow("Median time", formatDuration(median(stats.map { it.durationSeconds })))
+                FigureRow("Longest", formatDistance(trips.maxOf { it.meters }))
+            }
+        }
+        return
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         StartHourDial(List(24) { hour -> byWeekdayAndHour.sumOf { it[hour] } }, Modifier.weight(2f))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -157,6 +173,14 @@ private fun StartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>) {
             LabeledFigure("Median time", formatDuration(median(stats.map { it.durationSeconds })))
             LabeledFigure("Longest", formatDistance(trips.maxOf { it.meters }))
         }
+    }
+}
+
+@Composable
+private fun FigureRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp).semantics(mergeDescendants = true) {}, Arrangement.SpaceBetween) {
+        Text(label, Modifier.alignByBaseline(), color = WheelColors.Muted, maxLines = 1)
+        WideFigure(value, 17f, Modifier.alignByBaseline())
     }
 }
 

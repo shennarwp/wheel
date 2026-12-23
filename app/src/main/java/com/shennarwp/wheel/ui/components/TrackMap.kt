@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -69,6 +70,19 @@ private const val DARK_MAP_STYLE = """[
 {"featureType":"water","elementType":"geometry","stylers":[{"color":"#1d2e38"}]}
 ]"""
 
+private const val BLUE_MAP_STYLE = """[
+{"elementType":"geometry","stylers":[{"color":"#06112a"}]},
+{"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+{"elementType":"labels.text.fill","stylers":[{"color":"#aab8cc"}]},
+{"elementType":"labels.text.stroke","stylers":[{"color":"#06112a"}]},
+{"featureType":"poi","stylers":[{"visibility":"off"}]},
+{"featureType":"transit","stylers":[{"visibility":"off"}]},
+{"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#2a3b57"}]},
+{"featureType":"road","elementType":"geometry","stylers":[{"color":"#2b4468"}]},
+{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#47699b"}]},
+{"featureType":"water","elementType":"geometry","stylers":[{"color":"#0d2e62"}]}
+]"""
+
 private val hiddenControls = MapUiSettings(
     compassEnabled = false,
     mapToolbarEnabled = false,
@@ -85,26 +99,30 @@ private suspend fun CameraPositionState.animateTo(context: Context, update: () -
 private fun DarkMap(
     camera: CameraPositionState,
     modifier: Modifier,
+    padding: PaddingValues = PaddingValues(),
     content: @Composable @GoogleMapComposable () -> Unit,
 ) {
-    val properties = remember { MapProperties(mapStyleOptions = MapStyleOptions(DARK_MAP_STYLE)) }
+    val style = if (ClusterStyle.isW206) BLUE_MAP_STYLE else DARK_MAP_STYLE
+    val properties = remember(style) { MapProperties(mapStyleOptions = MapStyleOptions(style)) }
     GoogleMap(
         modifier = modifier.background(WheelColors.Tile),
         cameraPositionState = camera,
         properties = properties,
         uiSettings = hiddenControls,
+        contentPadding = padding,
         content = content,
     )
 }
 
 @Composable
 @GoogleMapComposable
-private fun RouteLines(segments: List<TrackSegment>, width: Float, color: Color = WheelColors.Amber) {
+private fun RouteLines(segments: List<TrackSegment>, width: Float, color: Color? = null) {
+    if (color == null && ClusterStyle.isW206) RouteLines(segments, width * 2.4f, Color(0x801E6FE0))
     segments.forEach { segment ->
         if (segment.points.size >= 2) {
             Polyline(
                 points = remember(segment) { segment.points.map { LatLng(it.lat, it.lng) } },
-                color = color,
+                color = color ?: WheelColors.Route,
                 width = width,
                 jointType = JointType.ROUND,
                 startCap = RoundCap(),
@@ -130,6 +148,7 @@ fun RouteMap(
     endLabel: String?,
     modifier: Modifier = Modifier,
     replayPosition: LatLng? = null,
+    padding: PaddingValues = PaddingValues(),
     kept: List<TrackSegment>? = null,
 ) {
     val points = remember(segments) { segments.flatMap { it.points }.map { LatLng(it.lat, it.lng) } }
@@ -152,7 +171,7 @@ fun RouteMap(
             camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(bounds, 100) }
         }
     }
-    DarkMap(camera, modifier) {
+    DarkMap(camera, modifier, padding) {
         if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
         RouteLines(kept ?: segments, width = 12f)
         StartMarker(start)
@@ -171,8 +190,8 @@ fun RouteMap(
                 Box(
                     Modifier
                         .size(20.dp)
-                        .background(WheelColors.Amber, CircleShape)
-                        .border(3.dp, WheelColors.Background, CircleShape),
+                        .background(if (ClusterStyle.isW206) WheelColors.Yellow else WheelColors.Accent, CircleShape)
+                        .border(3.dp, if (ClusterStyle.isW206) WheelColors.Ink else WheelColors.Background, CircleShape),
                 )
             }
         }
@@ -221,7 +240,12 @@ fun RoutesMap(routes: List<List<TrackSegment>>, modifier: Modifier = Modifier) {
 
 /** The route so far. The camera follows the car until the map is dragged; the centre key resumes following. */
 @Composable
-fun LiveMap(segments: List<TrackSegment>, modifier: Modifier = Modifier, keysModifier: Modifier = Modifier) {
+fun LiveMap(
+    segments: List<TrackSegment>,
+    modifier: Modifier = Modifier,
+    keysModifier: Modifier = Modifier,
+    padding: PaddingValues = PaddingValues(),
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var following by rememberSaveable { mutableStateOf(true) }
@@ -245,7 +269,7 @@ fun LiveMap(segments: List<TrackSegment>, modifier: Modifier = Modifier, keysMod
     }
 
     Box(modifier) {
-        DarkMap(camera, Modifier.matchParentSize()) {
+        DarkMap(camera, Modifier.matchParentSize(), padding) {
             RouteLines(segments, width = 16f)
             StartMarker(first)
             MarkerComposable(
@@ -258,10 +282,10 @@ fun LiveMap(segments: List<TrackSegment>, modifier: Modifier = Modifier, keysMod
                 PositionArrow()
             }
         }
-        val w204 = ClusterStyle.isW204
+        val w201 = ClusterStyle.isW201
         Column(
-            modifier = keysModifier.align(Alignment.BottomEnd).then(if (w204) Modifier else Modifier.well().padding(4.dp)),
-            verticalArrangement = Arrangement.spacedBy(if (w204) 10.dp else 3.dp),
+            modifier = keysModifier.align(Alignment.BottomEnd).then(if (w201) Modifier.well().padding(4.dp) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(if (w201) 3.dp else 10.dp),
         ) {
             IconKey(WheelIcons.Gps, "Centre on my position", { following = true }, width = 48.dp, height = 48.dp)
             IconKey(
@@ -285,8 +309,12 @@ fun LiveMap(segments: List<TrackSegment>, modifier: Modifier = Modifier, keysMod
 @Composable
 private fun PositionArrow() {
     Canvas(Modifier.size(44.dp)) {
+        if (ClusterStyle.isW206) {
+            drawCarArrow()
+            return@Canvas
+        }
         val unit = size.width / 44f
-        drawCircle(WheelColors.Amber.copy(alpha = 0.22f))
+        drawCircle(WheelColors.Accent.copy(alpha = 0.22f))
         val arrow = Path().apply {
             moveTo(22f * unit, 6f * unit)
             lineTo(35f * unit, 36f * unit)

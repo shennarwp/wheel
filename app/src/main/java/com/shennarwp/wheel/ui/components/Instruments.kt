@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -42,6 +43,7 @@ import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.DialFont
 import com.shennarwp.wheel.ui.theme.DialUnitFont
 import com.shennarwp.wheel.ui.theme.DisplayFont
+import com.shennarwp.wheel.ui.theme.FigureFont
 import com.shennarwp.wheel.ui.theme.GaugeFont
 import com.shennarwp.wheel.ui.theme.TextFont
 import com.shennarwp.wheel.ui.theme.WheelColors
@@ -99,6 +101,9 @@ internal enum class Lettering(val scale: Float, val digitCentre: Float, val feat
     /** Small words on the W204 dials. */
     Unit(1f, 0.35f, "tnum"),
 
+    /** Dials and figures of the W206. */
+    Wide(1f, 0.344f, "tnum"),
+
     /** Dot matrix display of the W204. */
     Display(1f, 0.38f, "\"kern\" 0"),
     ;
@@ -109,6 +114,7 @@ internal enum class Lettering(val scale: Float, val digitCentre: Float, val feat
             Gauge -> GaugeFont
             Scale -> DialFont
             Unit -> DialUnitFont
+            Wide -> FigureFont
             Display -> DisplayFont
         }
 }
@@ -159,7 +165,7 @@ internal class InstrumentScope(
         length: Float,
         baseWidth: Float,
         tipWidth: Float,
-        color: Color = WheelColors.Amber,
+        color: Color = WheelColors.Accent,
         tail: Float = 0f,
     ) {
         val pivot = Offset(cx * unit, cy * unit)
@@ -211,7 +217,7 @@ internal class InstrumentScope(
                 for (index in 0..stripes + 2) {
                     val y = cy - height / 2f - length + index * step
                     drawLine(
-                        WheelColors.Amber,
+                        WheelColors.Accent,
                         Offset((cx - outer) * unit, y * unit),
                         Offset((cx - outer + length) * unit, (y + length) * unit),
                         step * 0.36f * unit,
@@ -252,7 +258,7 @@ internal class InstrumentScope(
         )
     }
 
-    /** Draws text with its baseline at [baseline]. [align] is 0 for left, 0.5 for centred and 1 for right. */
+    /** Draws text with its baseline at [baseline]. [align] is 0 for left, 0.5 for centred and 1 for right. A [halo] sets it off from the lines behind it. */
     fun label(
         text: String,
         x: Float,
@@ -262,9 +268,12 @@ internal class InstrumentScope(
         color: Color = ink,
         align: Float = 0.5f,
         lettering: Lettering = this.lettering,
+        halo: Color? = null,
     ) {
         val layout = measure(text, size, bold, color, lettering)
-        draw.drawText(layout, topLeft = Offset(x * unit - layout.size.width * align, baseline * unit - layout.firstBaseline))
+        val topLeft = Offset(x * unit - layout.size.width * align, baseline * unit - layout.firstBaseline)
+        if (halo != null) draw.drawText(layout, halo, topLeft, drawStyle = Stroke(3f * unit, join = StrokeJoin.Round))
+        draw.drawText(layout, color, topLeft, drawStyle = Fill)
     }
 
     /** A scale number centred on a point of the dial. */
@@ -276,9 +285,10 @@ internal class InstrumentScope(
         angle: Float,
         size: Float,
         lettering: Lettering = this.lettering,
+        halo: Color? = null,
     ) {
         val center = polar(cx, cy, radius, angle)
-        label(text, center.x / unit, center.y / unit + size * lettering.digitCentre, size, lettering = lettering)
+        label(text, center.x / unit, center.y / unit + size * lettering.digitCentre, size, lettering = lettering, halo = halo)
     }
 
     fun fitTextSize(text: String, size: Float, maxWidth: Float, lettering: Lettering = this.lettering): Float {
@@ -553,14 +563,18 @@ fun PeriodSpeedometer(
         )
         return
     }
+    if (ClusterStyle.isW206) {
+        W206PeriodSpeedometer(averageKmh, maximumKmh, totalMeters, "$trips $tripsLabel", thresholdsKmh, description, modifier)
+        return
+    }
     Dial(350f, description, modifier) {
         speedometerFace(thresholdsKmh, totalKm)
         centeredDrums(trips.toString().padStart(4, '0'), false, 209f)
         label(tripsLabel, 175f, 252f, 13f)
         label(averageText, 139f, 291f, 36f, bold = true)
         label("avg", 139f, 307f, 13f)
-        label(maximumText, 211f, 291f, 36f, bold = true, color = WheelColors.Amber)
-        label("max", 211f, 307f, 13f, color = WheelColors.Amber)
+        label(maximumText, 211f, 291f, 36f, bold = true, color = WheelColors.Accent)
+        label("max", 211f, 307f, 13f, color = WheelColors.Accent)
         label("km/h", 175f, 325f, 14f)
         needle(175f, 175f, average.value, 142f, 7f, 3.5f, WheelColors.Ink)
         needle(175f, 175f, maximum.value, 150f, 8f, 4f)
@@ -654,6 +668,10 @@ fun ElapsedDial(elapsedSeconds: Long, modifier: Modifier = Modifier) {
         W204ElapsedDial(elapsedSeconds, description, modifier)
         return
     }
+    if (ClusterStyle.isW206) {
+        W206ElapsedDial(elapsedSeconds, description, modifier)
+        return
+    }
     Dial(166f, description, modifier) {
         for (index in 0 until 60) {
             val major = index % 5 == 0
@@ -691,6 +709,10 @@ fun TripSpeedDial(averageKmh: Double, maximumKmh: Double, replayKmh: Double?, mo
         )
         return
     }
+    if (ClusterStyle.isW206) {
+        W206TripSpeedDial(scale, averageKmh, maximumKmh, replayKmh, description, modifier)
+        return
+    }
     Dial(170f, description, modifier) {
         for (index in 0..16) {
             val major = index % 4 == 0
@@ -716,6 +738,10 @@ fun StartHourDial(tripsByHour: List<Int>, modifier: Modifier = Modifier) {
         W204StartHourDial(tripsByHour, busiest, description, modifier)
         return
     }
+    if (ClusterStyle.isW206) {
+        W206StartHourDial(tripsByHour, busiest, description, modifier)
+        return
+    }
     Dial(224f, description, modifier) {
         for (hour in 0 until 24) {
             val angle = hour * 15f
@@ -724,7 +750,7 @@ fun StartHourDial(tripsByHour: List<Int>, modifier: Modifier = Modifier) {
             if (major) scaleLabel(hour.toString(), 112f, 112f, 84f, angle, 16f)
             if (tripsByHour[hour] > 0) {
                 val length = 45f * tripsByHour[hour] / max
-                tick(112f, 112f, 29f + length, length, angle, 8f, if (hour == busiest) WheelColors.Amber else WheelColors.Ink)
+                tick(112f, 112f, 29f + length, length, angle, 8f, if (hour == busiest) WheelColors.Accent else WheelColors.Ink)
             }
         }
         draw.drawCircle(

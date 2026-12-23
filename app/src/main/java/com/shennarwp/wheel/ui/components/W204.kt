@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.DisplayFont
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -223,7 +224,7 @@ private fun InstrumentScope.ridgedNeedle(
     length: Float,
     width: Float,
     from: Float = 0f,
-    color: Color = WheelColors.Amber,
+    color: Color = WheelColors.Accent,
 ) {
     needle(cx, cy, angle, length, width, width * 0.72f, color, tail = -from)
     draw.drawLine(
@@ -343,7 +344,7 @@ private fun InstrumentScope.w204SpeedScale(
     idleMarks(c, outer, width * 0.42f)
     val floor = c * (ring - WALL)
     thresholdsKmh.filter { it in 20.0..260.0 }.forEach {
-        tick(c, c, floor - c * 0.004f, c * 0.045f, w204SpeedAngle(it), c * 0.025f, WheelColors.Amber)
+        tick(c, c, floor - c * 0.004f, c * 0.045f, w204SpeedAngle(it), c * 0.025f, WheelColors.Accent)
     }
 }
 
@@ -408,7 +409,7 @@ internal fun W204PeriodSpeedometer(
             displayText(kilometres(totalMeters), 187f, 112f, 22f, maxWidth = 130f)
             displayText(trips, 187f, 139f, 18f, DisplayDim)
             displayText(averageKmh.roundToInt().toString(), 141f, 180f, 48f, Color.White)
-            displayText(maximumKmh.roundToInt().toString(), 233f, 180f, 48f, WheelColors.Amber)
+            displayText(maximumKmh.roundToInt().toString(), 233f, 180f, 48f, WheelColors.Accent)
             displayText("avg", 141f, 212f, 16f, DisplayDim)
             displayText("max", 233f, 212f, 16f, DisplayDim)
             displayRule(187f, 227f, 90f)
@@ -562,7 +563,7 @@ internal fun W204StartHourDial(tripsByHour: List<Int>, busiest: Int, description
             }
             if (tripsByHour[hour] > 0) {
                 val length = 6f + 32f * tripsByHour[hour] / max
-                tick(100f, 100f, 16f + length, length, angle, 6f, if (hour == busiest) WheelColors.Amber else ChromeGrey)
+                tick(100f, 100f, 16f + length, length, angle, 6f, if (hour == busiest) WheelColors.Accent else ChromeGrey)
             }
         }
         silverHub(100f, 100f, 14f)
@@ -620,6 +621,10 @@ internal fun Readout(text: String, textSize: Float, description: String, modifie
 @Composable
 internal fun OdometerReadout(km: Long, loggedMeters: Double, trips: String, modifier: Modifier = Modifier) {
     val logged = "${kilometres(loggedMeters)} logged"
+    if (ClusterStyle.isW206) {
+        W206Odometer(km, logged, trips, modifier)
+        return
+    }
     Column(
         modifier
             .fillMaxWidth()
@@ -727,7 +732,7 @@ internal fun InstrumentScope.rotaryKnob(size: Float, text: String, textSize: Flo
     for (index in 0..10) {
         draw.drawCircle(Color(0xFF8C9093), c * 0.03f * unit, polar(c, c, dots, -130f + index * 26f))
     }
-    tick(c, c, c * 0.78f, c * 0.12f, -130f + 260f * position.coerceIn(0f, 1f), c * 0.11f, WheelColors.Amber)
+    tick(c, c, c * 0.78f, c * 0.12f, -130f + 260f * position.coerceIn(0f, 1f), c * 0.11f, WheelColors.Accent)
     val cap = c * 0.57f
     for (blur in ShadowLayers) {
         val spread = with(draw) { blur.toPx() } / 2f
@@ -738,13 +743,14 @@ internal fun InstrumentScope.rotaryKnob(size: Float, text: String, textSize: Flo
     label(text, c, c + fitted * 0.35f, fitted, lettering = Lettering.Unit)
 }
 
-/** The large round key in the middle of a [ControlBar]. */
+/** The large round key in the middle of a [ControlBar]. The W206 bar has room for the [longLabel]. */
 class KnobAction(
     val label: String,
     val icon: ImageVector,
     val color: Color,
     val description: String = label,
     val enabled: Boolean = true,
+    val longLabel: String = label,
     val onClick: () -> Unit,
 )
 
@@ -758,7 +764,7 @@ class SideAction(
     val onClick: () -> Unit,
 )
 
-/** A round knob between two keys that widen towards it. */
+/** A round knob between two keys that widen towards it, or three keys in one bar in the W206 design. */
 @Composable
 internal fun ControlBar(
     knob: KnobAction,
@@ -767,6 +773,10 @@ internal fun ControlBar(
     right: SideAction? = null,
     knobSize: Dp = 108.dp,
 ) {
+    if (ClusterStyle.isW206) {
+        GlassControlBar(knob, modifier, left, right)
+        return
+    }
     Box(modifier.fillMaxWidth().height(knobSize), contentAlignment = Alignment.Center) {
         if (left != null && right != null) {
             Row(Modifier.fillMaxWidth()) {
@@ -871,7 +881,7 @@ internal fun BlockBar(fraction: Float, modifier: Modifier = Modifier) {
         for (index in 0 until 16) {
             val x = index * (width + gap)
             val on = index < lit
-            drawRect(if (on) WheelColors.Amber else Color(0xFF2B2E31), Offset(x, 0f), Size(width, size.height))
+            drawRect(if (on) WheelColors.Accent else Color(0xFF2B2E31), Offset(x, 0f), Size(width, size.height))
             drawRect(
                 if (on) Color.White.copy(alpha = 0.45f) else Color.Black,
                 Offset(x, 0f),

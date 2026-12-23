@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.core.geo.Geodesic
+import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.SpeedBucketHistogram
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.ui.formatDuration
@@ -93,12 +95,13 @@ fun TimeChart(
             draw.drawLine(WheelColors.Divider, Offset(36f * unit, y(value) * unit), Offset(344f * unit, y(value) * unit), unit)
             label(value.roundToInt().toString(), 28f, y(value) + 5f, 13f, color = WheelColors.Muted, align = 1f)
         }
+        val w206 = ClusterStyle.isW206
         val ticksPerMajor = if (majorMinutes == 1) 4 else 5
         val tickSeconds = majorMinutes * 60.0 / ticksPerMajor
         for (index in 0..(maxX / tickSeconds).toInt()) {
             val major = index % ticksPerMajor == 0
             val tickX = x(index * tickSeconds)
-            draw.drawLine(
+            if (!w206) draw.drawLine(
                 WheelColors.Ink,
                 Offset(tickX * unit, 116f * unit),
                 Offset(tickX * unit, (if (major) 125f else 121f) * unit),
@@ -117,7 +120,8 @@ fun TimeChart(
                 val py = y(point.y) * unit
                 if (index == 0) path.moveTo(px, py) else path.lineTo(px, py)
             }
-            draw.drawPath(path, WheelColors.Amber, style = Stroke(2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            if (w206) fillBelow(path, x(line.first().x), x(line.last().x), 116f)
+            draw.drawPath(path, WheelColors.Route, style = Stroke(2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         if (cursorX != null && cursorX in 0.0..maxX) {
             draw.drawLine(WheelColors.Ink, Offset(x(cursorX) * unit, 10f * unit), Offset(x(cursorX) * unit, 116f * unit), 1.5f * unit)
@@ -150,8 +154,38 @@ fun EtaTrendChart(minutes: List<Double>, modifier: Modifier = Modifier) {
         minutes.forEachIndexed { index, value ->
             if (index == 0) path.moveTo(x(index) * unit, y(value) * unit) else path.lineTo(x(index) * unit, y(value) * unit)
         }
-        draw.drawPath(path, WheelColors.Amber, style = Stroke(2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        if (ClusterStyle.isW206) fillBelow(path, x(0), x(minutes.lastIndex), y(0.0))
+        draw.drawPath(path, WheelColors.Route, style = Stroke(2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
+}
+
+/** Shades the area between a line and [base]. */
+private fun InstrumentScope.fillBelow(line: Path, from: Float, to: Float, base: Float) {
+    val area = Path().apply {
+        addPath(line)
+        lineTo(to * unit, base * unit)
+        lineTo(from * unit, base * unit)
+        close()
+    }
+    draw.drawPath(
+        area,
+        Brush.verticalGradient(
+            listOf(WheelColors.Accent.copy(alpha = 0.55f), WheelColors.Accent.copy(alpha = 0.04f)),
+            startY = area.getBounds().top,
+            endY = area.getBounds().bottom,
+        ),
+    )
+}
+
+/** One bar of a chart. The leading one stands out. */
+private fun InstrumentScope.chartBar(center: Float, top: Float, bottom: Float, leads: Boolean) {
+    val width = if (ClusterStyle.isW206) 14f else 12f
+    val brush = when {
+        ClusterStyle.isW206 -> barBrush(leads, top * unit, bottom * unit)
+        leads -> SolidColor(WheelColors.Accent)
+        else -> SolidColor(WheelColors.Ink)
+    }
+    draw.drawRect(brush, Offset((center - width / 2f) * unit, top * unit), Size(width * unit, (bottom - top) * unit))
 }
 
 fun speedChartSeries(
@@ -192,7 +226,7 @@ fun elevationChartSeries(
 
 /**
  * Time spent in each speed range, as the sliders of an old Mercedes heater panel. The longest one is amber.
- * The W204 design shows rows of lit blocks instead.
+ * The W204 design shows rows of lit blocks instead, and the W206 design glowing lines.
  */
 @Composable
 fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier) {
@@ -212,14 +246,15 @@ fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier)
                     maxLines = 1,
                     modifier = Modifier.widthIn(min = 64.dp),
                 )
-                if (ClusterStyle.isW204) {
-                    BlockBar(if (max > 0.0) (seconds / max).toFloat() else 0f, Modifier.weight(1f))
-                } else {
-                    HeaterSlider(
-                        fraction = if (max > 0.0) (seconds / max).toFloat() else 0f,
-                        color = if (index == busiest) WheelColors.Amber else WheelColors.Ink,
+                val fraction = if (max > 0.0) (seconds / max).toFloat() else 0f
+                when (ClusterStyle.design) {
+                    ClusterDesign.W201 -> HeaterSlider(
+                        fraction = fraction,
+                        color = if (index == busiest) WheelColors.Accent else WheelColors.Ink,
                         modifier = Modifier.weight(1f),
                     )
+                    ClusterDesign.W204 -> BlockBar(fraction, Modifier.weight(1f))
+                    ClusterDesign.W206 -> GlowBar(fraction, Modifier.weight(1f))
                 }
                 Text(
                     formatDuration(seconds),
@@ -326,11 +361,7 @@ fun WeekdayChart(tripsByWeekday: List<Int>, modifier: Modifier = Modifier) {
         tripsByWeekday.forEachIndexed { index, count ->
             val center = 50f + index * 46f
             val leads = index == busiest
-            draw.drawRect(
-                if (leads) WheelColors.Amber else WheelColors.Ink,
-                Offset((center - 6f) * unit, y(count) * unit),
-                Size(12f * unit, (118f - y(count)) * unit),
-            )
+            chartBar(center, y(count), 118f, leads)
             label(weekdays[index], center, 140f, 14f, bold = leads, color = if (leads) WheelColors.Ink else WheelColors.Muted)
             if (leads) label(count.toString(), center + 12f, y(count) + 12f, 15f, bold = true, align = 0f)
         }
@@ -356,23 +387,28 @@ fun MonthChart(metersByMonth: List<Double>, modifier: Modifier = Modifier) {
         km.forEachIndexed { index, value ->
             val center = 52f + index * 26f
             val leads = index == busiest
-            draw.drawRect(
-                if (leads) WheelColors.Amber else WheelColors.Ink,
-                Offset((center - 6f) * unit, y(value) * unit),
-                Size(12f * unit, (118f - y(value)) * unit),
-            )
+            chartBar(center, y(value), 118f, leads)
             label(months[index].take(1), center, 140f, 14f, bold = leads, color = if (leads) WheelColors.Ink else WheelColors.Muted)
         }
     }
 }
 
-private val heatLevels get() = listOf(
+private val heatLevels get() = if (ClusterStyle.isW206) W206HeatLevels else listOf(
     WheelColors.Track,
     Color(0xFF3E2A10),
     Color(0xFF654112),
     Color(0xFF8B5915),
     Color(0xFFD8881A),
-    WheelColors.Amber,
+    WheelColors.Accent,
+)
+
+private val W206HeatLevels = listOf(
+    Color(0xFF132038),
+    Color(0xFF1B417F),
+    Color(0xFF2560BD),
+    Color(0xFF3E86EA),
+    Color(0xFF8CC2FF),
+    Color.White,
 )
 
 /** Trips by weekday (rows, Monday first) and start hour (columns). */
@@ -395,7 +431,7 @@ fun WeekdayHourGrid(trips: List<List<Int>>, modifier: Modifier = Modifier) {
         for (hour in 0 until 24 step 3) {
             val x = 43.5f + hour * 13f
             val major = hour % 6 == 0
-            draw.drawLine(
+            if (!ClusterStyle.isW206) draw.drawLine(
                 WheelColors.Ink,
                 Offset(x * unit, 127f * unit),
                 Offset(x * unit, (if (major) 134f else 131f) * unit),
@@ -439,6 +475,10 @@ fun ReplayRuler(seconds: Double, totalSeconds: Double, onSeek: (Double) -> Unit,
     ) {
         val inset = 4.dp.toPx()
         val span = size.width - 2 * inset
+        if (ClusterStyle.isW206) {
+            drawStarSlider(inset, span, fraction)
+            return@Canvas
+        }
         for (index in 0..38) {
             val major = index % 10 == 0
             val x = inset + span * index / 38f
@@ -450,7 +490,7 @@ fun ReplayRuler(seconds: Double, totalSeconds: Double, onSeek: (Double) -> Unit,
             )
         }
         drawRect(
-            WheelColors.Amber,
+            WheelColors.Accent,
             Offset(inset + span * fraction - 2.dp.toPx(), 2.dp.toPx()),
             Size(4.dp.toPx(), 30.dp.toPx()),
         )

@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
@@ -61,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
+import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
@@ -71,9 +74,12 @@ import com.shennarwp.wheel.ui.theme.WheelType
 @ReadOnlyComposable
 fun isLandscape(): Boolean = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-/** The panel behind every page: plain black, or grey fading down in the W204 design. */
-fun Modifier.pageBackground(): Modifier = drawBehind {
-    if (ClusterStyle.isW204) drawRect(W204Panel) else drawRect(WheelColors.Background)
+/** The panel behind every page: plain black, grey fading down in the W204 design, or the night sky of the W206. */
+@Composable
+fun Modifier.pageBackground(): Modifier = when (ClusterStyle.design) {
+    ClusterDesign.W201 -> background(WheelColors.Background)
+    ClusterDesign.W204 -> drawBehind { drawRect(W204Panel) }
+    ClusterDesign.W206 -> nightBackground()
 }
 
 private val W204Panel = Brush.verticalGradient(
@@ -84,21 +90,23 @@ private val W204Panel = Brush.verticalGradient(
 
 /** Stretches a bar over the page [margin] to both edges of the screen, as in the W204 design held upright. */
 @Composable
-fun Modifier.edgeToEdge(margin: Dp = 20.dp): Modifier = if (!ClusterStyle.isW204 || isLandscape()) {
-    this
-} else {
-    layout { measurable, constraints ->
-        val extra = margin.roundToPx()
-        val width = constraints.maxWidth + 2 * extra
-        val bar = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-        layout(constraints.maxWidth, bar.height) { bar.place(-extra, 0) }
-    }
+fun Modifier.edgeToEdge(margin: Dp = 20.dp): Modifier =
+    if (!ClusterStyle.isW204 || isLandscape()) this else overMargins(margin)
+
+/** Makes the content wider than the space it is given by [margin] on both sides. */
+internal fun Modifier.overMargins(margin: Dp = 20.dp): Modifier = layout { measurable, constraints ->
+    val extra = margin.roundToPx()
+    val width = constraints.maxWidth + 2 * extra
+    val bar = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, bar.height) { bar.place(-extra, 0) }
 }
 
 /**
  * Standard page: a fixed header, content and an optional footer that stays above the system bars.
  * [second] continues the content below it, or in landscape in its own column on the right.
  * The content scrolls unless [scrolls] is false, in which case it has to fit the space it is given.
+ * A [hero] is a picture at the very top of an upright page that scrolls along. The header floats over it, and gets a
+ * background once [coversHero] is true.
  */
 @Composable
 fun WheelPage(
@@ -107,11 +115,14 @@ fun WheelPage(
     footer: (@Composable () -> Unit)? = null,
     scrollState: ScrollState = rememberScrollState(),
     scrolls: Boolean = true,
+    hero: (@Composable () -> Unit)? = null,
+    coversHero: Boolean = false,
     second: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val twoColumns = second != null && isLandscape()
     val secondScrollState = rememberScrollState()
+    val shownHero = hero.takeIf { !isLandscape() }
 
     fun Modifier.scrolling(state: ScrollState) =
         if (scrolls) verticalScroll(state).padding(bottom = 20.dp) else this
@@ -119,17 +130,35 @@ fun WheelPage(
         modifier = modifier
             .fillMaxSize()
             .pageBackground()
-            .statusBarsPadding()
+            .then(if (shownHero == null) Modifier.statusBarsPadding() else Modifier)
             .navigationBarsPadding()
             .imePadding()
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
-            Box(Modifier.padding(top = 8.dp)) { header() }
-            Column(Modifier.weight(1f).scrolling(scrollState)) {
-                content()
-                if (second != null && !twoColumns) second()
+            if (shownHero != null) {
+                Box(Modifier.weight(1f)) {
+                    Column(Modifier.fillMaxSize().scrolling(scrollState)) {
+                        Box(Modifier.overMargins()) { shownHero() }
+                        content()
+                        second?.invoke(this)
+                    }
+                    Box(
+                        Modifier
+                            .overMargins()
+                            .then(if (coversHero) Modifier.pageBackground() else Modifier)
+                            .statusBarsPadding()
+                            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp),
+                    ) { header() }
+                }
+            } else {
+                // The horizon behind a W206 dial reaches up under the header.
+                Box(Modifier.zIndex(if (ClusterStyle.isW206) 1f else 0f).padding(top = 8.dp)) { header() }
+                Column(Modifier.weight(1f).scrolling(scrollState)) {
+                    content()
+                    if (second != null && !twoColumns) second()
+                }
             }
             if (footer != null) {
                 Box(Modifier.padding(top = 8.dp, bottom = 12.dp)) { footer() }
@@ -195,9 +224,17 @@ private fun Modifier.bottomDivider(show: Boolean): Modifier = if (!show) {
 } else {
     drawBehind {
         val y = size.height - 0.5.dp.toPx()
-        drawLine(WheelColors.Divider, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+        drawLine(dividerBrush(), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
     }
 }
+
+/** The colour of the lines between rows. In the W206 design they fade out towards both ends. */
+internal fun DrawScope.dividerBrush(): Brush =
+    if (ClusterStyle.isW206) dividerBrush(size.width) else SolidColor(WheelColors.Divider)
+
+/** A line between rows. */
+@Composable
+fun RowDivider(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(1.dp).drawBehind { drawRect(dividerBrush()) })
 
 @Composable
 fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Color? = null) {
@@ -220,7 +257,7 @@ fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Colo
 @Composable
 private fun RowScope.TitleAndSubtitle(title: String, subtitle: String) {
     Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-        Text(title, style = WheelType.Body)
+        Text(title, style = if (ClusterStyle.isW206) WheelType.Body.copy(fontWeight = FontWeight.Medium) else WheelType.Body)
         Caption(subtitle)
     }
 }
@@ -266,12 +303,18 @@ fun SwitchRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val w206 = ClusterStyle.isW206
+        if (w206) Icon(icon, contentDescription = null, Modifier.size(24.dp), if (checked) WheelColors.Accent else WheelColors.WheelInk)
         TitleAndSubtitle(title, subtitle)
         Text(
             if (checked) "On" else "Off",
             style = WheelType.RowBold,
-            color = if (checked) WheelColors.Amber else WheelColors.Muted,
+            color = if (!checked) WheelColors.Muted else if (w206) WheelColors.Ink else WheelColors.Accent,
         )
+        if (w206) {
+            PillSwitch(checked)
+            return@Row
+        }
         if (ClusterStyle.isW204) {
             Column(
                 modifier = Modifier.chromeBar().size(62.dp, 44.dp).keyFace(KeyTone.Neutral, checked).padding(vertical = 6.dp),
@@ -318,14 +361,14 @@ fun WheelTextField(
             onValueChange = onValueChange,
             singleLine = singleLine,
             textStyle = WheelType.Body.copy(color = WheelColors.Ink),
-            cursorBrush = SolidColor(WheelColors.Amber),
+            cursorBrush = SolidColor(WheelColors.Accent),
             keyboardOptions = keyboardOptions,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
             decorationBox = { field ->
                 Box(
                     modifier = Modifier
                         .heightIn(min = 50.dp)
-                        .well(RoundedCornerShape(if (ClusterStyle.isW204) 4.dp else 10.dp))
+                        .well(RoundedCornerShape(if (ClusterStyle.isW204) 4.dp else if (ClusterStyle.isW206) 12.dp else 10.dp))
                         .padding(horizontal = 14.dp, vertical = 13.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -342,12 +385,13 @@ fun WheelTextField(
 /** Warning lamps grouped in a dark strip. */
 @Composable
 fun LampStrip(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val shape = RoundedCornerShape(if (ClusterStyle.isW206) 14.dp else 8.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(shape)
             .background(WheelColors.Strip)
-            .border(1.dp, WheelColors.Divider, RoundedCornerShape(8.dp))
+            .border(1.dp, WheelColors.Divider, shape)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         content = content,
@@ -366,7 +410,7 @@ enum class LampTone {
             Off -> WheelColors.Muted
             Red -> WheelColors.Red
             Green -> WheelColors.Green
-            Amber -> WheelColors.Amber
+            Amber -> WheelColors.Warning
         }
 
     val background: Color
@@ -374,7 +418,7 @@ enum class LampTone {
             Off -> WheelColors.Lamp
             Red -> WheelColors.RedDim
             Green -> WheelColors.GreenDim
-            Amber -> WheelColors.AmberDim
+            Amber -> WheelColors.WarningDim
         }
 }
 

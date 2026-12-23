@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,11 +39,13 @@ import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.LocalSharedWheelPanel
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.edgeToEdge
+import com.shennarwp.wheel.ui.components.wheelPanel
 import com.shennarwp.wheel.ui.formatSeconds
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
@@ -172,34 +175,40 @@ internal fun AutomaticRecordingContent(
         header = { BackHeader("Automatic recording", onBack) },
         second = {
             SectionTitle("Stop", Modifier.padding(top = 20.dp, bottom = 10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TimingWheel(
-                    "After disconnect",
-                    disconnectChoices,
-                    triggers.autoStopDelaySeconds,
-                    Modifier.weight(1f),
-                    read = { it.autoStopDelaySeconds },
-                    write = { settings, seconds -> settings.copy(autoStopDelaySeconds = seconds ?: 0) },
-                    onUpdate = onUpdate,
-                )
-                TimingWheel(
-                    "When stationary",
-                    stationaryChoices,
-                    triggers.stationaryStopSeconds,
-                    Modifier.weight(1f),
-                    read = { it.stationaryStopSeconds },
-                    write = { settings, seconds -> settings.copy(stationaryStopSeconds = seconds) },
-                    onUpdate = onUpdate,
-                )
-                TimingWheel(
-                    "Discard window",
-                    discardChoices,
-                    triggers.discardWindowSeconds,
-                    Modifier.weight(1f),
-                    read = { it.discardWindowSeconds },
-                    write = { settings, seconds -> settings.copy(discardWindowSeconds = seconds ?: 0) },
-                    onUpdate = onUpdate,
-                )
+            val w206 = ClusterStyle.isW206
+            CompositionLocalProvider(LocalSharedWheelPanel provides w206) {
+                Row(
+                    Modifier.fillMaxWidth().then(if (w206) Modifier.wheelPanel(3) else Modifier),
+                    horizontalArrangement = Arrangement.spacedBy(if (w206) 0.dp else 12.dp),
+                ) {
+                    TimingWheel(
+                        "After disconnect",
+                        disconnectChoices,
+                        triggers.autoStopDelaySeconds,
+                        Modifier.weight(1f),
+                        read = { it.autoStopDelaySeconds },
+                        write = { settings, seconds -> settings.copy(autoStopDelaySeconds = seconds ?: 0) },
+                        onUpdate = onUpdate,
+                    )
+                    TimingWheel(
+                        "When stationary",
+                        stationaryChoices,
+                        triggers.stationaryStopSeconds,
+                        Modifier.weight(1f),
+                        read = { it.stationaryStopSeconds },
+                        write = { settings, seconds -> settings.copy(stationaryStopSeconds = seconds) },
+                        onUpdate = onUpdate,
+                    )
+                    TimingWheel(
+                        "Discard window",
+                        discardChoices,
+                        triggers.discardWindowSeconds,
+                        Modifier.weight(1f),
+                        read = { it.discardWindowSeconds },
+                        write = { settings, seconds -> settings.copy(discardWindowSeconds = seconds ?: 0) },
+                        onUpdate = onUpdate,
+                    )
+                }
             }
 
             SectionTitle("Routines and automation", Modifier.padding(top = 20.dp))
@@ -209,7 +218,7 @@ internal fun AutomaticRecordingContent(
             )
             Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("wheel://record/start", "wheel://record/stop").forEach { link ->
-                    val shape = RoundedCornerShape(8.dp)
+                    val shape = RoundedCornerShape(if (w206) 12.dp else 8.dp)
                     Text(
                         link,
                         fontFamily = if (ClusterStyle.isW204) DisplayFont else FontFamily.Monospace,

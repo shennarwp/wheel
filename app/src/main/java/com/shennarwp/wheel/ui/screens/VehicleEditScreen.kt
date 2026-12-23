@@ -39,6 +39,7 @@ import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.CancelAndSaveKeys
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.KeyColumn
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.StackedKey
@@ -238,25 +239,20 @@ internal fun VehicleEditContent(
                         Modifier.size(180.dp, 118.dp).clip(shape).border(1.dp, WheelColors.WellBorder, shape),
                         photoVersion,
                     )
-                    Column(
-                        Modifier.weight(1f).height(118.dp).well().padding(4.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
+                    KeyColumn(Modifier.weight(1f).height(118.dp)) {
                         LabelKey(
                             "Change",
                             { showPhotoSheet = true },
-                            Modifier.fillMaxWidth(),
+                            Modifier.fillMaxWidth().weight(1f),
                             WheelIcons.Camera,
-                            height = 53.dp,
                             textStyle = WheelType.RowBold,
                         )
                         LabelKey(
                             "Remove",
                             onRemovePhoto,
-                            Modifier.fillMaxWidth(),
+                            Modifier.fillMaxWidth().weight(1f),
                             WheelIcons.Trash,
                             contentColor = WheelColors.RedInk,
-                            height = 53.dp,
                             textStyle = WheelType.RowBold,
                         )
                     }

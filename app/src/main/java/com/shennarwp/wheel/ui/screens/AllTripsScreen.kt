@@ -1,7 +1,6 @@
 package com.shennarwp.wheel.ui.screens
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -56,6 +55,7 @@ import com.shennarwp.wheel.ui.components.SmallKeyText
 import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.rowBackground
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.formatTripMonth
 import com.shennarwp.wheel.ui.formatVehicleName
@@ -151,7 +151,7 @@ internal fun AllTripsContent(
     Column(
         Modifier
             .fillMaxSize()
-            .background(WheelColors.Background)
+            .then(rowBackground())
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),

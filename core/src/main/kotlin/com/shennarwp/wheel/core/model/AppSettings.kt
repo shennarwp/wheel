@@ -15,6 +15,7 @@ enum class GpsSensitivity {
 enum class ClusterDesign {
     W201,
     W204,
+    W206,
 }
 
 @Serializable

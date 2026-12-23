@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.LampStrip
 import com.shennarwp.wheel.ui.components.LampTone
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.LocalSharedWheelPanel
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
@@ -50,6 +52,7 @@ import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.edgeToEdge
+import com.shennarwp.wheel.ui.components.wheelPanel
 import com.shennarwp.wheel.ui.formatSeconds
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
@@ -125,7 +128,11 @@ internal fun SettingsContent(
                 Modifier.edgeToEdge().fillMaxWidth(),
             )
             Caption(
-                if (settings.design == ClusterDesign.W204) "Silver rings and a display" else "Classic dials with a rolling odometer",
+                when (settings.design) {
+                    ClusterDesign.W201 -> "Classic dials with a rolling odometer"
+                    ClusterDesign.W204 -> "Silver rings and a display"
+                    ClusterDesign.W206 -> "Digital dials over a blue horizon"
+                },
                 Modifier.padding(top = 8.dp),
             )
             SwitchRow(
@@ -139,8 +146,9 @@ internal fun SettingsContent(
 
             SectionTitle("Speed thresholds, km/h", Modifier.padding(top = 18.dp, bottom = 10.dp))
             val thresholds = settings.speedThresholds.thresholdsKmh
+            val sharesPanel = ClusterStyle.isW206 && thresholds.size == 4
             FlowRow(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().then(if (sharesPanel) Modifier.wheelPanel(4) else Modifier),
                 horizontalArrangement = if (thresholds.size % 4 == 0) Arrangement.SpaceBetween else Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 maxItemsInEachRow = 4,
@@ -148,14 +156,17 @@ internal fun SettingsContent(
                 thresholds.indices.forEach { index ->
                     fun neighbour(direction: Int): String? =
                         stepThreshold(thresholds, index, direction)[index].takeIf { it != thresholds[index] }?.let(::plainNumber)
-                    Thumbwheel(
-                        description = "Speed threshold ${index + 1}, km/h",
-                        previous = neighbour(-1),
-                        current = plainNumber(thresholds[index]),
-                        next = neighbour(1),
-                        onStep = { onThresholdStep(index, it) },
-                        position = (thresholds[index] / if (thresholds.last() > 160.0) MAX_THRESHOLD else 160.0).toFloat(),
-                    )
+                    CompositionLocalProvider(LocalSharedWheelPanel provides sharesPanel) {
+                        Thumbwheel(
+                            description = "Speed threshold ${index + 1}, km/h",
+                            previous = neighbour(-1),
+                            current = plainNumber(thresholds[index]),
+                            next = neighbour(1),
+                            onStep = { onThresholdStep(index, it) },
+                            modifier = if (sharesPanel) Modifier.weight(1f) else Modifier,
+                            position = (thresholds[index] / if (thresholds.last() > 160.0) MAX_THRESHOLD else 160.0).toFloat(),
+                        )
+                    }
                 }
             }
 

@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.model.LatLng
+import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
@@ -56,6 +58,7 @@ import com.shennarwp.wheel.ui.components.RouteMap
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SideAction
+import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.SpeedBuckets
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.TimeChart
@@ -67,6 +70,8 @@ import com.shennarwp.wheel.ui.components.WheelTextField
 import com.shennarwp.wheel.ui.components.buildReplayTimeline
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.elevationChartSeries
+import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.photoFade
 import com.shennarwp.wheel.ui.components.replayFrameAt
 import com.shennarwp.wheel.ui.components.speedChartSeries
 import com.shennarwp.wheel.ui.formatDistance
@@ -247,11 +252,30 @@ internal fun TripDetailContent(
     }
 
     val scrollState = rememberScrollState()
-    val titleHeight = with(LocalDensity.current) { 60.dp.roundToPx() }
+    val hasHero = ClusterStyle.isW206 && !isLandscape()
+    // Over a hero map, the title moves to the header just before it slides under the keys.
+    val titleHeight = with(LocalDensity.current) { (if (hasHero) HeroHeight - 100.dp else 60.dp).roundToPx() }
     val titleHidden by remember(titleHeight) { derivedStateOf { scrollState.value > titleHeight } }
+
+    val map = @Composable { modifier: Modifier, padding: PaddingValues ->
+        RouteMap(
+            segments = trip.segments,
+            startLabel = trip.startAddress?.substringBefore(','),
+            endLabel = trip.endAddress?.substringBefore(','),
+            replayPosition = frame?.let { LatLng(it.lat, it.lng) },
+            padding = padding,
+            modifier = modifier,
+        )
+    }
 
     WheelPage(
         scrollState = scrollState,
+        hero = if (hasHero) {
+            { map(Modifier.fillMaxWidth().height(HeroHeight).photoFade(), PaddingValues(top = 84.dp, bottom = 26.dp)) }
+        } else {
+            null
+        },
+        coversHero = titleHidden,
         second = {
             SectionTitle("Speed, km/h", Modifier.padding(top = 12.dp, bottom = 4.dp))
             TimeChart(speedSeries, "Speed over trip time", fixedMinY = 0.0, cursorX = frame?.realSeconds)
@@ -301,23 +325,22 @@ internal fun TripDetailContent(
         message?.let {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Caption(it, Modifier.weight(1f), WheelColors.Ink)
-                if (onUndo != null) KeyTray { LabelKey("Undo", onUndo, icon = WheelIcons.Undo, height = 40.dp) }
+                if (onUndo != null) SmallKey("Undo", onUndo, icon = WheelIcons.Undo)
             }
         }
 
-        val mapShape = RoundedCornerShape(10.dp)
-        RouteMap(
-            segments = trip.segments,
-            startLabel = trip.startAddress?.substringBefore(','),
-            endLabel = trip.endAddress?.substringBefore(','),
-            replayPosition = frame?.let { LatLng(it.lat, it.lng) },
-            modifier = Modifier
-                .padding(top = 12.dp)
-                .fillMaxWidth()
-                .height(188.dp)
-                .clip(mapShape)
-                .border(1.dp, WheelColors.Divider, mapShape),
-        )
+        if (!hasHero) {
+            val mapShape = RoundedCornerShape(10.dp)
+            map(
+                Modifier
+                    .padding(top = 12.dp)
+                    .fillMaxWidth()
+                    .height(188.dp)
+                    .clip(mapShape)
+                    .border(1.dp, WheelColors.Divider, mapShape),
+                PaddingValues(),
+            )
+        }
         if (totalReplaySeconds > 0.0) {
             ReplayControls(
                 seconds = replaySeconds,
@@ -341,10 +364,15 @@ internal fun TripDetailContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TripSpeedDial(stats.avgSpeedKmh, stats.maxSpeedKmh, frame?.speedKmh, Modifier.weight(1f))
-            val w204 = ClusterStyle.isW204
-            Column(Modifier.weight(if (w204) 1.2f else 1f)) {
-                ValueRow("Average", formatSpeed(stats.avgSpeedKmh), marker = WheelColors.Ink.takeIf { w204 })
-                ValueRow("Maximum", formatSpeed(stats.maxSpeedKmh), marker = WheelColors.Amber.takeIf { w204 })
+            // The colours of the needles. The W201 design shows them on the dial alone.
+            val (averageInk, maximumInk) = when (ClusterStyle.design) {
+                ClusterDesign.W201 -> null to null
+                ClusterDesign.W204 -> WheelColors.Ink to WheelColors.Accent
+                ClusterDesign.W206 -> WheelColors.Yellow to WheelColors.Green
+            }
+            Column(Modifier.weight(if (ClusterStyle.isW201) 1f else 1.2f)) {
+                ValueRow("Average", formatSpeed(stats.avgSpeedKmh), marker = averageInk)
+                ValueRow("Maximum", formatSpeed(stats.maxSpeedKmh), marker = maximumInk)
                 ValueRow("Climb", "${stats.elevationGainMeters.toInt()} m")
                 ValueRow("Descent", "${stats.elevationLossMeters.toInt()} m", divider = false)
             }
@@ -407,6 +435,8 @@ internal fun TripDetailContent(
     }
 }
 
+private val HeroHeight = 250.dp
+
 @Composable
 private fun ReplayControls(
     seconds: Double,
@@ -419,7 +449,7 @@ private fun ReplayControls(
 ) {
     val rates = listOf(1, 2, 4, 8, 16)
     val index = rates.indexOf(rate).coerceAtLeast(0)
-    if (ClusterStyle.isW204) {
+    if (!ClusterStyle.isW201) {
         Column(Modifier.padding(top = 8.dp)) {
             ReplayRuler(seconds, totalSeconds, onSeek)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -430,8 +460,9 @@ private fun ReplayControls(
                 knob = KnobAction(
                     "${rates[index]}×",
                     if (playing) WheelIcons.Pause else WheelIcons.Play,
-                    WheelColors.Amber,
+                    WheelColors.Accent,
                     (if (playing) "Pause replay" else "Play replay") + ", speed ${rates[index]}×",
+                    longLabel = "${if (playing) "Pause" else "Play"} ${rates[index]}×",
                     onClick = onPlayPause,
                 ),
                 modifier = Modifier.edgeToEdge(8.dp).padding(top = 6.dp),

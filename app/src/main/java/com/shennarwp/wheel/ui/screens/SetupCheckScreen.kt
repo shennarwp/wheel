@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,9 +33,9 @@ import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.triggers.AutomationEvents
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
-import com.shennarwp.wheel.ui.components.KeyTray
-import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.SectionTitle
+import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.formatMoment
 import com.shennarwp.wheel.ui.theme.WheelColors
@@ -131,7 +130,7 @@ internal fun SetupCheckContent(
                     Text(event.text, style = WheelType.Row, color = if (event.isProblem) WheelColors.RedInk else WheelColors.Ink)
                     Caption(formatMoment(event.atUtcMs))
                 }
-                if (index < events.lastIndex) HorizontalDivider(color = WheelColors.Divider)
+                if (index < events.lastIndex) RowDivider()
             }
         },
     ) {
@@ -149,10 +148,10 @@ internal fun SetupCheckContent(
                 if (isReady) {
                     Icon(WheelIcons.Check, contentDescription = "Ready", Modifier.size(24.dp), WheelColors.Green)
                 } else {
-                    KeyTray { LabelKey("Fix", { onFix(item) }, height = 40.dp, contentColor = WheelColors.Amber) }
+                    SmallKey("Fix", { onFix(item) }, contentColor = WheelColors.Accent)
                 }
             }
-            if (index < checks.size - 1) HorizontalDivider(color = WheelColors.Divider)
+            if (index < checks.size - 1) RowDivider()
         }
     }
 }

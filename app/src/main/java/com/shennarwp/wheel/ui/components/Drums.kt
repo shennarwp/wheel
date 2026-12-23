@@ -55,6 +55,10 @@ fun DistanceDrums(meters: Double, digits: Int, size: DrumSize, modifier: Modifie
         Readout(description, if (size == DrumSize.Small) 18f else 24f, description, modifier)
         return
     }
+    if (ClusterStyle.isW206) {
+        WideFigure(description, if (size == DrumSize.Small) 17f else 24f, modifier)
+        return
+    }
     Drums(
         text = tenths.toString().padStart(digits, '0'),
         lastIsTenths = true,
@@ -168,6 +172,7 @@ internal fun InstrumentScope.drums(
  * A knurled thumbwheel. Drag it, or tap its upper or lower part, to move one step. [previous] and [next] are
  * the neighbouring values, null at either end of the range. In the W204 design it is a rotary knob [knobSize] wide,
  * whose mark stands at [position] between 0 and 1, and its left and right halves can be tapped.
+ * The W206 design has arrows instead: up for the next value and down for the previous one.
  */
 @Composable
 fun Thumbwheel(
@@ -185,6 +190,8 @@ fun Thumbwheel(
     knobSize: Dp = 82.dp,
 ) {
     val w204 = ClusterStyle.isW204
+    val w206 = ClusterStyle.isW206
+    val isFramed = !LocalSharedWheelPanel.current
     val measurer: TextMeasurer = rememberTextMeasurer()
     val haptics = LocalHapticFeedback.current
     val currentPrevious by rememberUpdatedState(previous)
@@ -216,9 +223,13 @@ fun Thumbwheel(
                     }
                 }
             }
-            .pointerInput(w204) {
+            .pointerInput(w204, w206) {
                 detectTapGestures {
-                    val before = if (w204) it.x < this.size.width / 2f else it.y < this.size.height / 2f
+                    val before = when {
+                        w204 -> it.x < this.size.width / 2f
+                        w206 -> it.y > this.size.height / 2f
+                        else -> it.y < this.size.height / 2f
+                    }
                     step(if (before) -1 else 1)
                 }
             }
@@ -248,6 +259,18 @@ fun Thumbwheel(
             inset((size.width - size.minDimension) / 2f, (size.height - size.minDimension) / 2f) {
                 InstrumentScope(this, measurer, 1.dp.toPx()).rotaryKnob(side, current, side * 0.25f, position)
             }
+            return@Canvas
+        }
+        if (w206) {
+            InstrumentScope(this, measurer, 1.dp.toPx()).arrowStepper(
+                size.width / 1.dp.toPx(),
+                size.height / 1.dp.toPx(),
+                current,
+                textSize,
+                canRaise = next != null,
+                canLower = previous != null,
+                isFramed,
+            )
             return@Canvas
         }
         InstrumentScope(this, measurer, 1.dp.toPx())

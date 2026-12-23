@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -27,10 +28,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
 import com.shennarwp.wheel.ui.tripTitle
@@ -45,7 +49,7 @@ fun TripRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     divider: Boolean = true,
-    background: Color = WheelColors.Background,
+    background: Color? = null,
 ) {
     val route by produceState(trip.segments, trip) {
         value = trip.segments.ifEmpty { runCatching { loadRoute(trip.id) }.getOrDefault(emptyList()) }
@@ -54,11 +58,12 @@ fun TripRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 68.dp)
-            .background(background)
+            // Opaque, to hide the keys under a row that can be swiped.
+            .then(if (background != null) Modifier.background(background) else rowBackground())
             .drawBehind {
                 if (divider) {
                     val y = size.height - 0.5.dp.toPx()
-                    drawLine(WheelColors.Divider, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                    drawLine(dividerBrush(), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
                 }
             }
             .clickable(role = Role.Button, onClick = onClick),
@@ -74,6 +79,34 @@ fun TripRow(
     }
 }
 
+/** The background of a list whose rows can be swiped, and of the rows, so that they match. */
+@Composable
+internal fun rowBackground(): Modifier =
+    if (ClusterStyle.isW206) Modifier.pageBackground() else Modifier.background(WheelColors.Background)
+
+/** A trip as one of several side by side: its route above its name, date and distance. */
+@Composable
+internal fun TripTile(trip: Trip, date: String, loadRoute: suspend (String) -> List<TrackSegment>, onClick: () -> Unit, modifier: Modifier) {
+    val route by produceState(trip.segments, trip) {
+        value = trip.segments.ifEmpty { runCatching { loadRoute(trip.id) }.getOrDefault(emptyList()) }
+    }
+    Column(
+        modifier.clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        RouteThumbnail(route)
+        Text(
+            tripTitle(trip),
+            Modifier.padding(top = 2.dp),
+            style = WheelType.Row.copy(fontWeight = FontWeight.Medium),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(date, style = WheelType.Caption.copy(textAlign = TextAlign.Center), color = WheelColors.Muted)
+        DistanceDrums(trip.stats?.distanceMeters ?: 0.0, digits = 4, size = DrumSize.Small)
+    }
+}
+
 /** The shape of the route, without a map behind it. */
 @Composable
 private fun RouteThumbnail(route: List<TrackSegment>) {
@@ -82,9 +115,7 @@ private fun RouteThumbnail(route: List<TrackSegment>) {
     Canvas(
         Modifier
             .size(66.dp, 50.dp)
-            .clip(shape)
-            .background(WheelColors.Tile)
-            .border(1.dp, WheelColors.Divider, shape),
+            .then(if (ClusterStyle.isW206) Modifier else Modifier.clip(shape).background(WheelColors.Tile).border(1.dp, WheelColors.Divider, shape)),
     ) {
         val inset = 9.dp.toPx()
         val width = size.width - 2 * inset
@@ -96,7 +127,11 @@ private fun RouteThumbnail(route: List<TrackSegment>) {
                 val y = size.height / 2 + point.y * minOf(width, height * ASPECT)
                 if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            drawPath(path, WheelColors.Amber, style = Stroke(2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            if (ClusterStyle.isW206) {
+                drawGlowingRoute(path)
+                return@forEach
+            }
+            drawPath(path, WheelColors.Route, style = Stroke(2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }

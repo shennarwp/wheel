@@ -46,6 +46,10 @@ object WheelIcons {
     val Play = solid("M7 4l13 8-13 8z")
     val Stop = solid("M5 5h14v14H5z")
 
+    /** Play and stop as outlines around a small solid sign. */
+    val PlayOutlined = outlined("M5 3L21.500 12L5 21z", "M9 9L14.500 12L9 15z")
+    val StopOutlined = outlined("M5.500 2.500h13a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3v-13a3 3 0 0 1 3-3z", "M8 8h8v8H8z")
+
     private fun line(data: String): ImageVector = builder().addPath(
         pathData = addPathNodes(data),
         stroke = SolidColor(Color.Black),
@@ -53,6 +57,13 @@ object WheelIcons {
         strokeLineCap = StrokeCap.Round,
         strokeLineJoin = StrokeJoin.Round,
     ).build()
+
+    private fun outlined(outline: String, sign: String): ImageVector = builder().addPath(
+        pathData = addPathNodes(outline),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2.3f,
+        strokeLineJoin = StrokeJoin.Round,
+    ).addPath(pathData = addPathNodes(sign), fill = SolidColor(Color.Black)).build()
 
     private fun solid(data: String): ImageVector = builder().addPath(
         pathData = addPathNodes(data),

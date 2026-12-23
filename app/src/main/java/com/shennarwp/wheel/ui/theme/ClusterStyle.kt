@@ -28,10 +28,16 @@ object ClusterStyle {
     /** False until the design has been read from the settings, so that the app never starts in the wrong one. */
     val isLoaded: Boolean get() = current != null
 
+    val isW201: Boolean get() = design == ClusterDesign.W201
     val isW204: Boolean get() = design == ClusterDesign.W204
+    val isW206: Boolean get() = design == ClusterDesign.W206
 }
 
 /** A value that differs between the designs. */
-internal class ByDesign<T>(private val w201: T, private val w204: T) {
-    operator fun getValue(owner: Any?, property: KProperty<*>): T = if (ClusterStyle.isW204) w204 else w201
+internal class ByDesign<T>(private val w201: T, private val w204: T, private val w206: T) {
+    operator fun getValue(owner: Any?, property: KProperty<*>): T = when (ClusterStyle.design) {
+        ClusterDesign.W201 -> w201
+        ClusterDesign.W204 -> w204
+        ClusterDesign.W206 -> w206
+    }
 }

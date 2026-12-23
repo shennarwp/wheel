@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +52,7 @@ import com.shennarwp.wheel.ui.components.ControlBar
 import com.shennarwp.wheel.ui.components.DistanceDial
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
+import com.shennarwp.wheel.ui.components.FigureStack
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.Key
 import com.shennarwp.wheel.ui.components.KeyTone
@@ -62,16 +64,21 @@ import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SideAction
 import com.shennarwp.wheel.ui.components.TripRow
+import com.shennarwp.wheel.ui.components.TripTile
 import com.shennarwp.wheel.ui.components.W204DistanceDial
+import com.shennarwp.wheel.ui.components.W206DistanceDial
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.edgeToEdge
+import com.shennarwp.wheel.ui.components.horizon
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 @Composable
@@ -131,7 +138,7 @@ internal fun DashboardContent(
     val last30Threshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
     val last30 = allTrips.filter { it.startUtcMs >= last30Threshold }
 
-    if (ClusterStyle.isW204) {
+    if (!ClusterStyle.isW201) {
         val control = @Composable { HomeControl(status, onStartTrip, onOpenRecording, onAllTrips, onAutomatic) }
         WheelPage(
             header = { PageTitle("Wheel") },
@@ -144,7 +151,27 @@ internal fun DashboardContent(
         ) {
             // Upright, the dial leaves at least half of the screen to the trips and the keys.
             val dial = if (landscape) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().raised(20.dp)
-            val largest = LocalConfiguration.current.screenHeightDp.dp * 0.38f
+            val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+            if (ClusterStyle.isW206) {
+                // The total stands below the dial here, so the dial makes room when there is little of it.
+                val share = if (limitHint != null || screenHeight < 700.dp) 0.29f else 0.36f
+                Box(dial.horizon(), contentAlignment = Alignment.Center) {
+                    W206DistanceDial(
+                        last30.sumOf { it.stats?.distanceMeters ?: 0.0 },
+                        last30.size,
+                        if (landscape) Modifier else Modifier.widthIn(max = minOf(300.dp, screenHeight * share)),
+                    )
+                }
+                FigureStack(
+                    String.format(Locale.ROOT, "%.1f", allTrips.sumOf { it.stats?.distanceMeters ?: 0.0 } / 1_000.0),
+                    formatCount(allTrips.size, "trip"),
+                    26f,
+                    17f,
+                    Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(0.72f).padding(bottom = if (landscape) 10.dp else 0.dp),
+                )
+                return@WheelPage
+            }
+            val largest = screenHeight * 0.38f
             Box(dial, contentAlignment = Alignment.Center) {
                 W204DistanceDial(
                     last30.sumOf { it.stats?.distanceMeters ?: 0.0 },
@@ -214,7 +241,7 @@ private fun Modifier.raised(distance: Dp) = layout { measurable, constraints ->
     layout(content.width, content.height - shift) { content.place(0, -shift) }
 }
 
-/** The round start key of the W204 design. While recording it stops the trip, and the right key opens the recording. */
+/** The start key of the W204 and W206 designs. While recording it stops the trip, and the right key opens the recording. */
 @Composable
 private fun HomeControl(
     status: RecordingStatus,
@@ -233,9 +260,10 @@ private fun HomeControl(
                 WheelColors.Red,
                 if (status.isFinalizing) "Saving trip" else "Stop trip",
                 enabled = !status.isFinalizing,
+                longLabel = if (status.isFinalizing) "Saving" else "Stop trip",
             ) { RecordingController.stop(context) }
         } else {
-            KnobAction("Start", WheelIcons.Play, WheelColors.Amber, "Start trip", onClick = onStartTrip)
+            KnobAction("Start", WheelIcons.Play, WheelColors.Accent, "Start trip", longLabel = "Start trip", onClick = onStartTrip)
         },
         modifier = Modifier.edgeToEdge(8.dp),
         left = SideAction("All trips", WheelIcons.List, onClick = onAllTrips),
@@ -283,7 +311,7 @@ private fun RecentTrips(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SectionTitle("Recent trips")
-            if (!trips.isNullOrEmpty() && !ClusterStyle.isW204) {
+            if (!trips.isNullOrEmpty() && ClusterStyle.isW201) {
                 KeyTray {
                     Key(onAllTrips, Modifier.height(36.dp)) {
                         Spacer(Modifier.width(12.dp))
@@ -299,17 +327,55 @@ private fun RecentTrips(
         if (trips.isEmpty()) {
             Caption("Your trips appear here once you record or import one.", Modifier.padding(top = 8.dp))
         }
-        FittingRows(trips.size, Modifier.weight(1f)) { index ->
-            val trip = trips[index]
-            TripRow(
-                trip,
-                formatTripDate(trip, short = true),
-                loadRoute,
-                onClick = { onOpenTrip(trip.id) },
-                modifier = if (index > 0) Modifier.topDivider() else Modifier,
-                divider = false,
-                background = Color.Transparent,
-            )
+        if (ClusterStyle.isW206) {
+            BoxWithConstraints(Modifier.weight(1f)) {
+                if (maxHeight >= TileHeight) {
+                    FittingRows((trips.size + TILES - 1) / TILES, Modifier) { row -> TripTiles(trips, row, loadRoute, onOpenTrip) }
+                } else {
+                    TripRows(trips, loadRoute, onOpenTrip, Modifier)
+                }
+            }
+            return@Column
+        }
+        TripRows(trips, loadRoute, onOpenTrip, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun TripRows(
+    trips: List<Trip>,
+    loadRoute: suspend (String) -> List<TrackSegment>,
+    onOpenTrip: (String) -> Unit,
+    modifier: Modifier,
+) {
+    FittingRows(trips.size, modifier) { index ->
+        val trip = trips[index]
+        TripRow(
+            trip,
+            formatTripDate(trip, short = true),
+            loadRoute,
+            onClick = { onOpenTrip(trip.id) },
+            modifier = if (index > 0) Modifier.topDivider() else Modifier,
+            divider = false,
+            background = Color.Transparent,
+        )
+    }
+}
+
+/** Recent trips side by side in the W206 design, unless the space is too low for that. */
+private const val TILES = 3
+private val TileHeight = 130.dp
+
+@Composable
+private fun TripTiles(trips: List<Trip>, row: Int, loadRoute: suspend (String) -> List<TrackSegment>, onOpenTrip: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+        for (index in row * TILES until (row + 1) * TILES) {
+            val trip = trips.getOrNull(index)
+            if (trip == null) {
+                Spacer(Modifier.weight(1f))
+            } else {
+                TripTile(trip, formatTripDate(trip, short = true), loadRoute, { onOpenTrip(trip.id) }, Modifier.weight(1f))
+            }
         }
     }
 }

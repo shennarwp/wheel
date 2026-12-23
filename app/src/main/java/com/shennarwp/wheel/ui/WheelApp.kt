@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,9 +39,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.KeyTray
+import com.shennarwp.wheel.ui.components.LocalPageGlow
+import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.TabKey
 import com.shennarwp.wheel.ui.components.chromeBar
 import com.shennarwp.wheel.ui.components.isLandscape
@@ -134,151 +138,153 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
     val showTabs = bottomDestinations.any { it.route == currentRoute }
     val landscape = isLandscape()
 
-    Row(
-        Modifier
-            .fillMaxSize()
-            .pageBackground()
-            // Held sideways, the camera cutout and the navigation buttons can be at the sides.
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-    ) {
-        if (showTabs && landscape) TabRail(currentRoute, onSelect = { navController.openTab(it) })
-        Scaffold(
-            modifier = Modifier.weight(1f),
-            containerColor = Color.Transparent,
-            contentColor = WheelColors.Ink,
-            contentWindowInsets = WindowInsets(0),
-            bottomBar = {
-                if (showTabs && !landscape) {
-                    BottomBar(currentRoute, onSelect = { navController.openTab(it) })
-                }
-            },
-        ) { padding ->
-            NavHost(
-                navController = navController,
-                startDestination = if (startFromShortcut) Routes.RECORD else Routes.DASHBOARD,
-                modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-                enterTransition = { EnterTransition.None },
-                exitTransition = { ExitTransition.None },
-                popEnterTransition = { EnterTransition.None },
-                popExitTransition = { ExitTransition.None },
-                predictivePopEnterTransition = { _ -> EnterTransition.None },
-                predictivePopExitTransition = { _ -> ExitTransition.None },
-                sizeTransform = null,
-            ) {
-                composable(Routes.DASHBOARD) {
-                    DashboardScreen(
-                        repository = repository,
-                        onStartTrip = { navController.navigate(Routes.record(TriggerSource.MANUAL)) { launchSingleTop = true } },
-                        onOpenRecording = { navController.navigate(Routes.record()) { launchSingleTop = true } },
-                        onAllTrips = { navController.navigate(Routes.trips()) },
-                        onAutomatic = { navController.navigate(Routes.SETTINGS_AUTOMATIC) },
-                        onSpeedLimits = { navController.navigate(Routes.SETTINGS_GPS) },
-                        onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
-                    )
-                }
-                composable(Routes.RECORD, listOf(optionalArgument("start"))) { entry ->
-                    fun leaveTo(route: String) = navController.navigate(route) {
-                        popUpTo(Routes.RECORD) { inclusive = true }
-                        launchSingleTop = true
+    CompositionLocalProvider(LocalPageGlow provides (showTabs || currentRoute == Routes.RECORD)) {
+        Row(
+            Modifier
+                .fillMaxSize()
+                .pageBackground()
+                // Held sideways, the camera cutout and the navigation buttons can be at the sides.
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        ) {
+            if (showTabs && landscape) TabRail(currentRoute, onSelect = { navController.openTab(it) })
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                containerColor = Color.Transparent,
+                contentColor = WheelColors.Ink,
+                contentWindowInsets = WindowInsets(0),
+                bottomBar = {
+                    if (showTabs && !landscape) {
+                        BottomBar(currentRoute, onSelect = { navController.openTab(it) })
                     }
-                    RecordingScreen(
-                        repository = repository,
-                        startSource = entry.argument("start")
-                            ?.let { name -> TriggerSource.entries.firstOrNull { it.name == name } }
-                            ?: if (startFromShortcut && navController.previousBackStackEntry == null) {
-                                TriggerSource.APP_SHORTCUT
-                            } else {
-                                null
+                },
+            ) { padding ->
+                NavHost(
+                    navController = navController,
+                    startDestination = if (startFromShortcut) Routes.RECORD else Routes.DASHBOARD,
+                    modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+                    enterTransition = { EnterTransition.None },
+                    exitTransition = { ExitTransition.None },
+                    popEnterTransition = { EnterTransition.None },
+                    popExitTransition = { ExitTransition.None },
+                    predictivePopEnterTransition = { _ -> EnterTransition.None },
+                    predictivePopExitTransition = { _ -> ExitTransition.None },
+                    sizeTransform = null,
+                ) {
+                    composable(Routes.DASHBOARD) {
+                        DashboardScreen(
+                            repository = repository,
+                            onStartTrip = { navController.navigate(Routes.record(TriggerSource.MANUAL)) { launchSingleTop = true } },
+                            onOpenRecording = { navController.navigate(Routes.record()) { launchSingleTop = true } },
+                            onAllTrips = { navController.navigate(Routes.trips()) },
+                            onAutomatic = { navController.navigate(Routes.SETTINGS_AUTOMATIC) },
+                            onSpeedLimits = { navController.navigate(Routes.SETTINGS_GPS) },
+                            onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                        )
+                    }
+                    composable(Routes.RECORD, listOf(optionalArgument("start"))) { entry ->
+                        fun leaveTo(route: String) = navController.navigate(route) {
+                            popUpTo(Routes.RECORD) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                        RecordingScreen(
+                            repository = repository,
+                            startSource = entry.argument("start")
+                                ?.let { name -> TriggerSource.entries.firstOrNull { it.name == name } }
+                                ?: if (startFromShortcut && navController.previousBackStackEntry == null) {
+                                    TriggerSource.APP_SHORTCUT
+                                } else {
+                                    null
+                                },
+                            onSaved = { tripId ->
+                                leaveTo(Routes.DASHBOARD)
+                                navController.navigate(Routes.tripDetail(tripId))
                             },
-                        onSaved = { tripId ->
-                            leaveTo(Routes.DASHBOARD)
-                            navController.navigate(Routes.tripDetail(tripId))
-                        },
-                        onClosed = { leaveTo(Routes.DASHBOARD) },
-                    )
-                }
-                composable(Routes.TRIPS, listOf(optionalArgument("vehicleId"))) { entry ->
-                    AllTripsScreen(
-                        repository = repository,
-                        vehicleId = entry.argument("vehicleId"),
-                        onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
-                        onRestore = { navController.navigate(Routes.RESTORE) },
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-                composable(Routes.RESTORE) {
-                    RestoreScreen(
-                        repository = repository,
-                        onOpenTrip = {
-                            navController.navigate(Routes.tripDetail(it)) { popUpTo(Routes.RESTORE) { inclusive = true } }
-                        },
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-                composable(Routes.TRIP_DETAIL) { entry ->
-                    TripDetailScreen(
-                        repository = repository,
-                        tripId = entry.argument("tripId").orEmpty(),
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-                composable(Routes.STATS) {
-                    StatsScreen(repository, onYearReview = { navController.navigate(Routes.YEAR_REVIEW) })
-                }
-                composable(Routes.YEAR_REVIEW) {
-                    YearReviewScreen(
-                        repository = repository,
-                        onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-                composable(Routes.VEHICLES) {
-                    VehiclesScreen(
-                        repository = repository,
-                        onAdd = { navController.navigate(Routes.vehicleEdit()) },
-                        onOpen = { navController.navigate(Routes.vehicle(it)) },
-                    )
-                }
-                composable(Routes.VEHICLE) { entry ->
-                    val vehicleId = entry.argument("vehicleId").orEmpty()
-                    VehicleScreen(
-                        repository = repository,
-                        vehicleId = vehicleId,
-                        onEdit = { navController.navigate(Routes.vehicleEdit(vehicleId)) },
-                        onShowTrips = { navController.navigate(Routes.trips(vehicleId)) },
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-                composable(Routes.VEHICLE_EDIT, listOf(optionalArgument("vehicleId"))) { entry ->
-                    VehicleEditScreen(
-                        repository = repository,
-                        vehicleId = entry.argument("vehicleId"),
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-                composable(Routes.SETTINGS) {
-                    SettingsScreen(
-                        repository = repository,
-                        onAutomatic = { navController.navigate(Routes.SETTINGS_AUTOMATIC) },
-                        onGps = { navController.navigate(Routes.SETTINGS_GPS) },
-                        onBackup = { navController.navigate(Routes.SETTINGS_BACKUP) },
-                    )
-                }
-                composable(Routes.SETTINGS_AUTOMATIC) {
-                    AutomaticRecordingScreen(
-                        repository = repository,
-                        onSetupCheck = { navController.navigate(Routes.SETTINGS_CHECK) },
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-                composable(Routes.SETTINGS_CHECK) {
-                    SetupCheckScreen(repository, onBack = { navController.popBackStack() })
-                }
-                composable(Routes.SETTINGS_GPS) {
-                    GpsScreen(repository, onBack = { navController.popBackStack() })
-                }
-                composable(Routes.SETTINGS_BACKUP) {
-                    BackupScreen(repository, onBack = { navController.popBackStack() })
+                            onClosed = { leaveTo(Routes.DASHBOARD) },
+                        )
+                    }
+                    composable(Routes.TRIPS, listOf(optionalArgument("vehicleId"))) { entry ->
+                        AllTripsScreen(
+                            repository = repository,
+                            vehicleId = entry.argument("vehicleId"),
+                            onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                            onRestore = { navController.navigate(Routes.RESTORE) },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.RESTORE) {
+                        RestoreScreen(
+                            repository = repository,
+                            onOpenTrip = {
+                                navController.navigate(Routes.tripDetail(it)) { popUpTo(Routes.RESTORE) { inclusive = true } }
+                            },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.TRIP_DETAIL) { entry ->
+                        TripDetailScreen(
+                            repository = repository,
+                            tripId = entry.argument("tripId").orEmpty(),
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.STATS) {
+                        StatsScreen(repository, onYearReview = { navController.navigate(Routes.YEAR_REVIEW) })
+                    }
+                    composable(Routes.YEAR_REVIEW) {
+                        YearReviewScreen(
+                            repository = repository,
+                            onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.VEHICLES) {
+                        VehiclesScreen(
+                            repository = repository,
+                            onAdd = { navController.navigate(Routes.vehicleEdit()) },
+                            onOpen = { navController.navigate(Routes.vehicle(it)) },
+                        )
+                    }
+                    composable(Routes.VEHICLE) { entry ->
+                        val vehicleId = entry.argument("vehicleId").orEmpty()
+                        VehicleScreen(
+                            repository = repository,
+                            vehicleId = vehicleId,
+                            onEdit = { navController.navigate(Routes.vehicleEdit(vehicleId)) },
+                            onShowTrips = { navController.navigate(Routes.trips(vehicleId)) },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.VEHICLE_EDIT, listOf(optionalArgument("vehicleId"))) { entry ->
+                        VehicleEditScreen(
+                            repository = repository,
+                            vehicleId = entry.argument("vehicleId"),
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.SETTINGS) {
+                        SettingsScreen(
+                            repository = repository,
+                            onAutomatic = { navController.navigate(Routes.SETTINGS_AUTOMATIC) },
+                            onGps = { navController.navigate(Routes.SETTINGS_GPS) },
+                            onBackup = { navController.navigate(Routes.SETTINGS_BACKUP) },
+                        )
+                    }
+                    composable(Routes.SETTINGS_AUTOMATIC) {
+                        AutomaticRecordingScreen(
+                            repository = repository,
+                            onSetupCheck = { navController.navigate(Routes.SETTINGS_CHECK) },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.SETTINGS_CHECK) {
+                        SetupCheckScreen(repository, onBack = { navController.popBackStack() })
+                    }
+                    composable(Routes.SETTINGS_GPS) {
+                        GpsScreen(repository, onBack = { navController.popBackStack() })
+                    }
+                    composable(Routes.SETTINGS_BACKUP) {
+                        BackupScreen(repository, onBack = { navController.popBackStack() })
+                    }
                 }
             }
         }
@@ -287,6 +293,15 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
 
 @Composable
 private fun BottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
+    if (ClusterStyle.isW206) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 6.dp)) {
+            RowDivider()
+            Row(Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp).fillMaxWidth().selectableGroup()) {
+                bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).height(70.dp)) }
+            }
+        }
+        return
+    }
     if (ClusterStyle.isW204) {
         KeyTray(Modifier.navigationBarsPadding().padding(top = 6.dp, bottom = 10.dp).fillMaxWidth().selectableGroup()) {
             bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).height(68.dp)) }
@@ -316,7 +331,13 @@ private fun TabRail(currentRoute: String?, onSelect: (String) -> Unit) {
             .padding(start = 12.dp, top = 8.dp, bottom = 12.dp)
             .width(76.dp)
             .selectableGroup()
-            .then(if (ClusterStyle.isW204) Modifier.chromeBar() else Modifier.well().padding(4.dp)),
+            .then(
+                when (ClusterStyle.design) {
+                    ClusterDesign.W201 -> Modifier.well().padding(4.dp)
+                    ClusterDesign.W204 -> Modifier.chromeBar()
+                    ClusterDesign.W206 -> Modifier
+                },
+            ),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).fillMaxWidth()) }

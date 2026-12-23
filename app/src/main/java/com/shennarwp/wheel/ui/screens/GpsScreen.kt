@@ -187,7 +187,7 @@ private fun SpeedLimitSection(data: SpeedLimitData, onDownload: () -> Unit, onDe
     }
     if (data.busy && data.progress != null) {
         Box(Modifier.fillMaxWidth().padding(top = 10.dp).height(6.dp).background(WheelColors.Track)) {
-            Box(Modifier.fillMaxWidth(data.progress.coerceIn(0f, 1f)).fillMaxHeight().background(WheelColors.Amber))
+            Box(Modifier.fillMaxWidth(data.progress.coerceIn(0f, 1f)).fillMaxHeight().background(WheelColors.Accent))
         }
     }
     data.message?.let { Caption(it, Modifier.padding(top = 10.dp), WheelColors.Ink) }
