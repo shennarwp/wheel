@@ -280,7 +280,14 @@ fun RowDivider(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Color? = null, onClick: (() -> Unit)? = null) {
+fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Color? = null, onClick: (() -> Unit)? = null) =
+    ValueRow(label, divider, marker, onClick) {
+        Text(value, style = WheelType.RowBold.onSurface(), textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+    }
+
+/** A label with a [value] of any kind on the right. */
+@Composable
+fun ValueRow(label: String, divider: Boolean = true, marker: Color? = null, onClick: (() -> Unit)? = null, value: @Composable RowScope.() -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -304,7 +311,7 @@ fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Colo
         } else {
             LinkLabel { Text(label, style = WheelType.Row.onSurface(), color = mutedInk()) }
         }
-        Text(value, style = WheelType.RowBold.onSurface(), textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        value()
     }
 }
 

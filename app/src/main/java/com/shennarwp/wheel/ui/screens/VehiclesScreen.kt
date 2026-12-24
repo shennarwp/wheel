@@ -59,6 +59,7 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LocalKeysOnPicture
+import com.shennarwp.wheel.ui.components.NumberPlate
 import com.shennarwp.wheel.ui.components.OdometerReadout
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.RowDivider
@@ -413,7 +414,14 @@ internal fun VehicleContent(
             }
             Group {
                 if (ClusterStyle.isModern) ValueRow("Logged with Wheel", formatDistance(summary.meters))
-                ValueRow("Plate", vehicle.plate.ifBlank { "Not set" })
+                if (vehicle.plate.isBlank()) {
+                    ValueRow("Plate", "Not set")
+                } else {
+                    ValueRow("Plate") {
+                        Spacer(Modifier.weight(1f))
+                        NumberPlate(vehicle.plate)
+                    }
+                }
                 ValueRow("Fuel type", vehicle.fuelType.ifBlank { "Not set" })
                 if (vehicle.notes.isNotBlank()) ValueRow("Notes", vehicle.notes)
                 DefaultSwitch(summary) { _, isDefault -> onDefaultChange(isDefault) }
