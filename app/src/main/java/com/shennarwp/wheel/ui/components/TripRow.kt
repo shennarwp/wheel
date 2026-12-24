@@ -131,6 +131,7 @@ fun TripRow(
             background == null -> Modifier.background(ScreenColors.Row)
             else -> Modifier
         }
+        val narrow = hasNarrowColumns()
         Row(
             modifier
                 .highlighted(trip.id)
@@ -139,11 +140,12 @@ fun TripRow(
                 .then(face)
                 .bottomDivider(divider && !isFirst)
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(start = 11.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
-            Arrangement.spacedBy(8.dp),
+                .padding(start = if (narrow) 5.dp else 9.dp, end = if (narrow) 8.dp else 12.dp, top = 5.dp, bottom = 5.dp),
+            Arrangement.spacedBy(if (narrow) 5.dp else 8.dp),
             Alignment.CenterVertically,
         ) {
             MenuCursor(isFirst)
+            RouteThumbnail(route)
             Column(Modifier.weight(1f)) {
                 Text(tripTitle(trip), style = WheelType.BodyBold.onSurface(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Caption(date, color = if (isFirst) Color(0xFFDDEBF2) else ScreenColors.Muted)
@@ -219,13 +221,14 @@ private fun RouteThumbnail(route: List<TrackSegment>) {
         }
         return
     }
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(if (ClusterStyle.isW220) 3.dp else 6.dp)
     Canvas(
         Modifier
-            .size(66.dp, 50.dp)
-            .then(if (ClusterStyle.isW206) Modifier else Modifier.clip(shape).background(WheelColors.Tile).border(1.dp, WheelColors.Divider, shape)),
+            // Small enough for the low rows of the W220 screen.
+            .then(if (ClusterStyle.isW220) Modifier.size(if (hasNarrowColumns()) 42.dp else 54.dp, 38.dp) else Modifier.size(66.dp, 50.dp))
+            .then(if (ClusterStyle.isW206) Modifier else Modifier.clip(shape).background(if (ClusterStyle.isW220) Color(0xFF1A1E1E) else WheelColors.Tile).border(1.dp, WheelColors.Divider, shape)),
     ) {
-        val inset = 9.dp.toPx()
+        val inset = if (ClusterStyle.isW220) 7.dp.toPx() else 9.dp.toPx()
         val width = size.width - 2 * inset
         val height = size.height - 2 * inset
         lines.forEach { line ->
