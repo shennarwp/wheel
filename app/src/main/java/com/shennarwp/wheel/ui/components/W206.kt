@@ -81,6 +81,7 @@ import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 import java.util.Locale
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 // Parts that only the W206 design has: the blue horizon, fluted digital dials, wide figures and the glass key bar.
@@ -89,7 +90,6 @@ private val NeedleRed = Color(0xFFFF3355)
 private val FluteRed = Color(0xFFFF4A68)
 private val FluteGrey = Color(0xFF9DB7DD)
 private val RimWhite = Color(0xFFDCE4EE)
-private val RimRed = Color(0xFFFF5672)
 private val Halo = Color(0xFF050A16)
 private val SoftInk = Color(0xFFD5E1F2)
 private val PaleBlue = Color(0xFFCFE5FF)
@@ -233,11 +233,14 @@ private fun DrawScope.drawHorizon(area: Rect, level: Float) {
 private const val SWEEP = 126f
 private const val FLUTES = 90
 
+/** How far the red light reaches back from the needle, in degrees. It fades out on the way. */
+private const val TRAIL = 82f
+
 @Composable
 private fun W206Dial(units: Float, description: String, modifier: Modifier, onDraw: InstrumentScope.() -> Unit) =
     InstrumentCanvas(description, modifier.aspectRatio(1f), { size.width / units }, Lettering.Wide, onDraw = onDraw)
 
-/** A dark disc with fine flutes along the scale. They are lit red from the start of the scale up to [needle]. */
+/** A dark disc with fine flutes along the scale. The [needle] trails a red light over them, and lights a little ahead. */
 private fun InstrumentScope.flutedFace(c: Float, radius: Float, needle: Float) {
     val center = Offset(c * unit, c * unit)
     val r = radius * unit
@@ -254,29 +257,42 @@ private fun InstrumentScope.flutedFace(c: Float, radius: Float, needle: Float) {
         r,
         center,
     )
-    val lit = (needle + SWEEP).coerceIn(0f, 2 * SWEEP)
-    draw.drawArc(
-        Brush.radialGradient(0.55f to Color(0x00D9143C), 1f to Color(0x80E0183F), center = center, radius = r),
-        -SWEEP - 90f,
-        lit,
-        useCenter = true,
-        topLeft = box,
-        size = boxSize,
-    )
+    val trail = (needle + SWEEP).coerceIn(0f, TRAIL)
+    val glow = Brush.radialGradient(0.55f to Color(0x00D9143C), 1f to Color(0x80E0183F), center = center, radius = r)
+    fun wedge(from: Float, sweep: Float, alpha: Float) =
+        draw.drawArc(glow, from - 90f, sweep, useCenter = true, topLeft = box, size = boxSize, alpha = alpha)
+    // Wedges of growing width on top of each other fade out smoothly.
+    val layers = if (ClusterStyle.isSimple) 8 else 16
+    if (trail > 0f) for (layer in 1..layers) {
+        val reach = trail * (layer / layers.toFloat()).pow(1.5f)
+        wedge(needle - reach, reach, 2.08f / layers)
+    }
+    for (layer in 1..3) wedge(needle, layer * 3f, 0.16f)
     val grey = Brush.radialGradient(0.42f to FluteGrey.copy(alpha = 0f), 1f to FluteGrey.copy(alpha = 0.62f), center = center, radius = r)
     val red = Brush.radialGradient(0.4f to NeedleRed.copy(alpha = 0f), 1f to FluteRed, center = center, radius = r)
-    val (redLines, greyLines) = List(FLUTES + 1) { -SWEEP + it * 2 * SWEEP / FLUTES }.partition { it < needle }
-    fun flutes(angles: List<Float>, brush: Brush, width: Float) = draw.drawPoints(
+    fun flutes(angles: List<Float>, brush: Brush, width: Float, alpha: Float) = draw.drawPoints(
         angles.flatMap { listOf(polar(c, c, radius * 0.45f, it), polar(c, c, radius * 0.95f, it)) },
         PointMode.Lines,
         brush,
         width * unit,
+        alpha = alpha,
     )
-    flutes(greyLines, grey, 1f)
-    flutes(redLines, red, 1.2f)
+    // The grey light of the flutes goes down where the needle has passed, and out where they are red.
+    val (passed, ahead) = List(FLUTES + 1) { -SWEEP + it * 2 * SWEEP / FLUTES }.partition { it < needle }
+    val (dark, lit) = passed.partition { needle - it >= TRAIL }
+    flutes(ahead, grey, 1f, 1f)
+    flutes(dark, grey, 1f, 0.3f)
+    for (angle in lit) {
+        val distance = (needle - angle) / TRAIL
+        flutes(listOf(angle), grey, 1f, 0.3f * distance)
+        flutes(listOf(angle), red, 1.3f, (1f - distance).pow(0.8f))
+    }
     val rim = Stroke((1f + radius * 0.008f) * unit)
     draw.drawCircle(RimWhite, r, center, style = rim)
-    draw.drawArc(RimRed, -SWEEP - 90f, lit, useCenter = false, topLeft = box, size = boxSize, style = rim)
+    for (layer in 1..8) {
+        val reach = minOf(layer * 5.5f, trail)
+        draw.drawArc(FluteRed.copy(alpha = 0.3f), needle - reach - 90f, reach, useCenter = false, topLeft = box, size = boxSize, style = rim)
+    }
 }
 
 private fun InstrumentScope.scaleTick(c: Float, radius: Float, angle: Float, major: Boolean) =
