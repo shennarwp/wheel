@@ -1,0 +1,4 @@
+# Code that Android compiles when the app is installed, instead of interpreting it at first. All of the app is small
+# enough for that, and its libraries bring lists of their own.
+HSPLcom/shennarwp/wheel/**->**(**)**
+Lcom/shennarwp/wheel/**;

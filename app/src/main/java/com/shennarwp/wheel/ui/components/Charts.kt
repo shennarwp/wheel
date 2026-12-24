@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -79,9 +81,9 @@ fun TimeChart(
     description: String,
     modifier: Modifier = Modifier,
     fixedMinY: Double? = null,
-    cursorX: Double? = null,
+    cursorX: () -> Double? = { null },
 ) {
-    val points = series.flatten()
+    val points = remember(series) { series.flatten() }
     if (points.isEmpty()) {
         Caption("No data", modifier)
         return
@@ -95,8 +97,9 @@ fun TimeChart(
     val minutes = maxX / 60.0
     val majorMinutes = listOf(1, 5, 10, 15, 30, 60, 120, 240).firstOrNull { minutes / it <= 4.5 } ?: 480
 
-    Instrument(350f, description, modifier.fillMaxWidth(), aspectRatio = 350f / 142f) {
-        fun x(seconds: Double) = 36f + 308f * (seconds / maxX).toFloat()
+    fun x(seconds: Double) = 36f + 308f * (seconds / maxX).toFloat()
+    // While replaying, only the cursor moves over the finished chart.
+    val chart = Still(series, minY, maxY) {
         fun y(value: Double) = 116f - 106f * ((value - minY) / (maxY - minY)).toFloat()
 
         for (index in 0..((maxY - minY) / step).roundToInt()) {
@@ -132,9 +135,10 @@ fun TimeChart(
             if (shaded) fillBelow(path, x(line.first().x), x(line.last().x), 116f)
             draw.drawPath(path, ChartColors.Line, style = Stroke(2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-        if (cursorX != null && cursorX in 0.0..maxX) {
-            draw.drawLine(ChartColors.Ink, Offset(x(cursorX) * unit, 10f * unit), Offset(x(cursorX) * unit, 116f * unit), 1.5f * unit)
-        }
+    }
+    Instrument(350f, description, modifier.fillMaxWidth(), aspectRatio = 350f / 142f, face = chart) {
+        val cursor = cursorX()?.takeIf { it in 0.0..maxX }?.let(::x) ?: return@Instrument
+        draw.drawLine(ChartColors.Ink, Offset(cursor * unit, 10f * unit), Offset(cursor * unit, 116f * unit), 1.5f * unit)
     }
 }
 
@@ -482,12 +486,13 @@ fun WeekdayHourGrid(trips: List<List<Int>>, modifier: Modifier = Modifier) {
 
 /** Replay position on a ruler. Tap or drag to seek. */
 @Composable
-fun ReplayRuler(seconds: Double, totalSeconds: Double, onSeek: (Double) -> Unit, modifier: Modifier = Modifier, description: String? = null) {
+fun ReplayRuler(seconds: () -> Double, totalSeconds: Double, onSeek: (Double) -> Unit, modifier: Modifier = Modifier, description: String? = null) {
     val currentOnSeek by rememberUpdatedState(onSeek)
     val total by rememberUpdatedState(totalSeconds)
-    val fraction = if (totalSeconds > 0.0) (seconds / totalSeconds).toFloat().coerceIn(0f, 1f) else 0f
+    fun fraction() = if (totalSeconds > 0.0) (seconds() / totalSeconds).toFloat().coerceIn(0f, 1f) else 0f
     Canvas(
         modifier
+            .graphicsLayer()
             .fillMaxWidth()
             .height(34.dp)
             .pointerInput(Unit) {
@@ -503,8 +508,8 @@ fun ReplayRuler(seconds: Double, totalSeconds: Double, onSeek: (Double) -> Unit,
                 }
             }
             .semantics {
-                contentDescription = description ?: "Replay position ${formatDuration(seconds)} of ${formatDuration(totalSeconds)}"
-                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                contentDescription = description ?: "Replay position ${formatDuration(seconds())} of ${formatDuration(totalSeconds)}"
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction(), 0f..1f)
                 setProgress { target ->
                     currentOnSeek(target.coerceIn(0f, 1f) * total)
                     true
@@ -513,6 +518,7 @@ fun ReplayRuler(seconds: Double, totalSeconds: Double, onSeek: (Double) -> Unit,
     ) {
         val inset = 4.dp.toPx()
         val span = size.width - 2 * inset
+        val fraction = fraction()
         if (ClusterStyle.isW206) {
             drawStarSlider(inset, span, fraction)
             return@Canvas

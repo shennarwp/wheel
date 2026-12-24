@@ -93,6 +93,7 @@ import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.elevationChartSeries
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.mutedInk
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
 import com.shennarwp.wheel.ui.components.replayFrameAt
@@ -287,8 +288,10 @@ internal fun TripDetailContent(
     var replaySeconds by remember(trip.id) { mutableStateOf(0.0) }
     var playing by remember(trip.id) { mutableStateOf(false) }
     var replayRate by rememberSaveable { mutableStateOf(1) }
-    val frame = remember(timeline, replaySeconds) { replayFrameAt(timeline, replaySeconds) }
-        .takeIf { playing || replaySeconds > 0.0 }
+    // Changes many times a second. Only what shows it may read it, never this whole page.
+    val frame = remember(timeline) {
+        { if (playing || replaySeconds > 0.0) replayFrameAt(timeline, replaySeconds) else null }
+    }
     val stats = trip.stats ?: TripStats()
     val speedSeries = remember(trip.segments, trip.startUtcMs) { speedChartSeries(trip.segments, trip.startUtcMs) }
     val elevationSeries = remember(trip.segments, trip.startUtcMs) {
@@ -320,7 +323,7 @@ internal fun TripDetailContent(
             segments = trip.segments,
             startLabel = startPlace?.name ?: trip.startAddress?.substringBefore(','),
             endLabel = endPlace?.name ?: trip.endAddress?.substringBefore(','),
-            replayPosition = frame?.let { LatLng(it.lat, it.lng) },
+            replayPosition = { frame()?.let { LatLng(it.lat, it.lng) } },
             padding = padding,
             modifier = modifier,
             onClick = if (keysModifier == null) ({ mapExpanded = true }) else null,
@@ -336,7 +339,7 @@ internal fun TripDetailContent(
     val replayControls = @Composable {
         if (totalReplaySeconds > 0.0) {
             ReplayControls(
-                seconds = replaySeconds,
+                seconds = { replaySeconds },
                 totalSeconds = totalReplaySeconds,
                 playing = playing,
                 rate = replayRate,
@@ -363,10 +366,10 @@ internal fun TripDetailContent(
         coversHero = titleHidden,
         second = {
             Section("Speed, km/h", Modifier.padding(top = 12.dp, bottom = 4.dp), titleOnCard = true) {
-                TimeChart(speedSeries, "Speed over trip time", fixedMinY = 0.0, cursorX = frame?.realSeconds)
+                TimeChart(speedSeries, "Speed over trip time", fixedMinY = 0.0, cursorX = { frame()?.realSeconds })
             }
             Section("Elevation, m", Modifier.padding(top = 16.dp, bottom = 4.dp), titleOnCard = true) {
-                TimeChart(elevationSeries, "Elevation over trip time", cursorX = frame?.realSeconds)
+                TimeChart(elevationSeries, "Elevation over trip time", cursorX = { frame()?.realSeconds })
             }
             Section("Time by speed, km/h", Modifier.padding(top = 16.dp), titleOnCard = true) {
                 SpeedBuckets(stats.timeInSpeedBuckets, Modifier.padding(top = 4.dp))
@@ -446,7 +449,7 @@ internal fun TripDetailContent(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TripSpeedDial(stats.avgSpeedKmh, stats.maxSpeedKmh, frame?.speedKmh, Modifier.weight(1f))
+            ReplayingDial(stats, { frame()?.speedKmh }, Modifier.weight(1f))
             // The colours of the needles. The W201 design shows them on the dial alone.
             val (averageInk, maximumInk) = when (ClusterStyle.design) {
                 ClusterDesign.W201 -> null to null
@@ -550,6 +553,14 @@ internal fun TripDetailContent(
 
 private val HeroHeight = 250.dp
 
+@Composable
+private fun ReplayingDial(stats: TripStats, replayKmh: () -> Double?, modifier: Modifier) =
+    TripSpeedDial(stats.avgSpeedKmh, stats.maxSpeedKmh, replayKmh(), modifier)
+
+/** The time of the replay, which redraws alone. */
+@Composable
+private fun ReplayTime(seconds: () -> Double, color: Color = mutedInk()) = Caption(formatDuration(seconds()), color = color)
+
 /** A map on the whole screen, with the [controls] below it, or beside it in landscape. */
 @Composable
 internal fun ExpandedMap(
@@ -585,7 +596,7 @@ internal fun ExpandedMap(
 
 @Composable
 private fun ReplayControls(
-    seconds: Double,
+    seconds: () -> Double,
     totalSeconds: Double,
     playing: Boolean,
     rate: Int,
@@ -606,7 +617,7 @@ private fun ReplayControls(
             Column(Modifier.weight(1f)) {
                 ReplayRuler(seconds, totalSeconds, onSeek)
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                    Caption(formatDuration(seconds), color = WheelColors.Ink)
+                    ReplayTime(seconds, WheelColors.Ink)
                     Caption(formatDuration(totalSeconds))
                 }
             }
@@ -626,7 +637,7 @@ private fun ReplayControls(
             } else {
                 ReplayRuler(seconds, totalSeconds, onSeek)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Caption(formatDuration(seconds))
+                    ReplayTime(seconds)
                     Caption(formatDuration(totalSeconds))
                 }
             }
@@ -665,7 +676,7 @@ private fun ReplayControls(
         Column(Modifier.weight(1f)) {
             ReplayRuler(seconds, totalSeconds, onSeek)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Caption(formatDuration(seconds))
+                ReplayTime(seconds)
                 Caption(formatDuration(totalSeconds))
             }
         }

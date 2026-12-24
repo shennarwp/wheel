@@ -122,6 +122,10 @@ fun SettingsScreen(
             update { it.copy(design = design) }
         },
         onNightDimming = { on -> update { it.copy(nightDimming = on) } },
+        onSimpleGraphics = { on ->
+            ClusterStyle.isSimple = on
+            update { it.copy(simpleGraphics = on) }
+        },
         onThresholdStep = { index, direction ->
             update { it.copy(speedThresholds = SpeedThresholds(stepThreshold(it.speedThresholds.thresholdsKmh, index, direction))) }
         },
@@ -166,6 +170,7 @@ internal fun SettingsContent(
     tripCount: Int = 0,
     renameMessage: String? = null,
     onRenameTrips: () -> Unit = {},
+    onSimpleGraphics: (Boolean) -> Unit = {},
 ) {
     var confirmsRename by rememberSaveable { mutableStateOf(false) }
     var choosingVehicle by remember { mutableStateOf(false) }
@@ -196,6 +201,13 @@ internal fun SettingsContent(
                     icon = WheelIcons.Moon,
                     checked = settings.nightDimming,
                     onCheckedChange = onNightDimming,
+                )
+                SwitchRow(
+                    title = "Simple graphics",
+                    subtitle = "Faster on slow phones",
+                    icon = WheelIcons.Dial,
+                    checked = settings.simpleGraphics,
+                    onCheckedChange = onSimpleGraphics,
                     divider = false,
                 )
             }

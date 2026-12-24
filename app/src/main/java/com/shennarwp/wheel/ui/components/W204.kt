@@ -168,18 +168,30 @@ private const val FACE_DROP = 0.03f
 
 /** A round gauge behind a thin chrome ring: a grey band for the marks around a black floor, both sunk below the panel. */
 @Composable
-private fun W204Dial(units: Float, description: String, modifier: Modifier, onDraw: InstrumentScope.() -> Unit) {
-    val measurer = rememberTextMeasurer(cacheSize = 64)
+private fun W204Dial(
+    units: Float,
+    description: String,
+    modifier: Modifier,
+    face: Still? = null,
+    onDraw: InstrumentScope.() -> Unit,
+) {
     val night = LocalBacklight.current
-    Canvas(modifier.aspectRatio(1f).clearAndSetSemantics { contentDescription = description }) {
-        val radius = size.minDimension / 2f
-        drawBezel(radius)
-        translate(top = radius * FACE_DROP) {
-            drawFace(radius, night)
-            // The marks are lit by day as well, so they stay white at night.
-            InstrumentScope(this, measurer, size.width / units, Lettering.Scale).onDraw()
-        }
-    }
+    InstrumentCanvas(
+        description,
+        modifier.aspectRatio(1f),
+        { size.width / units },
+        // The marks are lit by day as well, so they stay white at night.
+        Lettering.Scale,
+        origin = { Offset(0f, size.minDimension / 2f * FACE_DROP) },
+        face = face,
+        frameKeys = listOf(night),
+        frame = {
+            val radius = size.minDimension / 2f
+            drawBezel(radius)
+            translate(top = radius * FACE_DROP) { drawFace(radius, night) }
+        },
+        onDraw = onDraw,
+    )
 }
 
 /** A ring of [color] that fades out to both sides, for soft light and shade. */
@@ -195,7 +207,7 @@ private fun DrawScope.softCircle(color: Color, radius: Float, blur: Float, cente
 )
 
 private fun DrawScope.drawBezel(radius: Float) {
-    softCircle(Color.Black.copy(alpha = 0.8f), radius * 0.985f, radius * 0.09f, center + Offset(0f, radius * 0.045f))
+    if (!ClusterStyle.isSimple) softCircle(Color.Black.copy(alpha = 0.8f), radius * 0.985f, radius * 0.09f, center + Offset(0f, radius * 0.045f))
     drawCircle(Color.Black, radius)
     val line = maxOf(radius * 0.024f, 1.6.dp.toPx())
     val ring = radius * 0.99f - line / 2f
@@ -274,7 +286,7 @@ private class Marks(val inner: Float, val width: Float, val angles: List<Float>)
 private fun InstrumentScope.litMarks(c: Float, marks: List<Marks>) {
     val center = Offset(c * unit, c * unit)
     val paths = marks.map { mark -> mark to markPath(c, mark.inner, MARK_OUTER, mark.angles) }
-    for ((mark, _) in paths) {
+    if (!ClusterStyle.isSimple) for ((mark, _) in paths) {
         val path = markPath(c, mark.inner - 0.02f, 0.965f, mark.angles)
         val brush = Brush.radialGradient(
             0.77f to Color.Transparent,
@@ -345,7 +357,7 @@ private fun InstrumentScope.litNeedle(cx: Float, cy: Float, angle: Float, length
     }
     val glow = if (amber) Color(0xFFFF8A1E) else Color(0xFFBFCBFF)
     draw.rotate(angle, pivot) {
-        for (layer in 1..8) drawPath(shape(width * 0.11f * layer * unit), glow.copy(alpha = 0.055f))
+        if (!ClusterStyle.isSimple) for (layer in 1..8) drawPath(shape(width * 0.11f * layer * unit), glow.copy(alpha = 0.055f))
         drawPath(shape(), if (amber) Color(0xFFA24E00) else Color(0xFF8F95A6))
         drawPath(shape(right = 0.35f), if (amber) WheelColors.Accent else Color(0xFFF5F7FF))
     }
@@ -488,7 +500,7 @@ private fun InstrumentScope.speedNumbers(c: Float, step: Int, size: Float) {
 
 /** The light that the display casts on the floor. It lies below the needle and the numbers. */
 private fun InstrumentScope.displayLight(c: Float) {
-    for (layer in 1..12) draw.drawPath(displayPath(c, c * 0.575f, c * 0.0075f * layer * unit), Color(0xFF6F86D6).copy(alpha = 0.025f))
+    if (!ClusterStyle.isSimple) for (layer in 1..12) draw.drawPath(displayPath(c, c * 0.575f, c * 0.0075f * layer * unit), Color(0xFF6F86D6).copy(alpha = 0.025f))
 }
 
 /** A needle that comes out from below the display of a large dial. */
@@ -507,26 +519,32 @@ internal fun W204Speedometer(
     modifier: Modifier,
 ) {
     val needle = rememberNeedle(w204SpeedAngle(speedKmh), w204SpeedAngle(0.0), full = w204SpeedAngle(MAX_KMH))
-    W204Dial(374f, description, modifier) {
-        w204SpeedScale(187f, thresholdsKmh, limitKmh)
+    val face = Still(thresholdsKmh, limitKmh) { w204SpeedScale(187f, thresholdsKmh, limitKmh) }
+    val trip = kilometres(tripMeters)
+    val speed = speedKmh.roundToInt().toString()
+    W204Dial(374f, description, modifier, face) {
         displayNeedle(187f, needle.value)
-        speedNumbers(187f, 20, 22f)
-        unitLabel("km/h", 187f, 298f, 15f)
-        display(187f) {
-            displayText(kilometres(tripMeters), 187f, 123f, 19f)
-            displayText(speedKmh.roundToInt().toString(), 187f, 197.4f, 76f)
-            displayRule(187f, 211.9f)
-            if (odometerKm != null) displayText("${odometerKm.toLong()} km", 187f, 230.6f, 17f)
-            if (note != null) {
-                val top = if (odometerKm != null) 236f else 226f
-                val half = 6f + note.length * 3.8f
-                displayText(note, 187f, top + 15f, 15f)
-                draw.drawRect(
-                    DisplayInk,
-                    Offset((187f - half) * unit, top * unit),
-                    Size(half * 2 * unit, 19f * unit),
-                    style = Stroke(1.1f * unit),
-                )
+        still {
+            speedNumbers(187f, 20, 22f)
+            unitLabel("km/h", 187f, 298f, 15f)
+        }
+        still(trip, speed, odometerKm?.toLong(), note) {
+            display(187f) {
+                displayText(trip, 187f, 123f, 19f)
+                displayText(speed, 187f, 197.4f, 76f)
+                displayRule(187f, 211.9f)
+                if (odometerKm != null) displayText("${odometerKm.toLong()} km", 187f, 230.6f, 17f)
+                if (note != null) {
+                    val top = if (odometerKm != null) 236f else 226f
+                    val half = 6f + note.length * 3.8f
+                    displayText(note, 187f, top + 15f, 15f)
+                    draw.drawRect(
+                        DisplayInk,
+                        Offset((187f - half) * unit, top * unit),
+                        Size(half * 2 * unit, 19f * unit),
+                        style = Stroke(1.1f * unit),
+                    )
+                }
             }
         }
     }
@@ -547,21 +565,23 @@ internal fun W204PeriodSpeedometer(
 ) {
     val average = rememberNeedle(w204SpeedAngle(averageKmh), w204SpeedAngle(0.0))
     val maximum = rememberNeedle(w204SpeedAngle(maximumKmh), w204SpeedAngle(0.0))
-    W204Dial(366f, description, modifier) {
-        w204SpeedScale(183f, thresholdsKmh, limitKmh = null)
+    val face = Still(thresholdsKmh) { w204SpeedScale(183f, thresholdsKmh, limitKmh = null) }
+    W204Dial(366f, description, modifier, face) {
         displayNeedle(183f, average.value)
         displayNeedle(183f, maximum.value, amber = true)
-        speedNumbers(183f, 20, 21.5f)
-        unitLabel("km/h", 183f, 291.6f, 15f)
-        display(183f) {
-            displayText(kilometres(totalMeters), 183f, 124f, 19f, maxWidth = 130f)
-            displayText(trips, 183f, 149.4f, 16f, DisplayDim)
-            displayText(averageKmh.roundToInt().toString(), 140.3f, 191f, 38f)
-            displayText(maximumKmh.roundToInt().toString(), 225.7f, 191f, 38f, DisplayAmber)
-            displayText("avg", 140.3f, 210.5f, 15f, DisplayDim)
-            displayText("max", 225.7f, 210.5f, 15f, DisplayDim)
-            displayRule(183f, 221.6f)
-            displayText(period, 183f, 242f, 16f)
+        still(averageKmh, maximumKmh, totalMeters, trips, period) {
+            speedNumbers(183f, 20, 21.5f)
+            unitLabel("km/h", 183f, 291.6f, 15f)
+            display(183f) {
+                displayText(kilometres(totalMeters), 183f, 124f, 19f, maxWidth = 130f)
+                displayText(trips, 183f, 149.4f, 16f, DisplayDim)
+                displayText(averageKmh.roundToInt().toString(), 140.3f, 191f, 38f)
+                displayText(maximumKmh.roundToInt().toString(), 225.7f, 191f, 38f, DisplayAmber)
+                displayText("avg", 140.3f, 210.5f, 15f, DisplayDim)
+                displayText("max", 225.7f, 210.5f, 15f, DisplayDim)
+                displayRule(183f, 221.6f)
+                displayText(period, 183f, 242f, 16f)
+            }
         }
     }
 }
@@ -580,7 +600,7 @@ internal fun W204DistanceDial(
     val tripsText = if (trips == 1) "1 trip" else "$trips trips"
     val totalText = if (totalTrips == 1) "1 trip" else "$totalTrips trips"
     val description = "${kilometres(meters)} and $tripsText in the last 30 days. ${kilometres(totalMeters)} and $totalText in all"
-    W204Dial(318f, description, modifier) {
+    val face = Still {
         darkMarks(159f, -SWEEP_START, 360f + SWEEP_START, 20)
         fun angles(marks: List<Int>) = marks.map { SWEEP_START - 2 * SWEEP_START * it / 40f }
         litMarks(
@@ -592,19 +612,23 @@ internal fun W204DistanceDial(
             ),
         )
         displayLight(159f)
+    }
+    W204Dial(318f, description, modifier, face) {
         displayNeedle(159f, needle.value)
-        for (index in 0..10) {
-            val text = (scale * index / 10.0).roundToInt().toString()
-            litNumber(text, 159f, NUMBERS, SWEEP_START - 2 * SWEEP_START * index / 10f, if (text.length > 4) 13f else 17f)
-        }
-        unitLabel("km", 159f, 253.3f, 14f)
-        display(159f) {
-            displayText("Last 30 days", 159f, 106f, 15f, DisplayDim)
-            displayText(formatOneDecimal(km), 159f, 146.6f, 44f, maxWidth = 145f)
-            displayText("km, $tripsText", 159f, 168f, 16f)
-            displayRule(159f, 180.2f)
-            displayText(kilometres(totalMeters), 159f, 197.8f, 16f)
-            displayText("$totalText in all", 159f, 214.6f, 14f, DisplayDim)
+        still(meters, tripsText, totalMeters, totalText) {
+            for (index in 0..10) {
+                val text = (scale * index / 10.0).roundToInt().toString()
+                litNumber(text, 159f, NUMBERS, SWEEP_START - 2 * SWEEP_START * index / 10f, if (text.length > 4) 13f else 17f)
+            }
+            unitLabel("km", 159f, 253.3f, 14f)
+            display(159f) {
+                displayText("Last 30 days", 159f, 106f, 15f, DisplayDim)
+                displayText(formatOneDecimal(km), 159f, 146.6f, 44f, maxWidth = 145f)
+                displayText("km, $tripsText", 159f, 168f, 16f)
+                displayRule(159f, 180.2f)
+                displayText(kilometres(totalMeters), 159f, 197.8f, 16f)
+                displayText("$totalText in all", 159f, 214.6f, 14f, DisplayDim)
+            }
         }
     }
 }
@@ -616,15 +640,19 @@ internal fun W204CompactSpeedometer(speedKmh: Double, tripMeters: Double, modifi
     val needle = rememberNeedle(w204SpeedAngle(speedKmh), w204SpeedAngle(0.0), full = w204SpeedAngle(MAX_KMH))
     val description = "Speedometer, ${speedKmh.roundToInt()} km/h. Trip ${kilometres(tripMeters)}" +
         limitKmh?.let { ". Speed limit $it km/h" }.orEmpty()
-    W204Dial(214f, description, modifier) {
-        w204SpeedScale(107f, emptyList(), limitKmh, compact = true)
+    val face = Still(limitKmh) { w204SpeedScale(107f, emptyList(), limitKmh, compact = true) }
+    val trip = kilometres(tripMeters)
+    val speed = speedKmh.roundToInt().toString()
+    W204Dial(214f, description, modifier, face) {
         displayNeedle(107f, needle.value)
-        speedNumbers(107f, 40, 15f)
-        unitLabel("km/h", 107f, 172f, 12f)
-        display(107f) {
-            displayText(speedKmh.roundToInt().toString(), 107f, 116.5f, 46f)
-            displayRule(107f, 126f)
-            displayText(kilometres(tripMeters), 107f, 142f, 15f)
+        still(trip, speed) {
+            speedNumbers(107f, 40, 15f)
+            unitLabel("km/h", 107f, 172f, 12f)
+            display(107f) {
+                displayText(speed, 107f, 116.5f, 46f)
+                displayRule(107f, 126f)
+                displayText(trip, 107f, 142f, 15f)
+            }
         }
     }
 }
@@ -639,7 +667,7 @@ internal fun W204ElevationDial(elevationMeters: Double?, accuracyMeters: Double?
     val base = floor((elevationMeters ?: 0.0) / 100.0) * 100.0
     val elevation = rememberNeedle(elevationMeters?.let { (-126.0 + (it - base) * 0.72).toFloat() } ?: -126f, -126f, full = -54f)
     val accuracy = rememberNeedle(accuracyMeters?.let { (54.0 + it.coerceIn(0.0, 50.0) * 1.44).toFloat() } ?: 126f, 126f, full = 54f)
-    W204Dial(166f, description, modifier) {
+    val face = Still {
         darkMarks(83f, 126f, 234f, 8)
         darkMarks(83f, -54f, 54f, 8)
         val left = List(9) { -126f + it * 9f }
@@ -648,30 +676,38 @@ internal fun W204ElevationDial(elevationMeters: Double?, accuracyMeters: Double?
         smallMarks(83f, long, short)
         // Where the signal is too weak to use.
         tick(83f, 83f, 83f * MARK_OUTER, 83f * 0.143f, 126f, 4.4f, WheelColors.RedZone)
+    }
+    W204Dial(166f, description, modifier, face) {
         litNeedle(68f, 83f, elevation.value, 50.8f, 4.4f)
         litNeedle(98f, 83f, accuracy.value, 50.8f, 4.4f)
-        darkHub(68f, 83f, 10.2f)
-        darkHub(98f, 83f, 10.2f)
-        if (elevationMeters != null) {
-            litLabel((base + 100.0).toInt().toString(), 46.4f, 57.5f, 15f, halo = NumberHalo)
-            litLabel(base.toInt().toString(), 46.4f, 119f, 15f, halo = NumberHalo)
+        still(base, elevationMeters == null) {
+            darkHub(68f, 83f, 10.2f)
+            darkHub(98f, 83f, 10.2f)
+            if (elevationMeters != null) {
+                litLabel((base + 100.0).toInt().toString(), 46.4f, 57.5f, 15f, halo = NumberHalo)
+                litLabel(base.toInt().toString(), 46.4f, 119f, 15f, halo = NumberHalo)
+            }
+            litLabel("0", 119.6f, 57.5f, 15f, halo = NumberHalo)
+            litLabel("50", 119.6f, 119f, 15f, halo = NumberHalo)
+            unitLabel("m", 64.2f, 136.3f, 13f)
+            unitLabel("± m", 102.6f, 136.3f, 13f)
         }
-        litLabel("0", 119.6f, 57.5f, 15f, halo = NumberHalo)
-        litLabel("50", 119.6f, 119f, 15f, halo = NumberHalo)
-        unitLabel("m", 64.2f, 136.3f, 13f)
-        unitLabel("± m", 102.6f, 136.3f, 13f)
     }
 }
 
 @Composable
 internal fun W204ElapsedDial(elapsedSeconds: Long, description: String, modifier: Modifier) {
-    W204Dial(166f, description, modifier) {
+    val face = Still {
         val (long, short) = List(60) { it * 6f }.partition { it % 30f == 0f }
         smallMarks(83f, long, short)
+    }
+    W204Dial(166f, description, modifier, face) {
         litNeedle(83f, 83f, elapsedSeconds % 3600 / 10f, 64.2f, 5f)
         needle(83f, 83f, elapsedSeconds % 60 * 6f, 66f, 1.6f, 1f, WheelColors.Ink, tail = 11f)
-        darkHub(83f, 83f, 13.3f)
-        listOf("60", "15", "30", "45").forEachIndexed { index, text -> litNumber(text, 83f, SMALL_NUMBERS, index * 90f, 16f) }
+        still {
+            darkHub(83f, 83f, 13.3f)
+            listOf("60", "15", "30", "45").forEachIndexed { index, text -> litNumber(text, 83f, SMALL_NUMBERS, index * 90f, 16f) }
+        }
     }
 }
 
@@ -679,15 +715,19 @@ internal fun W204ElapsedDial(elapsedSeconds: Long, description: String, modifier
 internal fun W204TripSpeedDial(scale: Int, averageAngle: Float, amberAngle: Float, replaying: Boolean, description: String, modifier: Modifier) {
     val average = rememberNeedle(averageAngle, -120f)
     val amber = rememberNeedle(amberAngle, -120f)
-    W204Dial(150f, description, modifier) {
+    val face = Still {
         darkMarks(75f, 120f, 240f, 9)
         val (long, short) = List(21) { -120f + it * 12f }.partition { it % 60f == 0f }
         smallMarks(75f, long, short)
+    }
+    W204Dial(150f, description, modifier, face) {
         if (!replaying) litNeedle(75f, 75f, average.value, 57.9f, 4.6f)
         litNeedle(75f, 75f, amber.value, 57.9f, 5f, amber = true)
-        darkHub(75f, 75f, 12f)
-        for (index in 0..4) litNumber((scale * index / 4).toString(), 75f, SMALL_NUMBERS, -120f + index * 60f, 15f)
-        unitLabel("km/h", 75f, 118f, 13f)
+        still(scale) {
+            darkHub(75f, 75f, 12f)
+            for (index in 0..4) litNumber((scale * index / 4).toString(), 75f, SMALL_NUMBERS, -120f + index * 60f, 15f)
+            unitLabel("km/h", 75f, 118f, 13f)
+        }
     }
 }
 

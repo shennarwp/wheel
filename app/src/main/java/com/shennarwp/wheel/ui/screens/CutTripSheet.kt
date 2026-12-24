@@ -173,7 +173,7 @@ private fun CutMap(segments: List<TrackSegment>, position: LatLng? = null, kept:
         segments = segments,
         startLabel = null,
         endLabel = null,
-        replayPosition = position,
+        replayPosition = { position },
         kept = kept,
         modifier = Modifier.fillMaxWidth().height(180.dp).clip(shape).border(1.dp, WheelColors.Divider, shape),
     )
@@ -195,7 +195,7 @@ private fun CutRuler(label: String, trip: Trip, startMs: Long, seconds: Double, 
                 Text(label, style = WheelType.RowBold)
                 Text(time, style = WheelType.Row, color = WheelColors.Muted)
             }
-            ReplayRuler(seconds, total, onSeek, description = "$label at $time")
+            ReplayRuler({ seconds }, total, onSeek, description = "$label at $time")
         }
         IconKeyTray {
             IconKey(WheelIcons.Minus, "$label 10 seconds earlier", { onSeek(seconds - 10) }, width = 44.dp)

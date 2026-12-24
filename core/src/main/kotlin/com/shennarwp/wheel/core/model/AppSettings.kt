@@ -119,6 +119,8 @@ data class AppSettings(
     val design: ClusterDesign = ClusterDesign.W201,
     /** Dims the recording page and lights its dials after sunset. */
     val nightDimming: Boolean = true,
+    /** Draws without glow, soft shadows and moving needles. */
+    val simpleGraphics: Boolean = false,
     /** Whether the suggestion on Home to download speed limits was closed. */
     val speedLimitHintClosed: Boolean = false,
     val places: List<NamedPlace> = emptyList(),

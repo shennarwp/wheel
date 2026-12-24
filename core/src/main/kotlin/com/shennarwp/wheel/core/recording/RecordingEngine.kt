@@ -17,6 +17,7 @@ class RecordingEngine(
     private val gate = GpsGate(config)
     private val rawPoints = mutableListOf<TrackPoint>()
     private val acceptedSegments = mutableListOf<MutableList<TrackPoint>>()
+    private val live = LiveTrackBuilder()
 
     init {
         for (stored in active.rawPoints) {
@@ -36,6 +37,9 @@ class RecordingEngine(
 
     val acceptedTrack: List<TrackSegment>
         get() = acceptedSegments.map { TrackSegment(it.toList()) }
+
+    /** The accepted track for display while recording. */
+    val liveTrack: LiveTrack get() = live.build()
 
     fun addFix(point: TrackPoint): GateDecision {
         rawPoints.add(point)
@@ -58,10 +62,13 @@ class RecordingEngine(
             is GateDecision.Accepted -> {
                 if (acceptedSegments.isEmpty()) acceptedSegments.add(mutableListOf())
                 acceptedSegments.last().add(decision.point)
+                live.add(decision.point)
             }
 
             is GateDecision.Relocation -> {
                 acceptedSegments.add(decision.points.toMutableList())
+                live.startSegment()
+                decision.points.forEach(live::add)
             }
 
             is GateDecision.Pending, is GateDecision.Rejected -> Unit

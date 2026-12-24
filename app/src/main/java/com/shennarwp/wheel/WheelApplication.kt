@@ -59,9 +59,15 @@ class WheelApplication : Application() {
         appScope.launch {
             // Restoring a backup can change the design too, and counts as a data change.
             repository.dataVersion.collect {
-                ClusterStyle.design = runCatching { repository.loadSettings().design }
-                    .onFailure { Log.w(TAG, "Could not load the design", it) }
-                    .getOrDefault(ClusterStyle.design)
+                runCatching { repository.loadSettings() }
+                    .onSuccess {
+                        ClusterStyle.isSimple = it.simpleGraphics
+                        ClusterStyle.design = it.design
+                    }
+                    .onFailure {
+                        Log.w(TAG, "Could not load the design", it)
+                        ClusterStyle.design = ClusterStyle.design
+                    }
             }
         }
         appScope.launch { WheelWidget.keepUpdated(this@WheelApplication) }

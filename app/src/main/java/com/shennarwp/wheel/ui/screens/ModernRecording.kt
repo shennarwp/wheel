@@ -84,7 +84,7 @@ internal fun ModernRecordingPage(
         if (isLandscape()) {
             Row(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 if (showsMap) {
-                    LiveMap(status.liveSegments, Modifier.weight(1f).fillMaxHeight(), Modifier.padding(end = 16.dp, bottom = 40.dp))
+                    LiveMap(status.liveTrack, Modifier.weight(1f).fillMaxHeight(), Modifier.padding(end = 16.dp, bottom = 40.dp))
                 } else {
                     Box(
                         Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, top = 12.dp, bottom = 12.dp),
@@ -105,7 +105,7 @@ internal fun ModernRecordingPage(
         } else if (showsMap) {
             Column(Modifier.fillMaxSize()) {
                 LiveMap(
-                    status.liveSegments,
+                    status.liveTrack,
                     Modifier.fillMaxWidth().weight(1f),
                     Modifier.padding(end = 16.dp, bottom = SheetOverlap + 24.dp),
                 )

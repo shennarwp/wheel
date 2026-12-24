@@ -59,11 +59,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.shennarwp.wheel.core.geo.Geodesic
 import com.shennarwp.wheel.core.geo.Sun
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.SpeedThresholds
-import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.permissions.WheelPermissions
@@ -161,7 +159,7 @@ internal fun rememberElapsedSeconds(status: RecordingStatus): Long {
 @Composable
 private fun rememberIsNight(enabled: Boolean, status: RecordingStatus): Boolean {
     val context = LocalContext.current
-    val livePosition by rememberUpdatedState(status.liveSegments.lastOrNull()?.points?.lastOrNull()?.geoPoint)
+    val livePosition by rememberUpdatedState(status.liveTrack.latest?.geoPoint)
     val isNight by produceState(false, enabled) {
         while (enabled) {
             val position = livePosition ?: lastKnownPosition(context)
@@ -209,7 +207,7 @@ private fun rememberNeedleSweep(startedAtUtcMs: Long?): Boolean {
 /** The speed limit of the current road, or null while it is unknown. */
 @Composable
 private fun rememberSpeedLimit(repository: WheelRepository, status: RecordingStatus): Int? {
-    val latest by rememberUpdatedState(status.liveSegments.lastOrNull()?.points?.lastOrNull())
+    val latest by rememberUpdatedState(status.liveTrack.latest)
     val limit by produceState<Int?>(null, repository, status.isRecording) {
         value = null
         if (!status.isRecording) return@produceState
@@ -351,7 +349,7 @@ private fun RecordingPage(
     } ?: false
     // Without a signal the car may be on another road by now.
     val limitKmh = recordedLimitKmh.takeIf { hasGps }
-    val distance = remember(status.liveSegments) { trackMeters(status.liveSegments) }
+    val distance = status.liveTrack.meters
     val w204 = ClusterStyle.isW204
     if (ClusterStyle.isModern) {
         ModernRecordingPage(
@@ -381,7 +379,7 @@ private fun RecordingPage(
                 val mapVisible = showMap && status.isRecording
                 if (mapVisible) {
                     LiveMap(
-                        segments = status.liveSegments,
+                        track = status.liveTrack,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         keysModifier = Modifier.padding(end = 20.dp, bottom = 40.dp),
                     )
@@ -420,7 +418,7 @@ private fun RecordingPage(
         } else if (showMap && status.isRecording) {
             Column(Modifier.fillMaxSize()) {
                 LiveMap(
-                    segments = status.liveSegments,
+                    track = status.liveTrack,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     keysModifier = Modifier.padding(end = 20.dp, bottom = 40.dp),
                 )
@@ -528,7 +526,7 @@ private fun W206RecordingPage(
             Row(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 if (showsMap) {
                     LiveMap(
-                        status.liveSegments,
+                        status.liveTrack,
                         Modifier.weight(1f).fillMaxHeight(),
                         Modifier.padding(end = 20.dp, bottom = 24.dp),
                     )
@@ -548,7 +546,7 @@ private fun W206RecordingPage(
             }
         } else if (showsMap) {
             LiveMap(
-                status.liveSegments,
+                status.liveTrack,
                 Modifier.fillMaxSize().drawWithContent {
                     drawContent()
                     // The figures and keys stand on the page, which clears towards the middle of the map.
@@ -633,7 +631,7 @@ private fun W220RecordingPage(
         emptyList()
     }
     val map = @Composable { modifier: Modifier ->
-        LiveMap(status.liveSegments, modifier.bezel()) {
+        LiveMap(status.liveTrack, modifier.bezel()) {
             MapBar(formatDistance(distance), figures.elapsedText)
         }
     }
@@ -953,8 +951,4 @@ private fun Footer(
             }
         }
     }
-}
-
-private fun trackMeters(segments: List<TrackSegment>): Double = segments.sumOf { segment ->
-    segment.points.zipWithNext { from, to -> Geodesic.distanceMeters(from.geoPoint, to.geoPoint) }.sum()
 }

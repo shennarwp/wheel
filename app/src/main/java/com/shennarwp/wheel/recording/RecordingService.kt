@@ -225,7 +225,7 @@ class RecordingService : Service() {
         stationaryTicks = 0
         RecordingController.onStarted(active.triggerSource, active.startUtcMs, active.vehicleId)
         RecordingController.onLiveSpeed(newEngine.liveSpeedKmh ?: 0.0)
-        RecordingController.onLiveTrack(newEngine.acceptedTrack)
+        RecordingController.onLiveTrack(newEngine.liveTrack)
         startTicker()
         if (!startLocationUpdates()) {
             stopRecordingAndFinalize()
@@ -271,7 +271,7 @@ class RecordingService : Service() {
         RecordingController.onFix(point.accuracyMeters?.toDouble(), point.eleMeters)
         RecordingController.onLiveSpeed(current.liveSpeedKmh ?: 0.0)
         if (decision is GateDecision.Accepted || decision is GateDecision.Relocation) {
-            RecordingController.onLiveTrack(current.acceptedTrack)
+            RecordingController.onLiveTrack(current.liveTrack)
         }
         fixesSinceCheckpoint++
         if (fixesSinceCheckpoint >= CHECKPOINT_EVERY_FIXES) {
@@ -436,7 +436,7 @@ class RecordingService : Service() {
             ((System.currentTimeMillis() - started) / 1_000L).coerceAtLeast(0L)
         } ?: 0L
         val speed = String.format(Locale.ROOT, "%.0f", status.liveSpeedKmh)
-        val latestPoint = status.liveSegments.lastOrNull()?.points?.lastOrNull()
+        val latestPoint = status.liveTrack.latest
         val triggerLabel = status.triggerSource
             ?.name
             ?.lowercase(Locale.ROOT)

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -62,7 +63,10 @@ import kotlin.math.sin
 private val ShadowDrop = 6.dp
 
 /** Widths of the layers that build up a shadow, from its blurred edge in to its core. */
-internal val ShadowLayers = listOf(5.dp, 3.dp, 1.5.dp, 0.dp)
+private val SoftShadow = listOf(5.dp, 3.dp, 1.5.dp, 0.dp)
+
+/** None with simple graphics. */
+internal val ShadowLayers get() = if (ClusterStyle.isSimple) emptyList() else SoftShadow
 
 /** Four layers add up to about 0.6, between the shade on a key's lower edge and the one inside its well. */
 internal val ShadowLayer = Color.Black.copy(alpha = 0.2f)
@@ -140,7 +144,24 @@ internal class InstrumentScope(
     val unit: Float,
     private val lettering: Lettering = Lettering.Text,
     val backlight: Float = 0f,
+    private val stills: Stills? = null,
+    /** Where the design units start on the canvas, in pixels. */
+    private val origin: Offset = Offset.Zero,
 ) {
+    /** Draws a part that only changes with its [keys], see [Still]. Until then, its finished picture is used again. */
+    fun still(vararg keys: Any?, block: InstrumentScope.() -> Unit) = still(keys.asList(), {}, block)
+
+    /** The same with a [frame] behind it, which is drawn in pixels of the canvas. */
+    fun still(keys: List<Any?>, frame: DrawScope.() -> Unit, block: InstrumentScope.() -> Unit) {
+        val stills = checkNotNull(stills) { "A still part inside another one" }
+        draw.translate(-origin.x, -origin.y) {
+            stills.draw(this, keys + listOf(unit, origin, lettering, backlight)) {
+                frame()
+                translate(origin.x, origin.y) { InstrumentScope(this, measurer, unit, lettering, backlight).block() }
+            }
+        }
+    }
+
     val ink = if (ClusterStyle.isModern) WheelColors.Ink else lerp(WheelColors.Ink, NightInk, backlight)
 
     val digitCentre = lettering.digitCentre
@@ -281,7 +302,7 @@ internal class InstrumentScope(
         val layout = measure(text, size, weight, color, lettering)
         val topLeft = Offset(x * unit - layout.size.width * align, baseline * unit - layout.firstBaseline)
         if (halo != null) draw.drawText(layout, halo, topLeft, drawStyle = Stroke(3f * unit, join = StrokeJoin.Round))
-        draw.drawText(layout, color, topLeft, shadow = glow, drawStyle = Fill)
+        draw.drawText(layout, color, topLeft, shadow = glow.takeUnless { ClusterStyle.isSimple }, drawStyle = Fill)
     }
 
     /** A scale number centred on a point of the dial. */
@@ -314,12 +335,44 @@ internal fun Instrument(
     description: String,
     modifier: Modifier = Modifier,
     aspectRatio: Float = 1f,
+    face: Still? = null,
     onDraw: InstrumentScope.() -> Unit,
 ) {
-    val measurer = rememberTextMeasurer(cacheSize = 32)
     val lettering = if (LocalOnScreen.current) Lettering.Screen else Lettering.Text
-    Canvas(modifier.aspectRatio(aspectRatio).clearAndSetSemantics { contentDescription = description }) {
-        InstrumentScope(this, measurer, size.width / units, lettering).onDraw()
+    InstrumentCanvas(description, modifier.aspectRatio(aspectRatio), { size.width / units }, lettering, face = face, onDraw = onDraw)
+}
+
+/**
+ * A canvas for an [InstrumentScope]. The [frame], drawn in pixels, and the [face] are kept as one picture, below [onDraw]
+ * and the [glass]. The canvas has a layer of its own, so that a moving needle does not redraw the page around it.
+ */
+@Composable
+internal fun InstrumentCanvas(
+    description: String,
+    modifier: Modifier,
+    unit: DrawScope.() -> Float,
+    lettering: Lettering,
+    backlight: Float = 0f,
+    origin: DrawScope.(unit: Float) -> Offset = { Offset.Zero },
+    face: Still? = null,
+    frameKeys: List<Any?> = emptyList(),
+    frame: (DrawScope.() -> Unit)? = null,
+    glass: DrawScope.() -> Unit = {},
+    onDraw: InstrumentScope.() -> Unit,
+) {
+    val measurer = rememberTextMeasurer(cacheSize = 64)
+    val stills = rememberStills()
+    Canvas(modifier.graphicsLayer().clearAndSetSemantics { contentDescription = description }) {
+        stills.restart()
+        val pixels = unit()
+        val start = origin(pixels)
+        translate(start.x, start.y) {
+            with(InstrumentScope(this, measurer, pixels, lettering, backlight, stills, start)) {
+                if (face != null || frame != null) still(frameKeys + face?.keys.orEmpty(), frame ?: {}) { face?.draw?.invoke(this) }
+                onDraw()
+            }
+        }
+        glass()
     }
 }
 
@@ -329,16 +382,25 @@ internal fun Dial(
     units: Float,
     description: String,
     modifier: Modifier = Modifier,
+    face: Still? = null,
     onDraw: InstrumentScope.() -> Unit,
 ) {
-    val measurer = rememberTextMeasurer(cacheSize = 32)
     val backlight = LocalBacklight.current
-    Canvas(modifier.aspectRatio(1f).clearAndSetSemantics { contentDescription = description }) {
-        drawRecess()
-        drawBacklight(size.minDimension / 2f * FLOOR_SCALE, backlight)
-        scale(FLOOR_SCALE) { InstrumentScope(this, measurer, size.width / units, Lettering.Gauge, backlight).onDraw() }
-        drawGlass(size.minDimension / 2f * FLOOR_SCALE)
-    }
+    InstrumentCanvas(
+        description,
+        modifier.aspectRatio(1f),
+        { size.width / units * FLOOR_SCALE },
+        Lettering.Gauge,
+        backlight,
+        origin = { Offset(size.width, size.height) * ((1f - FLOOR_SCALE) / 2f) },
+        face = face,
+        frame = {
+            drawRecess()
+            drawBacklight(size.minDimension / 2f * FLOOR_SCALE, backlight)
+        },
+        glass = { drawGlass(size.minDimension / 2f * FLOOR_SCALE) },
+        onDraw = onDraw,
+    )
 }
 
 /** The wall of the opening, dark at the top and lit at the bottom, and the floor with the shadow cast on it. */
@@ -404,14 +466,17 @@ internal fun DrawScope.circlePath(radius: Float) = Path().apply { addOval(Rect(c
 
 /**
  * Swings a needle from its [rest] position to [target], and on to later targets. A needle with a [full] position
- * takes part in the sweep at the start of a recording.
+ * takes part in the sweep at the start of a recording. With simple graphics, needles jump to their targets.
  */
 @Composable
 internal fun rememberNeedle(target: Float, rest: Float, full: Float? = null): Animatable<Float, *> {
     val needle = remember { Animatable(rest) }
-    val sweepTo = full.takeIf { LocalNeedleSweep.current }
-    LaunchedEffect(sweepTo ?: target, sweepTo != null) {
-        if (sweepTo != null) {
+    val simple = ClusterStyle.isSimple
+    val sweepTo = full.takeIf { LocalNeedleSweep.current && !simple }
+    LaunchedEffect(sweepTo ?: target, sweepTo != null, simple) {
+        if (simple) {
+            needle.snapTo(target)
+        } else if (sweepTo != null) {
             needle.animateTo(sweepTo, tween(NEEDLE_SWEEP_MS, easing = FastOutSlowInEasing))
         } else {
             needle.animateTo(target, tween(durationMillis = 900, easing = CubicBezierEasing(0.3f, 0.9f, 0.3f, 1f)))
@@ -434,7 +499,7 @@ fun DistanceDial(meters: Double, modifier: Modifier = Modifier) {
     val scale = roundScale(km)
     val needle = rememberNeedle((-125.0 + 250.0 * km / scale).toFloat(), rest = -125f)
     val kmText = String.format(Locale.ROOT, "%.1f", km)
-    Dial(224f, "$kmText km in the last 30 days", modifier) {
+    val face = Still(scale, kmText) {
         for (index in 0..20) {
             val angle = -125f + index * 12.5f
             val major = index % 4 == 0
@@ -446,6 +511,8 @@ fun DistanceDial(meters: Double, modifier: Modifier = Modifier) {
         }
         label(kmText, 112f, 191f, 27f, bold = true)
         label("km", 112f, 208f, 14f)
+    }
+    Dial(224f, "$kmText km in the last 30 days", modifier, face) {
         needle(112f, 112f, needle.value, 95f, 6f, 3f)
         hub(112f, 112f, 13f)
     }
@@ -528,12 +595,14 @@ fun Speedometer(
         W204Speedometer(speedKmh, tripMeters, odometerKm, thresholdsKmh, note, limitKmh, description, modifier)
         return
     }
-    Dial(350f, description, modifier) {
+    val face = Still(thresholdsKmh, odometerKm?.toLong(), limitKmh) {
         speedometerFace(thresholdsKmh, odometerKm)
         if (limitKmh != null) limitMark(175f, 175f, 143f, 14f, speedAngle(limitKmh.toDouble()))
-        centeredDrums(tenths.toString().padStart(4, '0'), true, 209f)
-        label(speedText, 175f, 299f, 56f, bold = true)
         label("km/h", 175f, 323f, 16f)
+    }
+    Dial(350f, description, modifier, face) {
+        still(tenths) { centeredDrums(tenths.toString().padStart(4, '0'), true, 209f) }
+        label(speedText, 175f, 299f, 56f, bold = true)
         needle(175f, 175f, needle.value, 150f, 8f, 4f)
         hub(175f, 175f, 19f)
     }
@@ -586,7 +655,7 @@ fun PeriodSpeedometer(
         W206PeriodSpeedometer(averageKmh, maximumKmh, totalMeters, "$trips $tripsLabel", thresholdsKmh, description, modifier)
         return
     }
-    Dial(350f, description, modifier) {
+    val face = Still(thresholdsKmh, totalKm.toLong(), trips, averageText, maximumText) {
         speedometerFace(thresholdsKmh, totalKm)
         centeredDrums(trips.toString().padStart(4, '0'), false, 209f)
         label(tripsLabel, 175f, 252f, 13f)
@@ -595,6 +664,8 @@ fun PeriodSpeedometer(
         label(maximumText, 211f, 291f, 36f, bold = true, color = WheelColors.Accent)
         label("max", 211f, 307f, 13f, color = WheelColors.Accent)
         label("km/h", 175f, 325f, 14f)
+    }
+    Dial(350f, description, modifier, face) {
         needle(175f, 175f, average.value, 142f, 7f, 3.5f, WheelColors.Ink)
         needle(175f, 175f, maximum.value, 150f, 8f, 4f)
         hub(175f, 175f, 19f)
@@ -611,7 +682,7 @@ private fun InstrumentScope.centeredDrums(text: String, lastIsTenths: Boolean, t
 fun CompactSpeedometer(speedKmh: Double, modifier: Modifier = Modifier, limitKmh: Int? = null) {
     val needle = rememberNeedle(speedAngle(speedKmh), SPEED_REST, full = speedAngle(220.0))
     val limit = limitKmh?.let { ". Speed limit $it km/h" }.orEmpty()
-    Dial(166f, "Speedometer, ${speedKmh.roundToInt()} km/h$limit", modifier) {
+    val face = Still(limitKmh) {
         for (kmh in 20..220 step 10) {
             val angle = speedAngle(kmh.toDouble())
             val major = kmh % 40 == 20
@@ -621,6 +692,8 @@ fun CompactSpeedometer(speedKmh: Double, modifier: Modifier = Modifier, limitKmh
         townMark(83f, 83f, 78f, 11f, 3.5f)
         if (limitKmh != null) limitMark(83f, 83f, 66.5f, 8.5f, speedAngle(limitKmh.toDouble()))
         label("km/h", 83f, 141f, 13f)
+    }
+    Dial(166f, "Speedometer, ${speedKmh.roundToInt()} km/h$limit", modifier, face) {
         needle(83f, 83f, needle.value, 70f, 5f, 2.5f)
         hub(83f, 83f, 11f)
     }
@@ -646,7 +719,7 @@ fun ElevationDial(elevationMeters: Double?, accuracyMeters: Double?, modifier: M
         W204ElevationDial(elevationMeters, accuracyMeters, description, modifier)
         return
     }
-    Dial(166f, description, modifier) {
+    val face = Still(base, elevationMeters == null) {
         for (index in 0..4) {
             val major = index % 2 == 0
             tick(83f, 70f, 58f, if (major) 9f else 6f, -60f + index * 30f, if (major) 3f else 2f)
@@ -655,9 +728,6 @@ fun ElevationDial(elevationMeters: Double?, accuracyMeters: Double?, modifier: M
             label(base.toInt().toString(), 50f, 56f, 13f)
             label((base + 100.0).toInt().toString(), 116f, 56f, 13f)
         }
-        needle(83f, 70f, elevationNeedle.value, 51f, 4f, 2f)
-        hub(83f, 70f, 7f)
-
         for (index in 0..4) {
             tick(83f, 136f, 40f, 7f, -60f + index * 30f, 2.5f, if (index == 0) WheelColors.RedZone else ink)
         }
@@ -672,6 +742,10 @@ fun ElevationDial(elevationMeters: Double?, accuracyMeters: Double?, modifier: M
         )
         label("50", 44f, 140f, 13f)
         label("0", 122f, 140f, 13f)
+    }
+    Dial(166f, description, modifier, face) {
+        needle(83f, 70f, elevationNeedle.value, 51f, 4f, 2f)
+        hub(83f, 70f, 7f)
         needle(83f, 136f, accuracyNeedle.value, 35f, 4f, 2f)
         hub(83f, 136f, 7f)
     }
@@ -691,7 +765,7 @@ fun ElapsedDial(elapsedSeconds: Long, modifier: Modifier = Modifier) {
         W206ElapsedDial(elapsedSeconds, description, modifier)
         return
     }
-    Dial(166f, description, modifier) {
+    val face = Still {
         for (index in 0 until 60) {
             val major = index % 5 == 0
             tick(83f, 83f, 78f, if (major) 11f else 5f, index * 6f, if (major) 3.5f else 1f)
@@ -699,6 +773,8 @@ fun ElapsedDial(elapsedSeconds: Long, modifier: Modifier = Modifier) {
         listOf("60", "15", "30", "45").forEachIndexed { index, text ->
             scaleLabel(text, 83f, 83f, 54f, index * 90f, 15f)
         }
+    }
+    Dial(166f, description, modifier, face) {
         needle(83f, 83f, elapsedSeconds % 3600 / 10f, 58f, 5f, 2.5f)
         needle(83f, 83f, seconds * 6f, 66f, 2f, 1f, WheelColors.Ink, tail = 12f)
         hub(83f, 83f, 8f)
@@ -740,7 +816,7 @@ fun TripSpeedDial(averageKmh: Double, maximumKmh: Double, replayKmh: Double?, mo
         W206TripSpeedDial(scale, averageKmh, maximumKmh, replayKmh, description, modifier)
         return
     }
-    Dial(170f, description, modifier) {
+    val face = Still(scale) {
         for (index in 0..16) {
             val major = index % 4 == 0
             tick(85f, 85f, 79f, if (major) 11f else 6f, -120f + index * 15f, if (major) 3.5f else 1.5f)
@@ -749,6 +825,8 @@ fun TripSpeedDial(averageKmh: Double, maximumKmh: Double, replayKmh: Double?, mo
             scaleLabel(value.toString(), 85f, 85f, 54f, -120f + index * 120f, 15f)
         }
         label("km/h", 85f, 147f, 13f)
+    }
+    Dial(170f, description, modifier, face) {
         if (replayKmh == null) needle(85f, 85f, average.value, 66f, 4f, 2f, WheelColors.Ink)
         needle(85f, 85f, amber.value, 70f, 5f, 2.5f)
         hub(85f, 85f, 10f)

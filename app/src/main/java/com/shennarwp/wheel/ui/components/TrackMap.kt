@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,6 +79,7 @@ import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
+import com.shennarwp.wheel.core.recording.LiveTrack
 import com.shennarwp.wheel.core.stats.SpeedRun
 import com.shennarwp.wheel.core.stats.StatsCalculator
 import com.shennarwp.wheel.ui.theme.ClusterStyle
@@ -202,16 +204,40 @@ private fun DarkMap(
 private fun RouteLines(segments: List<TrackSegment>, width: Float, color: Color? = null) {
     if (color == null && ClusterStyle.isW206) RouteLines(segments, width * 2.4f, Color(0x801E6FE0))
     if (color == null && ClusterStyle.isW220) RouteLines(segments, width * 1.6f, Color(0xFF14181A))
-    segments.forEach { segment ->
-        if (segment.points.size >= 2) {
-            Polyline(
-                points = remember(segment) { segment.points.map { LatLng(it.lat, it.lng) } },
-                color = color ?: WheelColors.Route,
-                width = width,
-                jointType = JointType.ROUND,
-                startCap = RoundCap(),
-                endCap = RoundCap(),
-            )
+    segments.forEach { RouteLine(it.points, color ?: WheelColors.Route, width) }
+}
+
+@Composable
+@GoogleMapComposable
+private fun RouteLine(points: List<TrackPoint>, color: Color, width: Float, zIndex: Float = 0f) {
+    if (points.size < 2) return
+    Polyline(
+        points = remember(points) { points.map { LatLng(it.lat, it.lng) } },
+        color = color,
+        width = width,
+        jointType = JointType.ROUND,
+        startCap = RoundCap(),
+        endCap = RoundCap(),
+        zIndex = zIndex,
+    )
+}
+
+/** The stretches of a running recording. Only the one that still grows is sent to the map again for a new point. */
+@Composable
+@GoogleMapComposable
+private fun LiveLines(track: LiveTrack, width: Float) {
+    // The outline is opaque, so that it does not show where stretches overlap, and lies below all of them.
+    val outline = when {
+        ClusterStyle.isW206 -> Color(0xFF124085) to 2.4f
+        ClusterStyle.isW220 -> Color(0xFF14181A) to 1.6f
+        else -> null
+    }
+    track.segments.forEachIndexed { segment, stretches ->
+        stretches.forEachIndexed { index, points ->
+            key(segment, index) {
+                if (outline != null) RouteLine(points, outline.first, width * outline.second)
+                RouteLine(points, WheelColors.Route, width, zIndex = 1f)
+            }
         }
     }
 }
@@ -302,7 +328,7 @@ private fun markerClick(onClick: (() -> Unit)?): (Marker) -> Boolean = {
 }
 
 /**
- * The whole route of a saved trip. [replayPosition] adds the replay marker. With [kept], the rest of the route is grey.
+ * The whole route of a saved trip. [replayPosition] adds the replay marker, which moves without redrawing the rest. With [kept], the rest of the route is grey.
  * With [keysModifier], there are keys to zoom and to show the whole route again. A pin with [fastestLabel] marks [fastest].
  * With [speeds], a key colours the route by them, as long as [showSpeeds] is on.
  */
@@ -312,7 +338,7 @@ fun RouteMap(
     startLabel: String?,
     endLabel: String?,
     modifier: Modifier = Modifier,
-    replayPosition: LatLng? = null,
+    replayPosition: () -> LatLng? = { null },
     padding: PaddingValues = PaddingValues(),
     kept: List<TrackSegment>? = null,
     onClick: (() -> Unit)? = null,
@@ -378,26 +404,7 @@ fun RouteMap(
                     SpeedPin(fastestLabel)
                 }
             }
-            if (replayPosition != null) {
-                MarkerComposable(
-                    state = rememberUpdatedMarkerState(replayPosition),
-                    anchor = Offset(0.5f, 0.5f),
-                    title = "Replay",
-                    onClick = markerClick(onClick),
-                    zIndex = 1f,
-                ) {
-                    if (ClusterStyle.isModern) {
-                        Box(Modifier.size(20.dp).background(Color.White, CircleShape).border(4.dp, ModernColors.Filled, CircleShape))
-                        return@MarkerComposable
-                    }
-                    Box(
-                        Modifier
-                            .size(20.dp)
-                            .background(if (ClusterStyle.isW206) WheelColors.Yellow else WheelColors.Accent, CircleShape)
-                            .border(3.dp, if (ClusterStyle.isW206) WheelColors.Ink else WheelColors.Background, CircleShape),
-                    )
-                }
-            }
+            ReplayMarker(replayPosition, onClick)
         }
         if (speeds != null) {
             // The expanded map can reach under the status bar and a camera hole.
@@ -426,6 +433,29 @@ fun RouteMap(
                 keysModifier.align(Alignment.BottomEnd),
             )
         }
+    }
+}
+
+@Composable
+@GoogleMapComposable
+private fun ReplayMarker(position: () -> LatLng?, onClick: (() -> Unit)?) {
+    MarkerComposable(
+        state = rememberUpdatedMarkerState(position() ?: return),
+        anchor = Offset(0.5f, 0.5f),
+        title = "Replay",
+        onClick = markerClick(onClick),
+        zIndex = 1f,
+    ) {
+        if (ClusterStyle.isModern) {
+            Box(Modifier.size(20.dp).background(Color.White, CircleShape).border(4.dp, ModernColors.Filled, CircleShape))
+            return@MarkerComposable
+        }
+        Box(
+            Modifier
+                .size(20.dp)
+                .background(if (ClusterStyle.isW206) WheelColors.Yellow else WheelColors.Accent, CircleShape)
+                .border(3.dp, if (ClusterStyle.isW206) WheelColors.Ink else WheelColors.Background, CircleShape),
+        )
     }
 }
 
@@ -567,7 +597,7 @@ fun placeCamera(point: GeoPoint): CameraPosition = CameraPosition.fromLatLngZoom
  */
 @Composable
 fun LiveMap(
-    segments: List<TrackSegment>,
+    track: LiveTrack,
     modifier: Modifier = Modifier,
     keysModifier: Modifier = Modifier,
     padding: PaddingValues = PaddingValues(),
@@ -575,11 +605,9 @@ fun LiveMap(
 ) {
     val context = LocalContext.current
     var following by rememberSaveable { mutableStateOf(true) }
-    val points = segments.lastOrNull()?.points.orEmpty()
-    val first = segments.firstOrNull()?.points?.firstOrNull()?.let { LatLng(it.lat, it.lng) }
-    val latest = points.lastOrNull()
-    val position = latest?.let { LatLng(it.lat, it.lng) }
-    val bearing = points.lastOrNull { it.bearingDegrees != null }?.bearingDegrees ?: 0f
+    val first = track.first?.let { LatLng(it.lat, it.lng) }
+    val position = track.latest?.let { LatLng(it.lat, it.lng) }
+    val bearing = track.bearingDegrees ?: 0f
 
     if (first == null || position == null) {
         Column(modifier) {
@@ -599,7 +627,7 @@ fun LiveMap(
 
     val map = @Composable { mapModifier: Modifier ->
         DarkMap(camera, mapModifier, padding) {
-            RouteLines(segments, width = 16f)
+            LiveLines(track, width = 16f)
             StartMarker(first)
             MarkerComposable(
                 state = rememberUpdatedMarkerState(position),

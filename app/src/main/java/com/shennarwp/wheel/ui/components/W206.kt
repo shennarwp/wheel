@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -65,7 +66,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -234,12 +234,8 @@ private const val SWEEP = 126f
 private const val FLUTES = 90
 
 @Composable
-private fun W206Dial(units: Float, description: String, modifier: Modifier, onDraw: InstrumentScope.() -> Unit) {
-    val measurer = rememberTextMeasurer(cacheSize = 32)
-    Canvas(modifier.aspectRatio(1f).clearAndSetSemantics { contentDescription = description }) {
-        InstrumentScope(this, measurer, size.width / units, Lettering.Wide).onDraw()
-    }
-}
+private fun W206Dial(units: Float, description: String, modifier: Modifier, onDraw: InstrumentScope.() -> Unit) =
+    InstrumentCanvas(description, modifier.aspectRatio(1f), { size.width / units }, Lettering.Wide, onDraw = onDraw)
 
 /** A dark disc with fine flutes along the scale. They are lit red from the start of the scale up to [needle]. */
 private fun InstrumentScope.flutedFace(c: Float, radius: Float, needle: Float) {
@@ -269,16 +265,15 @@ private fun InstrumentScope.flutedFace(c: Float, radius: Float, needle: Float) {
     )
     val grey = Brush.radialGradient(0.42f to FluteGrey.copy(alpha = 0f), 1f to FluteGrey.copy(alpha = 0.62f), center = center, radius = r)
     val red = Brush.radialGradient(0.4f to NeedleRed.copy(alpha = 0f), 1f to FluteRed, center = center, radius = r)
-    for (index in 0..FLUTES) {
-        val angle = -SWEEP + index * 2 * SWEEP / FLUTES
-        val isLit = angle < needle
-        draw.drawLine(
-            if (isLit) red else grey,
-            polar(c, c, radius * 0.45f, angle),
-            polar(c, c, radius * 0.95f, angle),
-            (if (isLit) 1.2f else 1f) * unit,
-        )
-    }
+    val (redLines, greyLines) = List(FLUTES + 1) { -SWEEP + it * 2 * SWEEP / FLUTES }.partition { it < needle }
+    fun flutes(angles: List<Float>, brush: Brush, width: Float) = draw.drawPoints(
+        angles.flatMap { listOf(polar(c, c, radius * 0.45f, it), polar(c, c, radius * 0.95f, it)) },
+        PointMode.Lines,
+        brush,
+        width * unit,
+    )
+    flutes(greyLines, grey, 1f)
+    flutes(redLines, red, 1.2f)
     val rim = Stroke((1f + radius * 0.008f) * unit)
     draw.drawCircle(RimWhite, r, center, style = rim)
     draw.drawArc(RimRed, -SWEEP - 90f, lit, useCenter = false, topLeft = box, size = boxSize, style = rim)
@@ -406,40 +401,44 @@ internal fun W206SpeedDial(
         val c = 178f
         val radius = 171f
         flutedFace(c, radius, needle.value)
-        speedScale(c, radius, thresholdsKmh)
+        still(thresholdsKmh, accuracyMeters) {
+            speedScale(c, radius, thresholdsKmh)
 
-        val bars = when {
-            accuracyMeters == null -> 0
-            accuracyMeters <= 5.0 -> 4
-            accuracyMeters <= 10.0 -> 3
-            accuracyMeters <= 20.0 -> 2
-            else -> 1
-        }
-        for (index in 0 until 4) {
-            draw.drawArc(
-                if (index < bars) Color.White else DimBlue,
-                124f - index * 17.5f,
-                -15.5f,
-                useCenter = false,
-                topLeft = Offset((c - radius) * unit, (c - radius) * unit),
-                size = Size(2 * radius * unit, 2 * radius * unit),
-                style = Stroke(6f * unit),
-            )
-        }
-        label("0", 83f, 299f, 15.4f)
-        label("1", 273f, 299f, 15.4f)
-        gpsSymbol(142f, 289f, if (accuracyMeters == null) WheelColors.Warning else Color.White)
-        if (accuracyMeters == null) {
-            note("No signal", 160f, 294f, 15f, WheelColors.Warning, align = 0f)
-        } else {
-            label("± ${accuracyMeters.roundToInt()} m", 162f, 295f, 17f, align = 0f)
+            val bars = when {
+                accuracyMeters == null -> 0
+                accuracyMeters <= 5.0 -> 4
+                accuracyMeters <= 10.0 -> 3
+                accuracyMeters <= 20.0 -> 2
+                else -> 1
+            }
+            for (index in 0 until 4) {
+                draw.drawArc(
+                    if (index < bars) Color.White else DimBlue,
+                    124f - index * 17.5f,
+                    -15.5f,
+                    useCenter = false,
+                    topLeft = Offset((c - radius) * unit, (c - radius) * unit),
+                    size = Size(2 * radius * unit, 2 * radius * unit),
+                    style = Stroke(6f * unit),
+                )
+            }
+            label("0", 83f, 299f, 15.4f)
+            label("1", 273f, 299f, 15.4f)
+            gpsSymbol(142f, 289f, if (accuracyMeters == null) WheelColors.Warning else Color.White)
+            if (accuracyMeters == null) {
+                note("No signal", 160f, 294f, 15f, WheelColors.Warning, align = 0f)
+            } else {
+                label("± ${accuracyMeters.roundToInt()} m", 162f, 295f, 17f, align = 0f)
+            }
         }
 
         starNeedle(c, radius, needle.value)
-        speedNumbers(c, radius, 22f)
-        if (limitKmh != null) {
-            rimPointer(c, radius + 8f, 15f, w206SpeedAngle(limitKmh.toDouble()), NeedleRed)
-            limitSign(c, 224f, 23f, limitKmh)
+        still(limitKmh) {
+            speedNumbers(c, radius, 22f)
+            if (limitKmh != null) {
+                rimPointer(c, radius + 8f, 15f, w206SpeedAngle(limitKmh.toDouble()), NeedleRed)
+                limitSign(c, 224f, 23f, limitKmh)
+            }
         }
     }
 }
@@ -485,10 +484,10 @@ internal fun W206PeriodSpeedometer(
                 val c = 161f
                 val radius = 150f
                 flutedFace(c, radius, average.value)
-                speedScale(c, radius, thresholdsKmh)
+                still(thresholdsKmh) { speedScale(c, radius, thresholdsKmh) }
                 maximumArc(c, radius, average.value, maximum.value)
                 starNeedle(c, radius, average.value)
-                speedNumbers(c, radius, 20f)
+                still { speedNumbers(c, radius, 20f) }
                 label("km/h", c, 107f, 14.4f)
                 label(averageKmh.roundToInt().toString(), 123f, 209f, 32f)
                 label(maximumKmh.roundToInt().toString(), 199f, 209f, 32f, color = WheelColors.Green)
@@ -511,11 +510,13 @@ internal fun W206DistanceDial(meters: Double, trips: Int, modifier: Modifier = M
         val c = 150f
         val radius = 143f
         flutedFace(c, radius, needle.value)
-        for (index in 0..20) scaleTick(c, radius, -SWEEP + index * SWEEP / 10f, major = index % 4 == 0)
+        still { for (index in 0..20) scaleTick(c, radius, -SWEEP + index * SWEEP / 10f, major = index % 4 == 0) }
         starNeedle(c, radius, needle.value)
-        for (index in 0..5) {
-            val text = (scale * index / 5).roundToInt().toString()
-            scaleNumber(text, c, radius, -SWEEP + index * 2 * SWEEP / 5, if (text.length > 4) 15f else 18f)
+        still(scale) {
+            for (index in 0..5) {
+                val text = (scale * index / 5).roundToInt().toString()
+                scaleNumber(text, c, radius, -SWEEP + index * 2 * SWEEP / 5, if (text.length > 4) 15f else 18f)
+            }
         }
         label("km", c, 107f, 13f)
         val text = oneDecimal(km)
@@ -541,10 +542,10 @@ internal fun W206TripSpeedDial(
         val c = 76f
         val radius = 66f
         flutedFace(c, radius, needle.value)
-        for (index in 0..16) scaleTick(c, radius, -SWEEP + index * SWEEP / 8f, major = index % 4 == 0)
+        still { for (index in 0..16) scaleTick(c, radius, -SWEEP + index * SWEEP / 8f, major = index % 4 == 0) }
         maximumArc(c, radius, needle.value, maximum.value)
         starNeedle(c, radius, needle.value)
-        for (index in 0..4) scaleNumber((scale * index / 4).toString(), c, radius - 2f, -SWEEP + index * SWEEP / 2f, 14f)
+        still(scale) { for (index in 0..4) scaleNumber((scale * index / 4).toString(), c, radius - 2f, -SWEEP + index * SWEEP / 2f, 14f) }
         label("km/h", c, 112f, 12f)
     }
 }

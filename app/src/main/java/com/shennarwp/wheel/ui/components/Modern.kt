@@ -388,16 +388,20 @@ internal fun ModernSpeedometer(speedKmh: Double, thresholdsKmh: List<Double>, li
     val needle = rememberNeedle(speedAngle(speedKmh), SCALE_START, full = -SCALE_START)
     val text = speedKmh.roundToInt().toString()
     val limit = limitKmh?.let { ". Speed limit $it km/h" }.orEmpty()
-    Instrument(346f, "Speedometer, $text km/h$limit", modifier) {
+    val face = Still {
         with(OpenDial(this, 173f)) {
             ring()
+            scale(steps = 48, majorEvery = 4, textSize = 17f, numbersAt = 0.67f) { (it * 5).toString() }
+        }
+    }
+    Instrument(346f, "Speedometer, $text km/h$limit", modifier, face = face) {
+        with(OpenDial(this, 173f)) {
             arcTo(needle.value, WheelColors.Accent)
             thresholdsKmh.filter { it in 1.0..<SPEED_END }.forEach {
                 val angle = speedAngle(it)
                 dot(angle, if (angle < needle.value) WheelColors.Background else WheelColors.Muted)
             }
             limitKmh?.let { bar(speedAngle(it.toDouble()), WheelColors.Red) }
-            scale(steps = 48, majorEvery = 4, textSize = 17f, numbersAt = 0.67f) { (it * 5).toString() }
             needle(needle.value, WheelColors.Accent)
         }
         label(text, 173f, 265f, 58f, weight = FontWeight.Bold)
@@ -423,12 +427,16 @@ internal fun ModernLimitSign(limitKmh: Int) =
 @Composable
 internal fun ModernCompactSpeedometer(speedKmh: Double, limitKmh: Int?, modifier: Modifier = Modifier) {
     val needle = rememberNeedle(speedAngle(speedKmh), SCALE_START, full = -SCALE_START)
-    Instrument(136f, "Speedometer, ${speedKmh.roundToInt()} km/h", modifier) {
+    val face = Still {
         with(OpenDial(this, 68f)) {
             ring()
+            scale(steps = 24, majorEvery = 4, textSize = 11f, numbersAt = 0.6f) { if (it % 8 == 0) (it * 10).toString() else null }
+        }
+    }
+    Instrument(136f, "Speedometer, ${speedKmh.roundToInt()} km/h", modifier, face = face) {
+        with(OpenDial(this, 68f)) {
             arcTo(needle.value, WheelColors.Accent)
             limitKmh?.let { bar(speedAngle(it.toDouble()), WheelColors.Red) }
-            scale(steps = 24, majorEvery = 4, textSize = 11f, numbersAt = 0.6f) { if (it % 8 == 0) (it * 10).toString() else null }
             needle(needle.value, WheelColors.Accent)
         }
     }
@@ -453,15 +461,19 @@ internal fun ModernPeriodSpeeds(
             300f,
             "Average speed $averageText km/h, maximum speed $maximumText km/h",
             Modifier.widthIn(max = 320.dp).fillMaxWidth(0.86f),
+            face = Still {
+                with(OpenDial(this, 150f)) {
+                    ring()
+                    scale(steps = 48, majorEvery = 4, textSize = 15f, numbersAt = 0.67f) { (it * 5).toString() }
+                }
+            },
         ) {
             with(OpenDial(this, 150f)) {
-                ring()
                 arcTo(maximum.value, ModernColors.Second)
                 arcTo(average.value, WheelColors.Accent)
                 thresholdsKmh.filter { it in 1.0..<SPEED_END }.map(::speedAngle).filter { it > maximum.value }.forEach {
                     dot(it, WheelColors.Muted)
                 }
-                scale(steps = 48, majorEvery = 4, textSize = 15f, numbersAt = 0.67f) { (it * 5).toString() }
                 needle(maximum.value, WheelColors.Muted, isMain = false)
                 needle(average.value, WheelColors.Accent)
             }
@@ -483,12 +495,16 @@ internal fun ModernTripSpeedDial(scale: Int, averageKmh: Double, maximumKmh: Dou
     val maximum = rememberNeedle(angle(maximumKmh), SCALE_START)
     // During a replay, the needle of the average follows it.
     val main = rememberNeedle(angle(replayKmh ?: averageKmh), SCALE_START)
-    Instrument(134f, description, modifier) {
+    val face = Still(scale) {
         with(OpenDial(this, 67f)) {
             ring()
+            scale(steps = 12, majorEvery = 3, textSize = 13f, numbersAt = 0.6f) { (scale * it / 12).toString() }
+        }
+    }
+    Instrument(134f, description, modifier, face = face) {
+        with(OpenDial(this, 67f)) {
             if (replayKmh == null) arcTo(maximum.value, ModernColors.Second)
             arcTo(main.value, WheelColors.Accent)
-            scale(steps = 12, majorEvery = 3, textSize = 13f, numbersAt = 0.6f) { (scale * it / 12).toString() }
             if (replayKmh == null) needle(maximum.value, WheelColors.Muted, isMain = false)
             needle(main.value, WheelColors.Accent)
         }

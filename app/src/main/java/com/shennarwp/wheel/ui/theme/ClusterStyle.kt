@@ -25,6 +25,9 @@ object ClusterStyle {
             _designs.value = value
         }
 
+    /** Leaves out glow, soft shadows and moving needles, for slow phones. */
+    var isSimple by mutableStateOf(false)
+
     /** False until the design has been read from the settings, so that the app never starts in the wrong one. */
     val isLoaded: Boolean get() = current != null
 
