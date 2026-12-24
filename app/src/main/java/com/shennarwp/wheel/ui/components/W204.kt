@@ -38,12 +38,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -59,11 +60,15 @@ import androidx.compose.ui.unit.sp
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.DisplayFont
 import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 import java.util.Locale
 import kotlin.math.acos
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 // Parts that only the W204 design has: silver rings and trims, the dot matrix display and round controls.
 
@@ -74,18 +79,14 @@ private val ChromeLine = Brush.horizontalGradient(
     0.78f to Color(0xFFEDEFF0),
     1f to Color(0xFF75797C),
 )
-private val ChromeGrey = Color(0xFFDADCDD)
-private val RingInk = Color(0xFF15171A)
 
-/** Dark enough for a W204 dial, and light enough for shadows to show on it. */
-private val FloorCentre = Color(0xFF292C2F)
-private val FloorEdge = Color(0xFF1D2022)
-
-private val DisplayTop = Color(0xFF2B2C22)
-private val DisplayBottom = Color(0xFF1A1B14)
-private val DisplayInk = Color(0xFFF1E9CC)
-private val DisplayDim = Color(0xFFB0A98A)
-private val DisplayLine = Color(0xFFB9B293)
+private val DisplayTop = Color(0xFF7482A8)
+private val DisplayMiddle = Color(0xFF56638A)
+private val DisplayBottom = Color(0xFF3A4463)
+private val DisplayInk = Color(0xFFF8FAFF)
+private val DisplayDim = Color(0xFFD3DCF5)
+private val DisplayLine = Color(0xFFD3DCF5)
+private val DisplayAmber = Color(0xFFFFC078)
 
 /** Brushed metal that catches the light in two places. */
 private fun silver(topLeft: Offset, size: Size) = Brush.linearGradient(
@@ -138,151 +139,289 @@ internal fun Modifier.roundKeyFrame(): Modifier = this
 
 // Dials
 
-/**
- * A round gauge with a raised silver ring around a floor sunk below it. [ring] is where the ring ends on the
- * inside, as a share of the radius.
- */
+/** Light that catches the thin chrome ring around a dial in several places. */
+private val ChromeStops = arrayOf(
+    0f to Color(0xFFFFFFFF),
+    0.12f to Color(0xFF8E9398),
+    0.24f to Color(0xFFF6F8FA),
+    0.36f to Color(0xFF3E4246),
+    0.5f to Color(0xFFC9CDD1),
+    0.62f to Color(0xFF4C5054),
+    0.76f to Color(0xFFE9ECEE),
+    0.88f to Color(0xFF5A5E62),
+    1f to Color(0xFFC4C8CC),
+)
+
+/** The light of the marks and the display, on the parts around them. */
+private val LampGlow = Color(0xFFC9D3FF)
+private val NumberHalo = Color(0xFF050607)
+
+// Radii as shares of the radius of the dial.
+private const val BAND_OUTER = 0.879f
+private const val BAND_INNER = 0.783f
+private const val MARK_OUTER = 0.874f
+private const val NUMBERS = 0.663f
+private const val SMALL_NUMBERS = 0.585f
+
+/** How far the face lies below the middle of the chrome ring, as it is seen from slightly above. */
+private const val FACE_DROP = 0.03f
+
+/** A round gauge behind a thin chrome ring: a grey band for the marks around a black floor, both sunk below the panel. */
 @Composable
-private fun W204Dial(
-    units: Float,
-    description: String,
-    modifier: Modifier,
-    ring: Float,
-    onDraw: InstrumentScope.() -> Unit,
-) {
-    val measurer = rememberTextMeasurer(cacheSize = 32)
-    val backlight = LocalBacklight.current
+private fun W204Dial(units: Float, description: String, modifier: Modifier, onDraw: InstrumentScope.() -> Unit) {
+    val measurer = rememberTextMeasurer(cacheSize = 64)
+    val night = LocalBacklight.current
     Canvas(modifier.aspectRatio(1f).clearAndSetSemantics { contentDescription = description }) {
-        drawDialBody(ring, backlight)
-        InstrumentScope(this, measurer, size.width / units, Lettering.Scale, backlight).onDraw()
-        drawGlass(size.minDimension / 2f * (ring - WALL))
-    }
-}
-
-/** Width of the wall between the ring and the floor, as a share of the radius. */
-private const val WALL = 0.028f
-private const val RING_OUTER = 0.968f
-
-private fun DrawScope.drawDialBody(ring: Float, backlight: Float) {
-    val radius = size.minDimension / 2f
-    // The dial stands out from the panel and shades it.
-    for (index in 1..3) {
-        drawCircle(Color.Black.copy(alpha = 0.14f), radius + index.dp.toPx(), center + Offset(0f, (index * 1.5f).dp.toPx()))
-    }
-    drawCircle(Color.Black, radius)
-    val fine = radius * 0.009f
-    drawCircle(ChromeGrey, radius - fine, style = Stroke(fine))
-
-    val outer = radius * RING_OUTER
-    val inner = radius * ring
-    drawCircle(silverAround(center, outer), outer)
-    // At night the ring is dark, and its marks are lit instead.
-    if (backlight > 0f) drawCircle(Color.Black.copy(alpha = 0.78f * backlight), outer)
-    // The outer edge of the ring is lit from above, the inner one from below.
-    drawCircle(
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.8f - 0.5f * backlight), Color.Black.copy(alpha = 0.55f))),
-        outer - fine / 2f,
-        style = Stroke(fine * 1.4f),
-    )
-    drawCircle(
-        Brush.verticalGradient(
-            0f to Color(0xFF020303),
-            0.55f to Color(0xFF25282A),
-            1f to Color(0xFF8B9093),
-            startY = center.y - inner,
-            endY = center.y + inner,
-        ),
-        inner,
-    )
-    val floor = radius * (ring - WALL)
-    drawCircle(Brush.radialGradient(listOf(FloorCentre, FloorEdge), center, floor), floor)
-    innerShadow(circlePath(floor), center, floor)
-    drawBacklight(floor, backlight)
-}
-
-/** The shadow that the upper edge of a round opening casts into it. */
-private fun DrawScope.innerShadow(opening: Path, center: Offset, radius: Float) = clipPath(opening) {
-    drawCircle(
-        Brush.radialGradient(
-            0.74f to Color.Transparent,
-            0.9f to Color.Black.copy(alpha = 0.45f),
-            1f to Color.Black.copy(alpha = 0.9f),
-            center = center + Offset(0f, radius * 0.13f),
-            radius = radius * 1.12f,
-        ),
-        radius * 1.01f,
-        center,
-    )
-}
-
-/** An amber or white needle with a ridge along its middle. It starts [from] the centre, below the display. */
-private fun InstrumentScope.ridgedNeedle(
-    cx: Float,
-    cy: Float,
-    angle: Float,
-    length: Float,
-    width: Float,
-    from: Float = 0f,
-    color: Color = WheelColors.Accent,
-) {
-    needle(cx, cy, angle, length, width, width * 0.72f, color, tail = -from)
-    draw.drawLine(
-        Color.White.copy(alpha = 0.4f),
-        polar(cx, cy, from, angle),
-        polar(cx, cy, length, angle),
-        width * 0.18f * unit,
-    )
-}
-
-private fun InstrumentScope.silverHub(cx: Float, cy: Float, radius: Float) {
-    val center = Offset(cx * unit, cy * unit)
-    hubShadow(cx, cy, radius)
-    draw.drawCircle(draw.silverAround(center, radius * unit), radius * unit, center)
-    draw.drawCircle(
-        Brush.verticalGradient(
-            listOf(Color.White, Color(0xFF55595C)),
-            startY = center.y - radius * unit,
-            endY = center.y + radius * unit,
-        ),
-        radius * unit,
-        center,
-        style = Stroke(unit),
-    )
-}
-
-/** The dot matrix display in the middle of a dial: a circle with a flat bottom, raised above the floor. */
-private fun InstrumentScope.display(c: Float, radius: Float, content: InstrumentScope.() -> Unit) {
-    val bezel = 4f
-    for (blur in ShadowLayers) {
-        draw.translate(top = with(draw) { 6.dp.toPx() }) {
-            drawPath(displayPath(c, radius + bezel, with(this) { blur.toPx() } / 2f), ShadowLayer)
+        val radius = size.minDimension / 2f
+        drawBezel(radius)
+        translate(top = radius * FACE_DROP) {
+            drawFace(radius, night)
+            // The marks are lit by day as well, so they stay white at night.
+            InstrumentScope(this, measurer, size.width / units, Lettering.Scale).onDraw()
         }
     }
-    val frame = displayPath(c, radius + bezel)
-    val edge = Brush.verticalGradient(
-        0f to Color(0xFF6A6F72),
-        0.35f to Color(0xFF1B1D1F),
-        1f to Color(0xFF3A3E41),
-        startY = (c - radius - bezel) * unit,
-        endY = (c + radius * FLAT + bezel) * unit,
+}
+
+/** A ring of [color] that fades out to both sides, for soft light and shade. */
+private fun DrawScope.softCircle(color: Color, radius: Float, blur: Float, center: Offset = this.center) = drawCircle(
+    Brush.radialGradient(
+        (radius - blur) / (radius + blur) to color,
+        1f to Color.Transparent,
+        center = center,
+        radius = radius + blur,
+    ),
+    radius + blur,
+    center,
+)
+
+private fun DrawScope.drawBezel(radius: Float) {
+    softCircle(Color.Black.copy(alpha = 0.8f), radius * 0.985f, radius * 0.09f, center + Offset(0f, radius * 0.045f))
+    drawCircle(Color.Black, radius)
+    val line = maxOf(radius * 0.024f, 1.6.dp.toPx())
+    val ring = radius * 0.99f - line / 2f
+    drawCircle(
+        Brush.linearGradient(*ChromeStops, start = center + Offset(-radius * 0.8f, -radius), end = center + Offset(radius * 0.6f, radius)),
+        ring,
+        style = Stroke(line),
     )
-    draw.drawPath(frame, Color(0xFF060707))
-    draw.drawPath(frame, edge, style = Stroke(1.1f * unit))
+    // The chrome reflects the sky on one side and warm light on the other.
+    for ((color, angle) in listOf(Color(0x807F9BFF) to 45f, Color(0x66FF9D5C) to 217f)) {
+        val radians = Math.toRadians(angle.toDouble())
+        val spot = center + Offset(sin(radians).toFloat(), -cos(radians).toFloat()) * ring
+        drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), spot, radius * 0.5f), ring, style = Stroke(line))
+    }
+    val well = ring - line / 2f
+    drawCircle(
+        Brush.verticalGradient(
+            0f to Color(0xFF1D1E22),
+            0.25f to Color(0xFF17181B),
+            0.7f to Color(0xFF0B0C0D),
+            1f to Color(0xFF2A2B2F),
+            startY = center.y - well,
+            endY = center.y + well,
+        ),
+        well,
+    )
+    drawCircle(Color.Black, well, style = Stroke(radius * 0.008f))
+}
+
+private fun DrawScope.drawFace(radius: Float, night: Float) {
+    val band = radius * BAND_OUTER
+    drawCircle(Color.Black, band + radius * 0.008f)
+    drawCircle(
+        Brush.linearGradient(
+            0f to Color(0xFF6E7277),
+            0.3f to Color(0xFF3D4044),
+            0.55f to Color(0xFF5E6266),
+            0.8f to Color(0xFF33363A),
+            1f to Color(0xFF54575B),
+            start = center + Offset(-band * 0.7f, -band),
+            end = center + Offset(band * 0.7f, band),
+        ),
+        band,
+    )
+    if (night > 0f) drawCircle(Color.Black.copy(alpha = 0.4f * night), band)
+    val fine = 1.dp.toPx()
+    drawCircle(
+        Brush.verticalGradient(
+            0.5f to Color.Transparent,
+            0.85f to Color(0xCCA6ABB0),
+            startY = center.y - band,
+            endY = center.y + band,
+        ),
+        band - fine / 2f,
+        style = Stroke(fine),
+    )
+    val floor = radius * BAND_INNER
+    drawCircle(
+        Brush.radialGradient(
+            0f to Color(0xFF17191C),
+            0.75f to Color(0xFF0A0B0C),
+            1f to Color(0xFF020203),
+            center = center + Offset(0f, floor * 0.24f),
+            radius = floor * 1.24f,
+        ),
+        floor,
+    )
+    drawCircle(Color(0xFF9BA0A5).copy(alpha = 0.45f), floor, center + Offset(0f, radius * 0.011f), style = Stroke(fine))
+    drawCircle(Color.Black, floor, style = Stroke(radius * 0.012f))
+}
+
+/** The angles of marks that have the same size, from [inner] out to [MARK_OUTER] of the radius. */
+private class Marks(val inner: Float, val width: Float, val angles: List<Float>)
+
+/** Marks lit from behind, whose light falls on the band and on the wall around it. */
+private fun InstrumentScope.litMarks(c: Float, marks: List<Marks>) {
+    val center = Offset(c * unit, c * unit)
+    val paths = marks.map { mark -> mark to markPath(c, mark.inner, MARK_OUTER, mark.angles) }
+    for ((mark, _) in paths) {
+        val path = markPath(c, mark.inner - 0.02f, 0.965f, mark.angles)
+        val brush = Brush.radialGradient(
+            0.77f to Color.Transparent,
+            0.85f to LampGlow.copy(alpha = 0.08f),
+            0.89f to LampGlow.copy(alpha = 0.1f),
+            0.965f to Color.Transparent,
+            center = center,
+            radius = c * unit,
+        )
+        for (layer in 1..4) draw.drawPath(path, brush, style = Stroke((mark.width + c * 0.017f * layer) * unit))
+    }
+    for ((mark, path) in paths) {
+        draw.drawPath(path, Color(0x4DDCE3FF), style = Stroke((mark.width + c * 0.014f) * unit))
+        draw.drawPath(path, Color.White, style = Stroke(mark.width * unit))
+    }
+}
+
+private fun InstrumentScope.markPath(c: Float, inner: Float, outer: Float, angles: List<Float>) = Path().apply {
+    for (angle in angles) {
+        val from = polar(c, c, c * inner, angle)
+        val to = polar(c, c, c * outer, angle)
+        moveTo(from.x, from.y)
+        lineTo(to.x, to.y)
+    }
+}
+
+/** Fine dark lines on the band where there is no scale: [count] of them between two angles. */
+private fun InstrumentScope.darkMarks(c: Float, from: Float, to: Float, count: Int) = draw.drawPath(
+    markPath(c, 0.828f, 0.878f, List(count) { from + (it + 1) * (to - from) / (count + 1) }),
+    Color(0xFF0D0E10),
+    style = Stroke(1.1f * unit),
+)
+
+/** A number of the scale. Its dark edge keeps it readable over the needle. */
+private fun InstrumentScope.litNumber(text: String, c: Float, radius: Float, angle: Float, size: Float) {
+    val spot = polar(c, c, c * radius, angle) / unit
+    litLabel(text, spot.x, spot.y + size * digitCentre, size, halo = NumberHalo)
+}
+
+private fun InstrumentScope.litLabel(text: String, x: Float, baseline: Float, size: Float, halo: Color? = null) = label(
+    text,
+    x,
+    baseline,
+    size,
+    color = Color.White,
+    halo = halo,
+    glow = Shadow(LampGlow.copy(alpha = 0.6f), blurRadius = size * 0.3f * unit),
+)
+
+private fun InstrumentScope.unitLabel(text: String, x: Float, baseline: Float, size: Float) =
+    label(text, x, baseline, size, color = Color.White, lettering = Lettering.Unit)
+
+/** A lit needle with one side in the shade. It starts [from] the centre, below the display. */
+private fun InstrumentScope.litNeedle(cx: Float, cy: Float, angle: Float, length: Float, width: Float, from: Float = 0f, amber: Boolean = false) {
+    val pivot = Offset(cx * unit, cy * unit)
+    fun shape(spread: Float = 0f, right: Float = 1f) = Path().apply {
+        val half = width / 2f * unit
+        val top = pivot.y - length * unit - spread
+        val bottom = pivot.y - from * unit + spread
+        moveTo(pivot.x - half - spread, bottom)
+        lineTo(pivot.x - half * 0.68f - spread, top)
+        lineTo(pivot.x + half * 0.68f * right + spread, top)
+        lineTo(pivot.x + half * right + spread, bottom)
+        close()
+    }
+    draw.translate(length * 0.014f * unit, length * 0.041f * unit) {
+        rotate(angle, pivot) { for (blur in ShadowLayers) drawPath(shape(blur.toPx() / 2f), Color.Black.copy(alpha = 0.3f)) }
+    }
+    val glow = if (amber) Color(0xFFFF8A1E) else Color(0xFFBFCBFF)
+    draw.rotate(angle, pivot) {
+        for (layer in 1..8) drawPath(shape(width * 0.11f * layer * unit), glow.copy(alpha = 0.055f))
+        drawPath(shape(), if (amber) Color(0xFFA24E00) else Color(0xFF8F95A6))
+        drawPath(shape(right = 0.35f), if (amber) WheelColors.Accent else Color(0xFFF5F7FF))
+    }
+}
+
+/** The dark cap over the pivot of a small needle, lit from above. */
+private fun InstrumentScope.darkHub(cx: Float, cy: Float, radius: Float) {
+    val center = Offset(cx * unit, cy * unit)
+    hubShadow(cx, cy, radius)
+    val reach = radius * unit
+    draw.drawCircle(
+        Brush.verticalGradient(
+            0f to Color(0xFF8A8E93),
+            0.3f to Color(0xFF3A3D41),
+            1f to Color(0xFF0E0F11),
+            startY = center.y - reach,
+            endY = center.y + reach,
+        ),
+        reach,
+        center,
+    )
+    draw.drawCircle(
+        Brush.radialGradient(listOf(Color(0xFF34373B), Color(0xFF0B0C0D)), center + Offset(0f, reach * 0.84f), reach * 1.68f),
+        reach * 0.84f,
+        center,
+    )
+}
+
+/** The backlit dot matrix display in the middle of a dial: a circle with a flat bottom, in a black frame. */
+private fun InstrumentScope.display(c: Float, content: InstrumentScope.() -> Unit) {
+    val radius = c * 0.5556f
+    val frame = c * 0.575f
+    draw.drawPath(displayPath(c, frame), Color(0xFF030304))
+    val half = frame * sqrt(1f - FLAT * FLAT)
+    val foot = (c + frame * FLAT) * unit
+    draw.drawLine(Color(0xFF7C8188).copy(alpha = 0.6f), Offset((c - half) * unit, foot), Offset((c + half) * unit, foot), unit)
+
     val glass = displayPath(c, radius)
+    val center = Offset(c * unit, c * unit)
+    val reach = radius * unit
+    draw.drawPath(
+        glass,
+        Brush.linearGradient(
+            listOf(DisplayTop, DisplayMiddle, DisplayBottom),
+            start = center - Offset(reach * 0.8f, reach),
+            end = center + Offset(reach * 0.4f, reach * FLAT),
+        ),
+    )
+    // The rows of the display.
+    val row = Color(0xFF0A1030).copy(alpha = 0.16f)
     draw.drawPath(
         glass,
         Brush.verticalGradient(
-            listOf(DisplayTop, DisplayBottom),
-            startY = (c - radius) * unit,
-            endY = (c + radius * FLAT) * unit,
+            0f to row,
+            0.34f to row,
+            0.34f to Color.Transparent,
+            1f to Color.Transparent,
+            startY = 0f,
+            endY = maxOf(1.5f * unit, 3f),
+            tileMode = TileMode.Repeated,
         ),
     )
-    draw.innerShadow(glass, Offset(c * unit, c * unit), radius * unit)
+    draw.drawPath(
+        glass,
+        Brush.radialGradient(
+            0.72f to Color.Transparent,
+            1f to Color(0xFF05070F).copy(alpha = 0.75f),
+            center = center + Offset(0f, reach * 0.12f),
+            radius = reach * 1.08f,
+        ),
+    )
     content()
 }
 
 /** Where the bottom of the display lies below its centre, as a share of its radius. */
-private const val FLAT = 0.69f
+private const val FLAT = 0.72f
 
 private fun InstrumentScope.displayPath(c: Float, radius: Float, spread: Float = 0f) = Path().apply {
     val half = Math.toDegrees(acos(FLAT.toDouble())).toFloat()
@@ -293,59 +432,68 @@ private fun InstrumentScope.displayPath(c: Float, radius: Float, spread: Float =
 private fun InstrumentScope.displayText(
     text: String,
     x: Float,
-    centreY: Float,
+    baseline: Float,
     size: Float,
     color: Color = DisplayInk,
     maxWidth: Float = Float.MAX_VALUE,
 ) {
     val fitted = fitTextSize(text, size, maxWidth, Lettering.Display)
-    label(text, x, centreY + fitted * Lettering.Display.digitCentre, fitted, color = color, lettering = Lettering.Display)
+    val glow = Shadow(color.copy(alpha = 0.6f), blurRadius = 4f * unit)
+    label(text, x, baseline, fitted, color = color, lettering = Lettering.Display, glow = glow)
 }
 
-private fun InstrumentScope.displayRule(c: Float, y: Float, halfWidth: Float) =
-    draw.drawLine(DisplayLine, Offset((c - halfWidth) * unit, y * unit), Offset((c + halfWidth) * unit, y * unit), 1.2f * unit)
-
-private fun InstrumentScope.unitLabel(text: String, x: Float, centreY: Float, size: Float) =
-    label(text, x, centreY + size * 0.35f, size, lettering = Lettering.Unit)
-
-/** Marks on the silver ring: dark by day, lit at night. */
-private val InstrumentScope.ringInk: Color get() = lerp(RingInk, NightInk, backlight)
+private fun InstrumentScope.displayRule(c: Float, y: Float) {
+    val half = c * 0.478f
+    draw.drawLine(DisplayLine, Offset((c - half) * unit, y * unit), Offset((c + half) * unit, y * unit), 1.2f * unit)
+}
 
 private const val SWEEP_START = -118f
 
-/** Fine marks along the bottom of the ring, where there is no scale. */
-private fun InstrumentScope.idleMarks(c: Float, outer: Float, length: Float) {
-    for (index in 1..26) tick(c, c, outer, length, -SWEEP_START + index * (360f + 2 * SWEEP_START) / 27f, 1.1f, ringInk)
+private fun w204SpeedAngle(kmh: Double): Float = (SWEEP_START - 2 * SWEEP_START * kmh / MAX_KMH).toFloat().coerceIn(SWEEP_START, -SWEEP_START)
+
+private const val MAX_KMH = 260.0
+
+/** The marks of a large speedometer, with amber blocks at the thresholds and the pointer at the speed limit. */
+private fun InstrumentScope.w204SpeedScale(c: Float, thresholdsKmh: List<Double>, limitKmh: Int?, compact: Boolean = false) {
+    darkMarks(c, -SWEEP_START, 360f + SWEEP_START, if (compact) 13 else 26)
+    fun angles(speeds: IntProgression, skip: Int) = speeds.filter { it % skip != 0 }.map { w204SpeedAngle(it.toDouble()) }
+    val long = (0..260 step 20).map { w204SpeedAngle(it.toDouble()) }
+    litMarks(
+        c,
+        if (compact) {
+            listOf(Marks(0.786f, c * 0.0227f, long), Marks(0.809f, c * 0.0113f, angles(10..250 step 10, skip = 20)))
+        } else {
+            listOf(
+                Marks(0.789f, c * 0.0228f, long),
+                Marks(0.812f, c * 0.0114f, angles(10..250 step 10, skip = 20)),
+                Marks(0.828f, c * 0.0076f, angles(5..255 step 5, skip = 10)),
+            )
+        },
+    )
+    thresholdsKmh.filter { it in 0.0..MAX_KMH }.forEach {
+        val angle = w204SpeedAngle(it)
+        val spot = polar(c, c, c * 0.7535f, angle)
+        val glow = c * 0.06f * unit
+        draw.drawCircle(Brush.radialGradient(listOf(WheelColors.Accent.copy(alpha = 0.55f), Color.Transparent), spot, glow), glow, spot)
+        tick(c, c, c * 0.771f, c * 0.035f, angle, c * 0.0247f, WheelColors.Accent)
+    }
+    displayLight(c)
+    if (limitKmh != null) limitMark(c, c, c * BAND_INNER - 1.5f, c * 0.07f, w204SpeedAngle(limitKmh.toDouble()))
 }
 
-private fun w204SpeedAngle(kmh: Double): Float = ((kmh - 140.0) * 0.9 + 10.0).toFloat().coerceIn(-116f, 118f)
-
-private fun InstrumentScope.w204SpeedScale(
-    c: Float,
-    thresholdsKmh: List<Double>,
-    labelStep: Int,
-    labelRadius: Float,
-    labelSize: Float,
-    ring: Float,
-) {
-    val outer = c * (RING_OUTER - 0.008f)
-    val width = c * (RING_OUTER - ring - 0.012f)
-    for (kmh in 20..260 step 5) {
-        val angle = w204SpeedAngle(kmh.toDouble())
-        val (length, thickness) = when {
-            kmh % 20 == 0 -> 1f to 0.03f
-            kmh % 10 == 0 -> 0.62f to 0.011f
-            else -> 0.42f to 0.007f
-        }
-        tick(c, c, outer, width * length, angle, c * thickness, ringInk)
-        if (kmh % labelStep == 20 % labelStep) scaleLabel(kmh.toString(), c, c, labelRadius, angle, labelSize)
-    }
-    idleMarks(c, outer, width * 0.42f)
-    val floor = c * (ring - WALL)
-    thresholdsKmh.filter { it in 20.0..260.0 }.forEach {
-        tick(c, c, floor - c * 0.004f, c * 0.045f, w204SpeedAngle(it), c * 0.025f, WheelColors.Accent)
-    }
+/** The numbers of a speedometer, drawn after its needle. */
+private fun InstrumentScope.speedNumbers(c: Float, step: Int, size: Float) {
+    for (kmh in 20..260 step step) litNumber(kmh.toString(), c, NUMBERS, w204SpeedAngle(kmh.toDouble()), size)
 }
+
+/** The light that the display casts on the floor. It lies below the needle and the numbers. */
+private fun InstrumentScope.displayLight(c: Float) {
+    for (layer in 1..12) draw.drawPath(displayPath(c, c * 0.575f, c * 0.0075f * layer * unit), Color(0xFF6F86D6).copy(alpha = 0.025f))
+}
+
+/** A needle that comes out from below the display of a large dial. */
+private fun InstrumentScope.displayNeedle(c: Float, angle: Float, amber: Boolean = false) =
+    litNeedle(c, c, angle, c * 0.84f, c * 0.049f, from = c * 0.522f, amber = amber)
 
 @Composable
 internal fun W204Speedometer(
@@ -358,26 +506,26 @@ internal fun W204Speedometer(
     description: String,
     modifier: Modifier,
 ) {
-    val needle = rememberNeedle(w204SpeedAngle(speedKmh), w204SpeedAngle(0.0), full = w204SpeedAngle(260.0))
-    W204Dial(374f, description, modifier, ring = 0.84f) {
-        w204SpeedScale(187f, thresholdsKmh, 20, 131f, 21f, 0.84f)
-        if (limitKmh != null) limitMark(187f, 187f, 187f * (0.84f - WALL) - 1f, 13f, w204SpeedAngle(limitKmh.toDouble()))
-        unitLabel("km/h", 187f, 295f, 17f)
-        ridgedNeedle(187f, 187f, needle.value, 170f, 8f, from = 100f)
-        display(187f, 107f) {
-            displayText(kilometres(tripMeters), 187f, 111f, 22f)
-            displayText(speedKmh.roundToInt().toString(), 187f, 167f, 82f)
-            displayRule(187f, 213f, 90f)
-            if (odometerKm != null) displayText("${odometerKm.toLong()} km", 187f, 226f, 18f)
+    val needle = rememberNeedle(w204SpeedAngle(speedKmh), w204SpeedAngle(0.0), full = w204SpeedAngle(MAX_KMH))
+    W204Dial(374f, description, modifier) {
+        w204SpeedScale(187f, thresholdsKmh, limitKmh)
+        displayNeedle(187f, needle.value)
+        speedNumbers(187f, 20, 22f)
+        unitLabel("km/h", 187f, 298f, 15f)
+        display(187f) {
+            displayText(kilometres(tripMeters), 187f, 123f, 19f)
+            displayText(speedKmh.roundToInt().toString(), 187f, 197.4f, 76f)
+            displayRule(187f, 211.9f)
+            if (odometerKm != null) displayText("${odometerKm.toLong()} km", 187f, 230.6f, 17f)
             if (note != null) {
-                val top = if (odometerKm != null) 237f else 226f
-                val half = 6f + note.length * 4f
-                displayText(note, 187f, top + 9.5f, 16f)
+                val top = if (odometerKm != null) 236f else 226f
+                val half = 6f + note.length * 3.8f
+                displayText(note, 187f, top + 15f, 15f)
                 draw.drawRect(
                     DisplayInk,
                     Offset((187f - half) * unit, top * unit),
                     Size(half * 2 * unit, 19f * unit),
-                    style = Stroke(1.2f * unit),
+                    style = Stroke(1.1f * unit),
                 )
             }
         }
@@ -399,20 +547,21 @@ internal fun W204PeriodSpeedometer(
 ) {
     val average = rememberNeedle(w204SpeedAngle(averageKmh), w204SpeedAngle(0.0))
     val maximum = rememberNeedle(w204SpeedAngle(maximumKmh), w204SpeedAngle(0.0))
-    W204Dial(374f, description, modifier, ring = 0.84f) {
-        w204SpeedScale(187f, thresholdsKmh, 20, 131f, 21f, 0.84f)
-        unitLabel("km/h", 187f, 295f, 17f)
-        ridgedNeedle(187f, 187f, average.value, 163f, 7f, from = 100f, color = WheelColors.Ink)
-        ridgedNeedle(187f, 187f, maximum.value, 170f, 8f, from = 100f)
-        display(187f, 107f) {
-            displayText(kilometres(totalMeters), 187f, 112f, 22f, maxWidth = 130f)
-            displayText(trips, 187f, 139f, 18f, DisplayDim)
-            displayText(averageKmh.roundToInt().toString(), 141f, 180f, 48f, Color.White)
-            displayText(maximumKmh.roundToInt().toString(), 233f, 180f, 48f, WheelColors.Accent)
-            displayText("avg", 141f, 212f, 16f, DisplayDim)
-            displayText("max", 233f, 212f, 16f, DisplayDim)
-            displayRule(187f, 227f, 90f)
-            displayText(period, 187f, 243f, 18f)
+    W204Dial(366f, description, modifier) {
+        w204SpeedScale(183f, thresholdsKmh, limitKmh = null)
+        displayNeedle(183f, average.value)
+        displayNeedle(183f, maximum.value, amber = true)
+        speedNumbers(183f, 20, 21.5f)
+        unitLabel("km/h", 183f, 291.6f, 15f)
+        display(183f) {
+            displayText(kilometres(totalMeters), 183f, 124f, 19f, maxWidth = 130f)
+            displayText(trips, 183f, 149.4f, 16f, DisplayDim)
+            displayText(averageKmh.roundToInt().toString(), 140.3f, 191f, 38f)
+            displayText(maximumKmh.roundToInt().toString(), 225.7f, 191f, 38f, DisplayAmber)
+            displayText("avg", 140.3f, 210.5f, 15f, DisplayDim)
+            displayText("max", 225.7f, 210.5f, 15f, DisplayDim)
+            displayRule(183f, 221.6f)
+            displayText(period, 183f, 242f, 16f)
         }
     }
 }
@@ -431,27 +580,31 @@ internal fun W204DistanceDial(
     val tripsText = if (trips == 1) "1 trip" else "$trips trips"
     val totalText = if (totalTrips == 1) "1 trip" else "$totalTrips trips"
     val description = "${kilometres(meters)} and $tripsText in the last 30 days. ${kilometres(totalMeters)} and $totalText in all"
-    W204Dial(316f, description, modifier, ring = 0.84f) {
-        val outer = 158f * (RING_OUTER - 0.008f)
-        for (index in 0..50) {
-            val angle = SWEEP_START - 2 * SWEEP_START * index / 50f
-            val major = index % 5 == 0
-            tick(158f, 158f, outer, if (major) 18f else 8f, angle, if (major) 4.5f else 1.1f, ringInk)
-            if (major) {
-                val text = (scale * index / 50.0).roundToInt().toString()
-                scaleLabel(text, 158f, 158f, 110f, angle, if (text.length > 4) 13f else 17f)
-            }
+    W204Dial(318f, description, modifier) {
+        darkMarks(159f, -SWEEP_START, 360f + SWEEP_START, 20)
+        fun angles(marks: List<Int>) = marks.map { SWEEP_START - 2 * SWEEP_START * it / 40f }
+        litMarks(
+            159f,
+            listOf(
+                Marks(0.789f, 3.62f, angles((0..40).filter { it % 4 == 0 })),
+                Marks(0.812f, 1.81f, angles((0..40).filter { it % 4 == 2 })),
+                Marks(0.828f, 1.21f, angles((0..40).filter { it % 2 == 1 })),
+            ),
+        )
+        displayLight(159f)
+        displayNeedle(159f, needle.value)
+        for (index in 0..10) {
+            val text = (scale * index / 10.0).roundToInt().toString()
+            litNumber(text, 159f, NUMBERS, SWEEP_START - 2 * SWEEP_START * index / 10f, if (text.length > 4) 13f else 17f)
         }
-        idleMarks(158f, outer, 8f)
-        unitLabel("km", 158f, 250f, 15f)
-        ridgedNeedle(158f, 158f, needle.value, 143f, 7f, from = 84f)
-        display(158f, 91f) {
-            displayText("Last 30 days", 158f, 98f, 16f, DisplayDim)
-            displayText(formatOneDecimal(km), 158f, 128f, 48f, maxWidth = 150f)
-            displayText("km, $tripsText", 158f, 161f, 17f)
-            displayRule(158f, 178f, 78f)
-            displayText(kilometres(totalMeters), 158f, 192f, 17f)
-            displayText("$totalText in all", 158f, 209f, 14f, DisplayDim)
+        unitLabel("km", 159f, 253.3f, 14f)
+        display(159f) {
+            displayText("Last 30 days", 159f, 106f, 15f, DisplayDim)
+            displayText(formatOneDecimal(km), 159f, 146.6f, 44f, maxWidth = 145f)
+            displayText("km, $tripsText", 159f, 168f, 16f)
+            displayRule(159f, 180.2f)
+            displayText(kilometres(totalMeters), 159f, 197.8f, 16f)
+            displayText("$totalText in all", 159f, 214.6f, 14f, DisplayDim)
         }
     }
 }
@@ -460,37 +613,25 @@ private fun formatOneDecimal(value: Double) = String.format(Locale.ROOT, "%.1f",
 
 @Composable
 internal fun W204CompactSpeedometer(speedKmh: Double, tripMeters: Double, modifier: Modifier = Modifier, limitKmh: Int? = null) {
-    val needle = rememberNeedle(w204SpeedAngle(speedKmh), w204SpeedAngle(0.0), full = w204SpeedAngle(260.0))
+    val needle = rememberNeedle(w204SpeedAngle(speedKmh), w204SpeedAngle(0.0), full = w204SpeedAngle(MAX_KMH))
     val description = "Speedometer, ${speedKmh.roundToInt()} km/h. Trip ${kilometres(tripMeters)}" +
         limitKmh?.let { ". Speed limit $it km/h" }.orEmpty()
-    W204Dial(212f, description, modifier, ring = 0.86f) {
-        w204SpeedScale(106f, emptyList(), 40, 75f, 15f, 0.86f)
-        if (limitKmh != null) limitMark(106f, 106f, 106f * (0.86f - WALL) - 0.5f, 8f, w204SpeedAngle(limitKmh.toDouble()))
-        unitLabel("km/h", 106f, 168f, 12f)
-        ridgedNeedle(106f, 106f, needle.value, 97f, 5f, from = 52f)
-        display(106f, 58f) {
-            displayText(speedKmh.roundToInt().toString(), 106f, 99f, 48f)
-            displayRule(106f, 125f, 48f)
-            displayText(kilometres(tripMeters), 106f, 136f, 15f)
+    W204Dial(214f, description, modifier) {
+        w204SpeedScale(107f, emptyList(), limitKmh, compact = true)
+        displayNeedle(107f, needle.value)
+        speedNumbers(107f, 40, 15f)
+        unitLabel("km/h", 107f, 172f, 12f)
+        display(107f) {
+            displayText(speedKmh.roundToInt().toString(), 107f, 116.5f, 46f)
+            displayRule(107f, 126f)
+            displayText(kilometres(tripMeters), 107f, 142f, 15f)
         }
     }
 }
 
-private const val SMALL_RING = 0.89f
-
-/** The ring of the small dials: [count] fine marks, every [majorEvery]th of them long. */
-private fun InstrumentScope.smallRing(c: Float, count: Int, majorEvery: Int) {
-    val outer = c * (RING_OUTER - 0.008f)
-    val width = c * (RING_OUTER - SMALL_RING - 0.01f)
-    for (index in 0 until count) {
-        val major = index % majorEvery == 0
-        tick(c, c, outer, if (major) width else width * 0.6f, index * 360f / count, c * if (major) 0.026f else 0.011f, ringInk)
-    }
-}
-
-/** A mark on the floor of a small dial, next to its ring. */
-private fun InstrumentScope.floorMark(c: Float, angle: Float, color: Color = ink) =
-    tick(c, c, c * (SMALL_RING - WALL - 0.01f), c * 0.075f, angle, c * 0.035f, color)
+/** The marks of a small dial. The long ones reach over the floor. */
+private fun InstrumentScope.smallMarks(c: Float, long: List<Float>, short: List<Float>) =
+    litMarks(c, listOf(Marks(0.731f, c * 0.031f, long), Marks(0.806f, c * 0.0135f, short)))
 
 /** Elevation on the left and GPS accuracy on the right, each with its own needle. */
 @Composable
@@ -498,36 +639,39 @@ internal fun W204ElevationDial(elevationMeters: Double?, accuracyMeters: Double?
     val base = floor((elevationMeters ?: 0.0) / 100.0) * 100.0
     val elevation = rememberNeedle(elevationMeters?.let { (-126.0 + (it - base) * 0.72).toFloat() } ?: -126f, -126f, full = -54f)
     val accuracy = rememberNeedle(accuracyMeters?.let { (54.0 + it.coerceIn(0.0, 50.0) * 1.44).toFloat() } ?: 126f, 126f, full = 54f)
-    W204Dial(166f, description, modifier, SMALL_RING) {
-        smallRing(83f, 60, 5)
-        for (angle in listOf(-54f, -90f, 90f, 54f, -126f)) floorMark(83f, angle)
-        floorMark(83f, 126f, WheelColors.RedZone)
+    W204Dial(166f, description, modifier) {
+        darkMarks(83f, 126f, 234f, 8)
+        darkMarks(83f, -54f, 54f, 8)
+        val left = List(9) { -126f + it * 9f }
+        val sides = left + left.map { -it }
+        val (long, short) = sides.partition { it in listOf(-126f, -90f, -54f, 54f, 90f, 126f) }
+        smallMarks(83f, long, short)
+        // Where the signal is too weak to use.
+        tick(83f, 83f, 83f * MARK_OUTER, 83f * 0.143f, 126f, 4.4f, WheelColors.RedZone)
+        litNeedle(68f, 83f, elevation.value, 50.8f, 4.4f)
+        litNeedle(98f, 83f, accuracy.value, 50.8f, 4.4f)
+        darkHub(68f, 83f, 10.2f)
+        darkHub(98f, 83f, 10.2f)
         if (elevationMeters != null) {
-            label((base + 100.0).toInt().toString(), 33f, 52f, 15f, align = 0f)
-            label(base.toInt().toString(), 33f, 124f, 15f, align = 0f)
+            litLabel((base + 100.0).toInt().toString(), 46.4f, 57.5f, 15f, halo = NumberHalo)
+            litLabel(base.toInt().toString(), 46.4f, 119f, 15f, halo = NumberHalo)
         }
-        label("0", 133f, 52f, 15f, align = 1f)
-        label("50", 133f, 124f, 15f, align = 1f)
-        unitLabel("m", 66f, 137f, 13f)
-        unitLabel("± m", 101f, 137f, 13f)
-        ridgedNeedle(68f, 83f, elevation.value, 51f, 4f)
-        ridgedNeedle(98f, 83f, accuracy.value, 51f, 4f)
-        silverHub(68f, 83f, 9f)
-        silverHub(98f, 83f, 9f)
+        litLabel("0", 119.6f, 57.5f, 15f, halo = NumberHalo)
+        litLabel("50", 119.6f, 119f, 15f, halo = NumberHalo)
+        unitLabel("m", 64.2f, 136.3f, 13f)
+        unitLabel("± m", 102.6f, 136.3f, 13f)
     }
 }
 
 @Composable
 internal fun W204ElapsedDial(elapsedSeconds: Long, description: String, modifier: Modifier) {
-    W204Dial(166f, description, modifier, SMALL_RING) {
-        smallRing(83f, 60, 5)
-        for (index in 0 until 12) floorMark(83f, index * 30f)
-        listOf("60", "15", "30", "45").forEachIndexed { index, text ->
-            scaleLabel(text, 83f, 83f, 51f, index * 90f, 16f)
-        }
-        ridgedNeedle(83f, 83f, elapsedSeconds % 3600 / 10f, 62f, 5f)
-        needle(83f, 83f, elapsedSeconds % 60 * 6f, 66f, 1.8f, 1f, WheelColors.Ink, tail = 14f)
-        silverHub(83f, 83f, 11f)
+    W204Dial(166f, description, modifier) {
+        val (long, short) = List(60) { it * 6f }.partition { it % 30f == 0f }
+        smallMarks(83f, long, short)
+        litNeedle(83f, 83f, elapsedSeconds % 3600 / 10f, 64.2f, 5f)
+        needle(83f, 83f, elapsedSeconds % 60 * 6f, 66f, 1.6f, 1f, WheelColors.Ink, tail = 11f)
+        darkHub(83f, 83f, 13.3f)
+        listOf("60", "15", "30", "45").forEachIndexed { index, text -> litNumber(text, 83f, SMALL_NUMBERS, index * 90f, 16f) }
     }
 }
 
@@ -535,61 +679,52 @@ internal fun W204ElapsedDial(elapsedSeconds: Long, description: String, modifier
 internal fun W204TripSpeedDial(scale: Int, averageAngle: Float, amberAngle: Float, replaying: Boolean, description: String, modifier: Modifier) {
     val average = rememberNeedle(averageAngle, -120f)
     val amber = rememberNeedle(amberAngle, -120f)
-    W204Dial(170f, description, modifier, SMALL_RING) {
-        smallRing(85f, 48, 4)
-        for (index in 0..4) {
-            val angle = -120f + index * 60f
-            floorMark(85f, angle)
-            scaleLabel((scale * index / 4).toString(), 85f, 85f, 53f, angle, 15f)
-        }
-        unitLabel("km/h", 85f, 131f, 13f)
-        if (!replaying) ridgedNeedle(85f, 85f, average.value, 66f, 4f, color = WheelColors.Ink)
-        ridgedNeedle(85f, 85f, amber.value, 70f, 5f)
-        silverHub(85f, 85f, 11f)
+    W204Dial(150f, description, modifier) {
+        darkMarks(75f, 120f, 240f, 9)
+        val (long, short) = List(21) { -120f + it * 12f }.partition { it % 60f == 0f }
+        smallMarks(75f, long, short)
+        if (!replaying) litNeedle(75f, 75f, average.value, 57.9f, 4.6f)
+        litNeedle(75f, 75f, amber.value, 57.9f, 5f, amber = true)
+        darkHub(75f, 75f, 12f)
+        for (index in 0..4) litNumber((scale * index / 4).toString(), 75f, SMALL_NUMBERS, -120f + index * 60f, 15f)
+        unitLabel("km/h", 75f, 118f, 13f)
     }
 }
 
 @Composable
 internal fun W204StartHourDial(tripsByHour: List<Int>, busiest: Int, description: String, modifier: Modifier) {
     val max = tripsByHour.max()
-    W204Dial(200f, description, modifier, SMALL_RING) {
-        smallRing(100f, 48, 2)
+    W204Dial(156f, description, modifier) {
+        val (long, short) = List(24) { it * 15f }.partition { it % 90f == 0f }
+        smallMarks(78f, long, short)
         for (hour in 0 until 24) {
-            val angle = hour * 15f
-            if (hour % 6 == 0) {
-                floorMark(100f, angle)
-                scaleLabel(hour.toString(), 100f, 100f, 66f, angle, 17f)
-            }
             if (tripsByHour[hour] > 0) {
-                val length = 6f + 32f * tripsByHour[hour] / max
-                tick(100f, 100f, 16f + length, length, angle, 6f, if (hour == busiest) WheelColors.Accent else ChromeGrey)
+                val length = 3.4f + 18.6f * tripsByHour[hour] / max
+                tick(78f, 78f, 15f + length, length, hour * 15f, 5f, if (hour == busiest) WheelColors.Accent else Color(0xFFC9CCCE))
             }
         }
-        silverHub(100f, 100f, 14f)
+        darkHub(78f, 78f, 12.5f)
+        for (hour in 0 until 24 step 6) litNumber(hour.toString(), 78f, SMALL_NUMBERS, hour * 15f, 16f)
     }
 }
 
 // Displays outside of dials
 
-/** Glass of a dot matrix display set into the panel. */
+/** Backlit glass of a dot matrix display set into the panel. */
 private fun Modifier.displayGlass(): Modifier = this
     .drawBehind {
-        val corner = CornerRadius(4.dp.toPx())
-        val rim = 1.5.dp.toPx()
+        val rim = 1.dp.toPx()
         drawRoundRect(
-            Brush.verticalGradient(listOf(Color(0xFF0A0B0C), Color(0xFF6A6F72))),
+            Color(0xFF45484A),
             Offset(-rim, -rim),
             Size(size.width + 2 * rim, size.height + 2 * rim),
-            CornerRadius(5.5.dp.toPx()),
+            CornerRadius(5.dp.toPx()),
         )
-        drawRoundRect(Color.Black, cornerRadius = corner)
-        val edge = 1.dp.toPx()
-        val glass = Size(size.width - 2 * edge, size.height - 2 * edge)
-        drawRoundRect(Brush.verticalGradient(listOf(DisplayTop, DisplayBottom)), Offset(edge, edge), glass, CornerRadius(3.dp.toPx()))
+        drawRoundRect(Color.Black, cornerRadius = CornerRadius(4.dp.toPx()))
         drawRoundRect(
-            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent), endY = 8.dp.toPx()),
-            Offset(edge, edge),
-            glass,
+            Brush.verticalGradient(listOf(Color(0xFF64719A), DisplayBottom)),
+            Offset(rim, rim),
+            Size(size.width - 2 * rim, size.height - 2 * rim),
             CornerRadius(3.dp.toPx()),
         )
     }
@@ -703,6 +838,21 @@ private fun DrawScope.drawKnobRing(radius: Float) {
     )
 }
 
+/** The shadow that the upper edge of a round opening casts into it. */
+private fun DrawScope.innerShadow(opening: Path, center: Offset, radius: Float) = clipPath(opening) {
+    drawCircle(
+        Brush.radialGradient(
+            0.74f to Color.Transparent,
+            0.9f to Color.Black.copy(alpha = 0.45f),
+            1f to Color.Black.copy(alpha = 0.9f),
+            center = center + Offset(0f, radius * 0.13f),
+            radius = radius * 1.12f,
+        ),
+        radius * 1.01f,
+        center,
+    )
+}
+
 /** The raised cap of a knob. Held in, it is dark and shaded by the edge around it, like a pressed key. */
 private fun DrawScope.drawKnobCap(radius: Float, pressed: Boolean) {
     val top = center.y - radius
@@ -769,7 +919,7 @@ class SideAction(
 
 /**
  * A round knob between two keys that widen towards it, or three keys in one bar in the W206 design.
- * With [blanks], the W204 bar keeps its sides without a key in place of a missing one.
+ * With [blanks], the W204 bar shows a track key without a function in place of a missing one, as on a car radio.
  */
 @Composable
 internal fun ControlBar(
@@ -839,7 +989,8 @@ private fun RowScope.SideKey(action: SideAction?, knobSize: Dp, isLeft: Boolean)
             .keyFace(KeyTone.Neutral, pressed || action?.selected == true)
             .then(
                 if (action == null) {
-                    Modifier
+                    // Only for the look, so TalkBack skips it.
+                    Modifier.clickable(interaction, ripple()) {}.clearAndSetSemantics {}
                 } else {
                     Modifier
                         .clickable(interaction, ripple(), enabled = action.enabled, role = Role.Button, onClick = action.onClick)
@@ -854,7 +1005,10 @@ private fun RowScope.SideKey(action: SideAction?, knobSize: Dp, isLeft: Boolean)
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
     ) {
-        if (action == null) return@Column
+        if (action == null) {
+            Icon(if (isLeft) WheelIcons.PreviousTrack else WheelIcons.NextTrack, contentDescription = null, modifier = Modifier.size(26.dp))
+            return@Column
+        }
         action.selected?.let { KeyLamp(it) }
         Icon(action.icon, contentDescription = null, modifier = Modifier.size(22.dp))
         Text(action.label, style = WheelType.Row, maxLines = 1)

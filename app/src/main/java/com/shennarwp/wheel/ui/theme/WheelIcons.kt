@@ -46,8 +46,10 @@ object WheelIcons {
     val Undo = line("M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3")
     val Upload = line("M12 16V5M7 9l5-5 5 5M5 20h14")
 
+    val NextTrack = solid("M3 6v12l8-6zM11 6v12l8-6zM19 6h2v12h-2z")
     val Pause = solid("M6 4h4v16H6zM14 4h4v16h-4z")
     val Play = solid("M7 4l13 8-13 8z")
+    val PreviousTrack = solid("M21 6v12l-8-6zM13 6v12l-8-6zM5 6H3v12h2z")
     val Stop = solid("M5 5h14v14H5z")
 
     /** Play and stop as outlines around a small solid sign. */
