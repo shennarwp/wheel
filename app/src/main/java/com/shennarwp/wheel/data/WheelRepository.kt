@@ -78,6 +78,10 @@ class WheelRepository(
 
     /** The lookup that is running or ran last since the app started. */
     val tripLookup: StateFlow<TripLookup?> = _tripLookup.asStateFlow()
+    private val _lookingUp = MutableStateFlow(emptySet<String>())
+
+    /** The ids of recorded trips whose details are being looked up. */
+    val lookingUp: StateFlow<Set<String>> = _lookingUp.asStateFlow()
     @Volatile
     private var cachedSummaries: List<Trip>? = null
     private val tripCache = ConcurrentHashMap<String, Trip>()
@@ -165,7 +169,8 @@ class WheelRepository(
 
     /** Saves a trip that was just recorded, and adds it to the odometer of its vehicle. */
     suspend fun saveRecordedTrip(trip: Trip): Trip = withContext(Dispatchers.IO) {
-        store.saveRecordedTrip(trip).also { notifyDataChanged() }
+        // Between two named places the name is known without a lookup.
+        store.saveRecordedTrip(TripNamer.nameUntitled(trip, store.loadSettings().places)).also { notifyDataChanged() }
     }
 
     /** Puts cut or joined trips in the place of the originals, then looks up their addresses and speed limits. */
@@ -267,11 +272,16 @@ class WheelRepository(
 
     fun recordingCheckpointStore(): RecordingCheckpointStore = checkpoints
 
-    /** Looks up the details of a trip that was just recorded, and names it after its route. */
-    suspend fun enrichTrip(trip: Trip): Trip {
-        val enriched = enricher?.enrich(trip) ?: trip
-        val withCountries = applyCountryDetection(enriched)
-        return TripNamer.nameUntitled(analyzeOverspeed(withCountries), loadSettings().places)
+    /** Looks up the details of a trip that was just recorded, and names it after its route. Returns whether nothing is missing. */
+    suspend fun lookUpRecordedTrip(id: String): Boolean = withContext(Dispatchers.IO) {
+        _lookingUp.update { it + id }
+        try {
+            val trip = loadTrip(id) ?: return@withContext true
+            if (enrichPendingTrip(trip)) notifyDataChanged()
+            loadTrip(id)?.let(::isIncomplete) != true
+        } finally {
+            _lookingUp.update { it - id }
+        }
     }
 
     private fun applyCountryDetection(

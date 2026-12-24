@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -70,6 +71,13 @@ class RecordingService : Service() {
     }
     private val tripStore by lazy {
         repository.tripStore()
+    }
+
+    /** Keeps the processor running while the screen is off. */
+    private val wakeLock by lazy {
+        getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wheel:save-trip")
+            .apply { setReferenceCounted(false) }
     }
 
     private val locationListener = object : LocationListener {
@@ -323,6 +331,8 @@ class RecordingService : Service() {
     private fun stopRecordingAndFinalize() {
         if (finalizing) return
         finalizing = true
+        // Without GPS updates the phone may fall asleep before the trip is saved.
+        wakeLock.acquire(SAVE_LIMIT_MS)
         stopLocationUpdates()
         tickerJob?.cancel()
         tickerJob = null
@@ -344,9 +354,11 @@ class RecordingService : Service() {
                     config = settings.gpsFilter.toConfig(),
                     thresholds = settings.speedThresholds,
                 )
-                val enriched = repository.enrichTrip(finalized)
-                val saved = repository.saveRecordedTrip(enriched)
+                val saved = repository.saveRecordedTrip(finalized)
                 checkpointStore.clear()
+                // The trip is safe by now. A lookup can take long without a good connection, so it comes later.
+                runCatching { TripLookupWorker.enqueue(this@RecordingService, saved.id) }
+                    .onFailure { Log.w(TAG, "Could not plan the lookup for the trip", it) }
                 saved.id
             }
             withContext(Dispatchers.Main.immediate) {
@@ -369,6 +381,7 @@ class RecordingService : Service() {
         finalizing = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
+        if (wakeLock.isHeld) wakeLock.release()
     }
 
     private fun discardRecording() {
@@ -512,6 +525,7 @@ class RecordingService : Service() {
         private const val CHECKPOINT_EVERY_FIXES = 10
         private const val CHECKPOINT_EVERY_SECONDS = 10
         private const val STATIONARY_SPEED_KMH = 1.0
+        private const val SAVE_LIMIT_MS = 2 * 60_000L
     }
 }
 

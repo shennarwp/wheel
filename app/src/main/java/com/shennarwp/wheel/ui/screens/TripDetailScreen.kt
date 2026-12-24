@@ -126,6 +126,7 @@ fun TripDetailScreen(
     var trip by remember { mutableStateOf<Trip?>(null) }
     var missing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    val lookingUp by repository.lookingUp.collectAsStateWithLifecycle()
     var lastChange by rememberSaveable { mutableStateOf<Long?>(null) }
     val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository) {
         value = runCatching { repository.listVehicles() }.getOrDefault(emptyList())
@@ -238,6 +239,7 @@ fun TripDetailScreen(
             scope.launch {
                 runCatching { repository.savePlace(place) }
                     .onSuccess { message = "Saved “${place.name}”. To use it in the names of older trips, rename them in Settings." }
+        isLookingUp = shownId in lookingUp,
                     .onFailure { message = "Could not save the place: ${it.message}" }
                 lastChange = null
             }
@@ -270,6 +272,7 @@ internal fun TripDetailContent(
     onDeletePlace: (NamedPlace) -> Unit = {},
 ) {
     var editingPlace by remember { mutableStateOf<NamedPlace?>(null) }
+    isLookingUp: Boolean = false,
     val startPlace = places.at(trip.startPoint?.geoPoint)
     val endPlace = places.at(trip.endPoint?.geoPoint)
     var panel by rememberSaveable { mutableStateOf<TripPanel?>(null) }
@@ -356,7 +359,7 @@ internal fun TripDetailContent(
             Section("Time by speed, km/h", Modifier.padding(top = 16.dp), titleOnCard = true) {
                 SpeedBuckets(stats.timeInSpeedBuckets, Modifier.padding(top = 4.dp))
             }
-            TripDetails(trip, stats, vehicles, startPlace, endPlace, onEditPlace = { editingPlace = it })
+            TripDetails(trip, stats, vehicles, startPlace, endPlace, isLookingUp, onEditPlace = { editingPlace = it })
             OverspeedDetails(trip)
         },
         header = {
@@ -664,7 +667,7 @@ private fun TripDetails(
     @Composable
     fun EndRow(label: String, address: String?, place: NamedPlace?, point: GeoPoint?) = ValueRow(
         label,
-        listOfNotNull(place?.name, address).joinToString("\n").ifEmpty { "Not looked up" },
+        listOfNotNull(place?.name, address).joinToString("\n").ifEmpty { if (isLookingUp) "Looking up…" else "Not looked up" },
         onClick = point?.let { { onEditPlace(place ?: newPlace(it)) } },
     )
     Section("Details", Modifier.padding(top = 16.dp), titleOnCard = true) {
@@ -680,6 +683,7 @@ private fun TripDetails(
         if (eta == null) {
             ValueRow("ETA", "Not computed", divider = false)
         } else {
+    isLookingUp: Boolean,
             ValueRow("ETA", formatDuration(eta.toDouble()))
             val difference = stats.durationSeconds - eta
             val percent = if (eta > 0) String.format(Locale.ROOT, " (%+.0f%%)", difference / eta * 100.0) else ""
@@ -735,7 +739,9 @@ internal fun EditTripSheet(
             onSave = {
                 onSave(
                     trip.copy(
-                        title = title.trim(),
+                        title = if (title == titleBefore) trip.title else title.trim(),
+    // The lookup may name the trip while this is open.
+    val titleBefore = rememberSaveable { trip.title }
                         notes = notes.trim(),
                         tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
                         vehicleId = vehicleId,
