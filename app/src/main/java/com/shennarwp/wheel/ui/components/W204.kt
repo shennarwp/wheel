@@ -337,31 +337,71 @@ private fun InstrumentScope.litLabel(text: String, x: Float, baseline: Float, si
 private fun InstrumentScope.unitLabel(text: String, x: Float, baseline: Float, size: Float) =
     label(text, x, baseline, size, color = Color.White, lettering = Lettering.Unit)
 
-/** A lit needle with one side in the shade. It starts [from] the centre, below the display. */
-private fun InstrumentScope.litNeedle(cx: Float, cy: Float, angle: Float, length: Float, width: Float, from: Float = 0f, amber: Boolean = false) {
-    val pivot = Offset(cx * unit, cy * unit)
-    fun shape(spread: Float = 0f, right: Float = 1f) = Path().apply {
-        val half = width / 2f * unit
-        val top = pivot.y - length * unit - spread
-        val bottom = pivot.y - from * unit + spread
-        moveTo(pivot.x - half - spread, bottom)
-        lineTo(pivot.x - half * 0.68f - spread, top)
-        lineTo(pivot.x + half * 0.68f * right + spread, top)
-        lineTo(pivot.x + half * right + spread, bottom)
+/** The outline of a needle in design units: half its width at the [base], at the [shoulder] and at the [tip], and where they are. */
+private class NeedleShape(
+    val base: Float,
+    val baseHalf: Float,
+    val shoulder: Float,
+    val shoulderHalf: Float,
+    val tip: Float,
+    val tipHalf: Float,
+) {
+    /** The needle pointing up from [pivot], [spread] pixels larger on all sides. */
+    fun path(pivot: Offset, unit: Float, spread: Float = 0f) = Path().apply {
+        val sides = listOf(base to baseHalf, shoulder to shoulderHalf, tip to tipHalf)
+        fun y(at: Float) = pivot.y - at * unit + if (at == base) spread else -spread
+        moveTo(pivot.x - baseHalf * unit - spread, y(base))
+        for ((at, half) in sides.drop(1)) lineTo(pivot.x - half * unit - spread, y(at))
+        for ((at, half) in sides.reversed()) lineTo(pivot.x + half * unit + spread, y(at))
         close()
-    }
-    draw.translate(length * 0.014f * unit, length * 0.041f * unit) {
-        rotate(angle, pivot) { for (blur in ShadowLayers) drawPath(shape(blur.toPx() / 2f), Color.Black.copy(alpha = 0.3f)) }
-    }
-    val glow = if (amber) Color(0xFFFF8A1E) else Color(0xFFBFCBFF)
-    draw.rotate(angle, pivot) {
-        if (!ClusterStyle.isSimple) for (layer in 1..8) drawPath(shape(width * 0.11f * layer * unit), glow.copy(alpha = 0.055f))
-        drawPath(shape(), if (amber) Color(0xFFA24E00) else Color(0xFF8F95A6))
-        drawPath(shape(right = 0.35f), if (amber) WheelColors.Accent else Color(0xFFF5F7FF))
     }
 }
 
-/** The dark cap over the pivot of a small needle, lit from above. */
+/** A lit needle in a black border. The light goes [glowWidth] beyond it. */
+private fun InstrumentScope.litNeedle(cx: Float, cy: Float, angle: Float, border: NeedleShape, core: NeedleShape, glowWidth: Float, amber: Boolean, plate: NeedleShape? = null) {
+    val pivot = Offset(cx * unit, cy * unit)
+    draw.translate(border.tip * 0.014f * unit, border.tip * 0.041f * unit) {
+        rotate(angle, pivot) { for (blur in ShadowLayers) drawPath(border.path(pivot, unit, blur.toPx() / 2f), Color.Black.copy(alpha = 0.3f)) }
+    }
+    val glow = if (amber) Color(0xFFFF8A1E) else Color(0xFFBFCBFF)
+    val face = if (amber) Color(0xFFFFB45C) else Color.White
+    draw.rotate(angle, pivot) {
+        if (!ClusterStyle.isSimple) {
+            for (layer in 1..8) drawPath(border.path(pivot, unit, glowWidth * layer / 8f * unit), glow.copy(alpha = 0.055f))
+        }
+        val outline = border.path(pivot, unit)
+        drawPath(outline, Color(0xFF060708))
+        drawPath(outline, Color(0xFF3B3F45), style = Stroke(0.5f * unit))
+        if (plate != null) drawPath(plate.path(pivot, unit), Color(0xFF24272B))
+        drawPath(
+            core.path(pivot, unit),
+            Brush.horizontalGradient(
+                0.6f to face,
+                1f to if (amber) Color(0xFFD97200) else Color(0xFFC3C8D4),
+                startX = pivot.x - core.baseHalf * unit,
+                endX = pivot.x + core.baseHalf * unit,
+            ),
+        )
+    }
+}
+
+/** The needle of a small dial, [length] long and [half] as wide at its base. It lies over the cap and reaches past the pivot. */
+private fun InstrumentScope.smallNeedle(cx: Float, cy: Float, angle: Float, length: Float, half: Float, amber: Boolean = false) {
+    val tail = -0.253f * length
+    val plateEnd = -0.118f * length
+    litNeedle(
+        cx,
+        cy,
+        angle,
+        border = NeedleShape(tail, half, length - 0.23f * half, 0.44f * half, length, 0.19f * half),
+        core = NeedleShape(-0.096f * length, 0.44f * half, length - 1.2f * half, 0.21f * half, length - half, 0.083f * half),
+        glowWidth = 0.95f * half,
+        amber = amber,
+        plate = NeedleShape(tail, 0.9f * half, (tail + plateEnd) / 2f, 0.89f * half, plateEnd, 0.88f * half),
+    )
+}
+
+/** The dark cap in the middle of a small dial, lit from above. */
 private fun InstrumentScope.darkHub(cx: Float, cy: Float, radius: Float) {
     val center = Offset(cx * unit, cy * unit)
     hubShadow(cx, cy, radius)
@@ -378,7 +418,7 @@ private fun InstrumentScope.darkHub(cx: Float, cy: Float, radius: Float) {
         center,
     )
     draw.drawCircle(
-        Brush.radialGradient(listOf(Color(0xFF34373B), Color(0xFF0B0C0D)), center + Offset(0f, reach * 0.84f), reach * 1.68f),
+        Brush.radialGradient(listOf(Color(0xFF4A4F55), Color(0xFF2B2F33)), center + Offset(0f, reach * 0.84f), reach * 1.68f),
         reach * 0.84f,
         center,
     )
@@ -503,7 +543,15 @@ private fun InstrumentScope.displayLight(c: Float) {
 
 /** A needle that comes out from below the display of a large dial. */
 private fun InstrumentScope.displayNeedle(c: Float, angle: Float, amber: Boolean = false) =
-    litNeedle(c, c, angle, c * 0.84f, c * 0.049f, from = c * 0.522f, amber = amber)
+    litNeedle(
+        c,
+        c,
+        angle,
+        border = NeedleShape(c * 0.565f, c * 0.0374f, c * 0.866f, c * 0.0295f, c * 0.88f, c * 0.0134f),
+        core = NeedleShape(c * 0.596f, c * 0.0246f, c * 0.842f, c * 0.0176f, c * 0.86f, c * 0.007f),
+        glowWidth = c * 0.043f,
+        amber = amber,
+    )
 
 @Composable
 internal fun W204Speedometer(
@@ -569,8 +617,8 @@ internal fun W204PeriodSpeedometer(
         unitLabel("km/h", 183f, 291.6f, 15f)
     }
     W204Dial(366f, description, modifier, face) {
-        displayNeedle(183f, average.value)
         displayNeedle(183f, maximum.value, amber = true)
+        displayNeedle(183f, average.value)
         still(averageKmh, maximumKmh, totalMeters, trips, period) {
             display(183f) {
                 displayText(kilometres(totalMeters), 183f, 124f, 19f, maxWidth = 130f)
@@ -686,14 +734,12 @@ internal fun W204ElevationDial(elevationMeters: Double?, accuracyMeters: Double?
         litLabel("50", 119.6f, 119f, 15f)
         unitLabel("m", 64.2f, 136.3f, 13f)
         unitLabel("± m", 102.6f, 136.3f, 13f)
+        darkHub(68f, 83f, 10.2f)
     }
     W204Dial(166f, description, modifier, face) {
-        litNeedle(68f, 83f, elevation.value, 50.8f, 4.4f)
-        litNeedle(98f, 83f, accuracy.value, 50.8f, 4.4f)
-        still {
-            darkHub(68f, 83f, 10.2f)
-            darkHub(98f, 83f, 10.2f)
-        }
+        smallNeedle(68f, 83f, elevation.value, 53f, 4.2f)
+        still { darkHub(98f, 83f, 10.2f) }
+        smallNeedle(98f, 83f, accuracy.value, 53f, 4.2f)
     }
 }
 
@@ -705,9 +751,9 @@ internal fun W204ElapsedDial(elapsedSeconds: Long, description: String, modifier
         listOf("60", "15", "30", "45").forEachIndexed { index, text -> litNumber(text, 83f, SMALL_NUMBERS, index * 90f, 16f) }
     }
     W204Dial(166f, description, modifier, face) {
-        litNeedle(83f, 83f, elapsedSeconds % 3600 / 10f, 64.2f, 5f)
         needle(83f, 83f, elapsedSeconds % 60 * 6f, 66f, 1.6f, 1f, WheelColors.Ink, tail = 11f)
         still { darkHub(83f, 83f, 13.3f) }
+        smallNeedle(83f, 83f, elapsedSeconds % 3600 / 10f, 69.6f, 4.8f)
     }
 }
 
@@ -721,11 +767,11 @@ internal fun W204TripSpeedDial(scale: Int, averageAngle: Float, amberAngle: Floa
         smallMarks(75f, long, short)
         for (index in 0..4) litNumber((scale * index / 4).toString(), 75f, SMALL_NUMBERS, -120f + index * 60f, 15f)
         unitLabel("km/h", 75f, 118f, 13f)
+        darkHub(75f, 75f, 12f)
     }
     W204Dial(150f, description, modifier, face) {
-        if (!replaying) litNeedle(75f, 75f, average.value, 57.9f, 4.6f)
-        litNeedle(75f, 75f, amber.value, 57.9f, 5f, amber = true)
-        still { darkHub(75f, 75f, 12f) }
+        smallNeedle(75f, 75f, amber.value, 63f, 4.8f, amber = true)
+        if (!replaying) smallNeedle(75f, 75f, average.value, 62.8f, 4.4f)
     }
 }
 
