@@ -624,6 +624,10 @@ internal fun OdometerReadout(km: Long, loggedMeters: Double, trips: String, modi
         W206Odometer(km, logged, trips, modifier)
         return
     }
+    if (ClusterStyle.isW220) {
+        W220Odometer(km, logged, trips, modifier)
+        return
+    }
     Column(
         modifier
             .fillMaxWidth()
@@ -778,6 +782,10 @@ internal fun ControlBar(
 ) {
     if (ClusterStyle.isW206) {
         GlassControlBar(knob, modifier, left, right)
+        return
+    }
+    if (ClusterStyle.isW220) {
+        FrameKeys(knob, modifier, left, right, height = if (knobSize > 100.dp) 62.dp else 48.dp)
         return
     }
     Box(modifier.fillMaxWidth().height(knobSize), contentAlignment = Alignment.Center) {

@@ -54,14 +54,19 @@ import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.MonthBar
+import com.shennarwp.wheel.ui.components.OnScreen
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SmallKeyText
 import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.WheelSheet
+import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.rowBackground
+import com.shennarwp.wheel.ui.components.screenGlass
+import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatMonth
@@ -188,35 +193,48 @@ internal fun AllTripsContent(
         error?.let { Caption(it, Modifier.padding(vertical = 6.dp), WheelColors.RedInk) }
         if (trips != null && trips.isEmpty()) Caption("No trips yet.", Modifier.padding(top = 12.dp))
         val columns = if (isLandscape()) 2 else 1
-        LazyVerticalGrid(
-            GridCells.Fixed(columns),
-            state = grid,
-            contentPadding = PaddingValues(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else 24.dp),
-        ) {
-            months.forEach { (month, monthTrips) ->
-                stickyHeader(key = month.toString()) {
-                    // The trips scroll away behind it.
-                    Row(Modifier.fillMaxWidth().then(rowBackground()).padding(top = 6.dp, bottom = 4.dp), Arrangement.spacedBy(12.dp)) {
-                        SectionTitle(formatMonth(month), Modifier.weight(1f).alignByBaseline())
+        val list = @Composable {
+            LazyVerticalGrid(
+                GridCells.Fixed(columns),
+                state = grid,
+                contentPadding = PaddingValues(bottom = if (ClusterStyle.isW220) 0.dp else 20.dp),
+                verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else if (ClusterStyle.isW220) 1.dp else 24.dp),
+            ) {
+                months.forEach { (month, monthTrips) ->
+                    stickyHeader(key = month.toString()) {
+                        // The trips scroll away behind it.
                         val distance = formatDistance(monthTrips.sumOf { it.stats?.distanceMeters ?: 0.0 })
-                        Caption("${formatCount(monthTrips.size, "trip")}, $distance", Modifier.alignByBaseline())
+                        val summary = "${formatCount(monthTrips.size, "trip")}, $distance"
+                        if (ClusterStyle.isW220) {
+                            MonthBar(formatMonth(month), summary)
+                            return@stickyHeader
+                        }
+                        Row(Modifier.fillMaxWidth().then(rowBackground()).padding(top = 6.dp, bottom = 4.dp), Arrangement.spacedBy(12.dp)) {
+                            SectionTitle(formatMonth(month), Modifier.weight(1f).alignByBaseline())
+                            Caption(summary, Modifier.alignByBaseline())
+                        }
                     }
-                }
-                itemsIndexed(monthTrips, key = { _, trip -> trip.id }) { index, trip ->
-                    SwipeKeys(onEdit = { onEdit(trip) }, onDelete = { deleting = trip }) { rowModifier ->
-                        TripRow(
-                            trip,
-                            formatTripDate(trip),
-                            loadRoute,
-                            onClick = { onOpenTrip(trip.id) },
-                            modifier = rowModifier,
-                            divider = index / columns < monthTrips.lastIndex / columns,
-                        )
+                    itemsIndexed(monthTrips, key = { _, trip -> trip.id }) { index, trip ->
+                        SwipeKeys(onEdit = { onEdit(trip) }, onDelete = { deleting = trip }) { rowModifier ->
+                            TripRow(
+                                trip,
+                                formatTripDate(trip),
+                                loadRoute,
+                                onClick = { onOpenTrip(trip.id) },
+                                modifier = rowModifier,
+                                divider = index / columns < monthTrips.lastIndex / columns,
+                                isFirst = index == 0 && month == months.keys.first(),
+                            )
+                        }
                     }
                 }
             }
+        }
+        if (ClusterStyle.isW220 && months.isNotEmpty()) {
+            Box(Modifier.weight(1f, fill = false).padding(top = 6.dp, bottom = 16.dp).wide().bezel().screenGlass()) { OnScreen(list) }
+        } else {
+            list()
         }
     }
 

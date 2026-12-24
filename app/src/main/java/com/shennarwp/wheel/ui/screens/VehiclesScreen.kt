@@ -69,11 +69,14 @@ import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.VehiclePhoto
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.chromeBar
-import com.shennarwp.wheel.ui.components.edgeToEdge
+import com.shennarwp.wheel.ui.components.framedPicture
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
+import com.shennarwp.wheel.ui.components.wide
+import com.shennarwp.wheel.ui.components.woodConsole
+import com.shennarwp.wheel.ui.components.woodTrim
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatVehicleName
@@ -141,7 +144,7 @@ internal fun VehiclesContent(
     WheelPage(
         header = {
             PageTitle("Vehicles") {
-                if (ClusterStyle.isW206 || ClusterStyle.isModern) {
+                if (ClusterStyle.isW206 || ClusterStyle.isW220 || ClusterStyle.isModern) {
                     SmallKey("Add", onAdd, icon = WheelIcons.Plus)
                 } else {
                     KeyTray { LabelKey("Add", onAdd, icon = WheelIcons.Plus, height = 38.dp, textStyle = WheelType.RowBold) }
@@ -194,7 +197,7 @@ private fun VehicleCard(
             }
         } else {
             Column(openable) {
-                val frame = (if (carded) Modifier else Modifier.overMargins()).photoFrame()
+                val frame = (if (carded) Modifier else if (ClusterStyle.isW220) Modifier.wide() else Modifier.overMargins()).photoFrame()
                 VehiclePhoto(summary.photo, description, frame.fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO))
                 VehicleFigures(summary)
             }
@@ -209,6 +212,7 @@ private fun Modifier.photoFrame(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W201 -> this
     ClusterDesign.W204 -> chromeBar()
     ClusterDesign.W206 -> photoFade()
+    ClusterDesign.W220 -> framedPicture()
     ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> this
 }
 
@@ -417,8 +421,9 @@ internal fun VehicleContent(
         }
     }
     val showTrips = @Composable {
+        val console = if (ClusterStyle.isW220 && !isLandscape()) Modifier.padding(top = 3.dp).woodConsole().padding(top = 6.dp, bottom = 4.dp) else Modifier
         KeyTray(
-            Modifier
+            console
                 .navigationBarsPadding()
                 .padding(horizontal = if (ClusterStyle.isW204 && !isLandscape()) 0.dp else 20.dp)
                 .padding(top = 8.dp, bottom = 12.dp)
@@ -455,7 +460,7 @@ internal fun VehicleContent(
                         summary.photo,
                         description,
                         Modifier
-                            .photoFrame()
+                            .then(if (ClusterStyle.isW220) Modifier.woodTrim() else Modifier.photoFrame())
                             .then(if (ClusterStyle.isModern) HeroClip else Modifier)
                             .fillMaxWidth()
                             .aspectRatio(PhotoCrop.ASPECT_RATIO),

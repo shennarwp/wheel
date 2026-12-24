@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Scaffold
@@ -29,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -55,6 +57,8 @@ import com.shennarwp.wheel.ui.components.chromeBar
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.well
+import com.shennarwp.wheel.ui.components.woodConsole
+import com.shennarwp.wheel.ui.components.woodRail
 import com.shennarwp.wheel.ui.screens.AllTripsScreen
 import com.shennarwp.wheel.ui.screens.AutomaticRecordingScreen
 import com.shennarwp.wheel.ui.screens.BackupScreen
@@ -340,6 +344,24 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
 
 @Composable
 private fun BottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
+    if (ClusterStyle.isW220) {
+        Row(
+            Modifier
+                .padding(top = 3.dp)
+                .fillMaxWidth()
+                .woodConsole()
+                .navigationBarsPadding()
+                .padding(start = 7.dp, end = 7.dp, top = 11.dp, bottom = 14.dp)
+                .selectableGroup(),
+        ) {
+            bottomDestinations.forEach {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Tab(it, currentRoute, onSelect, Modifier.padding(horizontal = 4.dp).widthIn(max = 72.dp).fillMaxWidth().height(74.dp))
+                }
+            }
+        }
+        return
+    }
     if (ClusterStyle.isW206) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 6.dp)) {
             RowDivider()
@@ -382,6 +404,7 @@ private fun TabRail(currentRoute: String?, onSelect: (String) -> Unit) {
     Column(
         Modifier
             .fillMaxHeight()
+            .then(if (ClusterStyle.isW220) Modifier.woodRail().padding(end = 12.dp) else Modifier)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(start = 12.dp, top = 8.dp, bottom = 12.dp)
@@ -391,10 +414,10 @@ private fun TabRail(currentRoute: String?, onSelect: (String) -> Unit) {
                 when (ClusterStyle.design) {
                     ClusterDesign.W201 -> Modifier.well().padding(4.dp)
                     ClusterDesign.W204 -> Modifier.chromeBar()
-                    ClusterDesign.W206, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> Modifier
+                    ClusterDesign.W206, ClusterDesign.W220, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> Modifier
                 },
             ),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isW220) 7.dp else 3.dp),
     ) {
         bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).fillMaxWidth()) }
     }

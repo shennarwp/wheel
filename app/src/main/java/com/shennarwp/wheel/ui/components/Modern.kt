@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -102,11 +101,13 @@ fun Group(modifier: Modifier = Modifier, padding: PaddingValues = RowPadding, co
 
 /**
  * A title with what belongs to it. In the modern designs the content is on a card, below its title or, if
- * [titleOnCard], together with it. [titleModifier] is for the space around a title on the page.
+ * [titleOnCard], together with it. Those on a card are on a screen in the W220 design. [titleModifier] is for the space around a title on the page.
  */
 @Composable
 fun Section(title: String, titleModifier: Modifier = Modifier, titleOnCard: Boolean = false, content: @Composable () -> Unit) {
-    if (!ClusterStyle.isModern) {
+    if (ClusterStyle.isW220 && titleOnCard) {
+        ScreenSection(title, Modifier.padding(top = 14.dp)) { content() }
+    } else if (!ClusterStyle.isModern) {
         SectionTitle(title, titleModifier)
         content()
     } else if (titleOnCard) {

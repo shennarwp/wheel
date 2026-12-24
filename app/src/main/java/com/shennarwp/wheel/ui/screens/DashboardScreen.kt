@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -67,18 +68,26 @@ import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LargeKeyText
 import com.shennarwp.wheel.ui.components.ModernKeyText
 import com.shennarwp.wheel.ui.components.ModernTotals
+import com.shennarwp.wheel.ui.components.OnScreen
 import com.shennarwp.wheel.ui.components.PageTitle
+import com.shennarwp.wheel.ui.components.ScreenTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SideAction
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.TripTile
 import com.shennarwp.wheel.ui.components.W204DistanceDial
 import com.shennarwp.wheel.ui.components.W206DistanceDial
+import com.shennarwp.wheel.ui.components.W220DistanceDial
 import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.horizon
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.components.raised
+import com.shennarwp.wheel.ui.components.screenDivider
+import com.shennarwp.wheel.ui.components.screenGlass
+import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatTripDate
@@ -156,6 +165,42 @@ internal fun DashboardContent(
                 formatCount(allTrips.size, "trip"),
                 Modifier.padding(top = 10.dp).fillMaxWidth().then(if (landscape) Modifier.weight(1f) else Modifier),
             )
+        }
+        return
+    }
+
+    if (ClusterStyle.isW220) {
+        val control = @Composable { HomeControl(status, onStartTrip, onOpenRecording) }
+        WheelPage(
+            header = { PageTitle("Wheel") },
+            scrolls = false,
+            second = {
+                Column(Modifier.weight(1f).padding(top = if (landscape) 4.dp else 14.dp, bottom = 14.dp)) {
+                    limitHint?.let { LimitHintCard(it, Modifier.padding(bottom = 12.dp)) }
+                    Column(Modifier.weight(1f).wide().bezel()) {
+                        Column(Modifier.weight(1f).fillMaxWidth().screenGlass()) {
+                            OnScreen {
+                                ScreenTitle("Recent trips")
+                                if (trips?.isEmpty() == true) Caption(NO_TRIPS, Modifier.padding(12.dp))
+                                if (trips != null) TripRows(trips, loadRoute, onOpenTrip, Modifier.weight(1f))
+                            }
+                        }
+                        Box(Modifier.padding(top = 7.dp)) { control() }
+                    }
+                }
+            },
+        ) {
+            // Upright, the dial leaves at least half of the screen to the trips and the keys.
+            val largest = LocalConfiguration.current.screenHeightDp.dp * if (isLowScreen()) 0.33f else 0.38f
+            BoxWithConstraints(if (landscape) Modifier.weight(1f).padding(bottom = 14.dp) else Modifier.overMargins()) {
+                W220DistanceDial(
+                    last30.sumOf { it.stats?.distanceMeters ?: 0.0 },
+                    last30.size,
+                    allTrips.sumOf { it.stats?.distanceMeters ?: 0.0 },
+                    allTrips.size,
+                    if (landscape) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(minOf(maxWidth * 0.83f, largest)),
+                )
+            }
         }
         return
     }
@@ -328,9 +373,13 @@ private fun HomeControl(
             null
         },
         blanks = true,
-        knobSize = if (isLandscape()) 92.dp else 108.dp,
+        knobSize = if (isLandscape() || (ClusterStyle.isW220 && isLowScreen())) 92.dp else 108.dp,
     )
 }
+
+/** True for screens where the dial and the keys give up some height to the trips. */
+@Composable
+private fun isLowScreen() = LocalConfiguration.current.screenHeightDp < 700
 
 @Composable
 private fun Totals(allTrips: List<Trip>, last30: List<Trip>, modifier: Modifier, compact: Boolean) {
@@ -403,10 +452,13 @@ private fun TripRows(
             modifier = when {
                 index == 0 -> Modifier
                 ClusterStyle.isModern -> Modifier.padding(top = 8.dp)
+                // The first row is lit without a line below it.
+                ClusterStyle.isW220 -> if (index == 1) Modifier else Modifier.screenDivider()
                 else -> Modifier.topDivider()
             },
             divider = false,
             background = Color.Transparent,
+            isFirst = index == 0,
         )
     }
 }

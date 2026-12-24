@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
@@ -79,8 +80,8 @@ private fun Modifier.highlighted(tripId: String): Modifier {
     return drawWithContent {
         drawContent()
         // Rows without a card reach to the edges of their content, so the light goes a little beyond them.
-        val beyond = if (ClusterStyle.isModern) 0f else 8.dp.toPx()
-        val radius = if (ClusterStyle.isModern) 18.dp else 10.dp
+        val beyond = if (ClusterStyle.isModern || ClusterStyle.isW220) 0f else 8.dp.toPx()
+        val radius = if (ClusterStyle.isModern) 18.dp else if (ClusterStyle.isW220) 0.dp else 10.dp
         drawRoundRect(
             WheelColors.Accent.copy(alpha = 0.24f * highlight.strength),
             Offset(-beyond, 0f),
@@ -93,6 +94,7 @@ private fun Modifier.highlighted(tripId: String): Modifier {
 /** Trips are cards of their own in the modern designs. */
 private val TripShape = RoundedCornerShape(18.dp)
 
+/** A trip in a list. In the W220 design, the first row carries the cursor of a menu. */
 @Composable
 fun TripRow(
     trip: Trip,
@@ -102,6 +104,7 @@ fun TripRow(
     modifier: Modifier = Modifier,
     divider: Boolean = true,
     background: Color? = null,
+    isFirst: Boolean = false,
 ) {
     val route by produceState(trip.segments, trip) {
         value = trip.segments.ifEmpty { runCatching { loadRoute(trip.id) }.getOrDefault(emptyList()) }
@@ -119,6 +122,33 @@ fun TripRow(
             }
             DistanceDrums(trip.stats?.distanceMeters ?: 0.0, digits = 4, size = DrumSize.Small)
             if (!hasNarrowColumns()) Icon(WheelIcons.Chevron, contentDescription = null, Modifier.size(18.dp), WheelColors.Muted)
+        }
+        return
+    }
+    if (ClusterStyle.isW220) {
+        val face = when {
+            isFirst -> Modifier.background(ScreenBar)
+            background == null -> Modifier.background(ScreenColors.Row)
+            else -> Modifier
+        }
+        Row(
+            modifier
+                .highlighted(trip.id)
+                .fillMaxWidth()
+                .heightIn(min = 49.dp)
+                .then(face)
+                .bottomDivider(divider && !isFirst)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(start = 11.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+            Arrangement.spacedBy(8.dp),
+            Alignment.CenterVertically,
+        ) {
+            MenuCursor(isFirst)
+            Column(Modifier.weight(1f)) {
+                Text(tripTitle(trip), style = WheelType.BodyBold.onSurface(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Caption(date, color = if (isFirst) Color(0xFFDDEBF2) else ScreenColors.Muted)
+            }
+            Text(formatDistance(trip.stats?.distanceMeters ?: 0.0), style = WheelType.BodyBold.onSurface(), maxLines = 1)
         }
         return
     }
@@ -151,7 +181,7 @@ fun TripRow(
 /** The background of a list whose rows can be swiped, and of the rows, so that they match. */
 @Composable
 internal fun rowBackground(): Modifier =
-    if (ClusterStyle.isW206) Modifier.pageBackground() else Modifier.background(WheelColors.Background)
+    if (ClusterStyle.isW206 || ClusterStyle.isW220) Modifier.pageBackground() else Modifier.background(WheelColors.Background)
 
 /** A trip as one of several side by side: its route above its name, date and distance. */
 @Composable

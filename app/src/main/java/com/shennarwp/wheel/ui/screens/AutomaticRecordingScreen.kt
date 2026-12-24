@@ -48,7 +48,7 @@ import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.edgeToEdge
-import com.shennarwp.wheel.ui.components.wheelPanel
+import com.shennarwp.wheel.ui.components.sharedPanel
 import com.shennarwp.wheel.ui.formatSeconds
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
@@ -213,10 +213,11 @@ internal fun AutomaticRecordingContent(
             if (ClusterStyle.isModern) {
                 Group { timings(Modifier) }
             } else {
-                CompositionLocalProvider(LocalSharedWheelPanel provides w206) {
+                val shared = w206 || ClusterStyle.isW220
+                CompositionLocalProvider(LocalSharedWheelPanel provides shared) {
                     Row(
-                        Modifier.fillMaxWidth().then(if (w206) Modifier.wheelPanel(3) else Modifier),
-                        horizontalArrangement = Arrangement.spacedBy(if (w206) 0.dp else 12.dp),
+                        Modifier.fillMaxWidth().then(if (shared) Modifier.sharedPanel(3) else Modifier),
+                        horizontalArrangement = Arrangement.spacedBy(if (w206) 0.dp else if (shared) 4.dp else 12.dp),
                     ) { timings(Modifier.weight(1f)) }
                 }
             }
@@ -231,8 +232,8 @@ internal fun AutomaticRecordingContent(
                     val shape = RoundedCornerShape(if (w206 || ClusterStyle.isModern) 12.dp else 8.dp)
                     Text(
                         link,
-                        fontFamily = if (ClusterStyle.isW204) DisplayFont else FontFamily.Monospace,
-                        fontSize = if (ClusterStyle.isW204) 16.sp else 13.sp,
+                        fontFamily = if (ClusterStyle.isW204 || ClusterStyle.isW220) DisplayFont else FontFamily.Monospace,
+                        fontSize = if (ClusterStyle.isW204 || ClusterStyle.isW220) 16.sp else 13.sp,
                         lineHeight = 18.sp,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -312,6 +313,6 @@ private fun TimingChoice(
             position = index.toFloat() / options.lastIndex.coerceAtLeast(1),
             knobSize = 102.dp,
         )
-        Caption(label, Modifier.padding(top = 6.dp))
+        Caption(label, Modifier.padding(top = if (ClusterStyle.isW220) 14.dp else 6.dp))
     }
 }

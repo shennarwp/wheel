@@ -36,6 +36,8 @@ import com.shennarwp.wheel.ui.components.LinkLabel
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.PeriodSpeedometer
+import com.shennarwp.wheel.ui.components.RowDivider
+import com.shennarwp.wheel.ui.components.ScreenSection
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
@@ -46,6 +48,8 @@ import com.shennarwp.wheel.ui.components.WeekdayHourGrid
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WideFigure
 import com.shennarwp.wheel.ui.components.edgeToEdge
+import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatCountry
 import com.shennarwp.wheel.ui.formatDistance
@@ -127,7 +131,12 @@ internal fun StatsContent(
             }
         },
     ) {
-        PeriodSpeeds(trips, period, thresholds, Modifier.padding(top = 16.dp))
+        val dial = when {
+            !ClusterStyle.isW220 -> Modifier.padding(top = 16.dp)
+            isLandscape() -> Modifier.padding(top = 14.dp)
+            else -> Modifier.padding(top = 10.dp).overMargins()
+        }
+        PeriodSpeeds(trips, period, thresholds, dial)
         if (allTrips != null && trips.isEmpty()) {
             Caption(
                 if (allTrips.isEmpty()) "Your statistics appear here after the first trip." else "No trips in this period.",
@@ -177,6 +186,19 @@ private fun StartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>, onO
     val openLongest = { onOpenTrip(longest.id) }
     if (ClusterStyle.isModern) {
         ModernStartTimes(trips, byWeekdayAndHour, longest, openLongest)
+        return
+    }
+    if (ClusterStyle.isW220) {
+        ScreenSection("Start time", Modifier.padding(top = 14.dp)) {
+            StartHourDial(List(24) { hour -> byWeekdayAndHour.sumOf { it[hour] } }, Modifier.padding(top = 5.dp))
+            RowDivider(Modifier.padding(vertical = 5.dp))
+            Row(Modifier.fillMaxWidth().padding(bottom = 3.dp), Arrangement.spacedBy(10.dp)) {
+                val stats = trips.mapNotNull { it.stats }
+                LabeledFigure("Median trip", formatDistance(median(stats.map { it.distanceMeters })), Modifier.weight(1f))
+                LabeledFigure("Median time", formatDuration(median(stats.map { it.durationSeconds })), Modifier.weight(1f))
+                LabeledFigure("Longest", formatDistance(longest.meters), Modifier.weight(1f), openLongest)
+            }
+        }
         return
     }
     SectionTitle("Start time", Modifier.padding(top = 18.dp, bottom = 8.dp))

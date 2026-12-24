@@ -73,7 +73,7 @@ import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.edgeToEdge
-import com.shennarwp.wheel.ui.components.wheelPanel
+import com.shennarwp.wheel.ui.components.sharedPanel
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatSeconds
 import com.shennarwp.wheel.ui.formatVehicleName
@@ -183,6 +183,7 @@ internal fun SettingsContent(
                     ClusterDesign.W201 -> "Classic dials with a rolling odometer"
                     ClusterDesign.W204 -> "Silver rings and a display"
                     ClusterDesign.W206 -> "Digital dials over a blue horizon"
+                    ClusterDesign.W220 -> "Segment dials and wood"
                     ClusterDesign.LIGHT_BLUE -> "Modern and bright, with blue accents"
                     ClusterDesign.DARK_GREEN -> "Modern and dark, with green accents"
                 },
@@ -206,9 +207,9 @@ internal fun SettingsContent(
                     if (thresholds.isNotEmpty()) ThresholdBar(thresholds, ::plainNumber, ::stepThreshold, onThresholdStep)
                 }
             } else {
-                val sharesPanel = ClusterStyle.isW206 && thresholds.size == 4
+                val sharesPanel = (ClusterStyle.isW206 || ClusterStyle.isW220) && thresholds.size == 4
                 FlowRow(
-                    Modifier.fillMaxWidth().then(if (sharesPanel) Modifier.wheelPanel(4) else Modifier),
+                    Modifier.fillMaxWidth().then(if (sharesPanel) Modifier.sharedPanel(4) else Modifier),
                     horizontalArrangement = if (thresholds.size % 4 == 0) Arrangement.SpaceBetween else Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     maxItemsInEachRow = 4,
@@ -342,7 +343,7 @@ private fun lookupSummary(incomplete: Int?, lookup: TripLookup?): String {
 
 private val ClusterDesign.label: String
     get() = when (this) {
-        ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W206 -> name
+        ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W206, ClusterDesign.W220 -> name
         ClusterDesign.LIGHT_BLUE -> "Light blue"
         ClusterDesign.DARK_GREEN -> "Dark green"
     }

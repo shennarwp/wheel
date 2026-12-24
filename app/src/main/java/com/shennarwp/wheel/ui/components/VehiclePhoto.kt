@@ -59,6 +59,7 @@ private class Scene(@param:DrawableRes val car: Int, edge: Long, middle: Long, g
 private val W201Scene = Scene(R.drawable.car_w201, 0xFF131516, 0xFF24282A, 0xFF6A6F72, 199.84f)
 private val W204Scene = Scene(R.drawable.car_w204, 0xFF0A0B0C, 0xFF2C3033, 0xFF8C9194, 201.56f)
 private val W206Scene = Scene(R.drawable.car_w206, 0xFF040A17, 0xFF17499C, 0xFF8CC2FF, 201.65f)
+private val W220Scene = Scene(R.drawable.car_w220, 0xFF0B0B0C, 0xFF3A2417, 0xFFB8743C, 197.65f)
 private val LightBlueScene = Scene(R.drawable.car_light_blue, 0xFFDFEAFE, 0xFFDFEAFE, 0xFF86AFFB, 201.65f)
 private val DarkGreenScene = Scene(R.drawable.car_dark_green, 0xFF1E2223, 0xFF26352A, 0xFF50744B, 201.65f)
 
@@ -69,6 +70,7 @@ fun DefaultVehiclePicture(modifier: Modifier = Modifier) {
         ClusterDesign.W201 -> W201Scene
         ClusterDesign.W204 -> W204Scene
         ClusterDesign.W206 -> W206Scene
+        ClusterDesign.W220 -> W220Scene
         ClusterDesign.LIGHT_BLUE -> LightBlueScene
         ClusterDesign.DARK_GREEN -> DarkGreenScene
     }

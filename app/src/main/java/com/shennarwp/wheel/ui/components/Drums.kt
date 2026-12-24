@@ -3,6 +3,7 @@ package com.shennarwp.wheel.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +57,10 @@ fun DistanceDrums(meters: Double, digits: Int, size: DrumSize, modifier: Modifie
     val description = String.format(Locale.ROOT, "%.1f km", tenths / 10.0)
     if (ClusterStyle.isW204) {
         Readout(description, if (size == DrumSize.Small) 18f else 24f, description, modifier)
+        return
+    }
+    if (ClusterStyle.isW220) {
+        MatrixReadout(description, if (size == DrumSize.Small) 20f else 24f, modifier.padding(2.dp))
         return
     }
     if (ClusterStyle.isW206) {
@@ -181,6 +186,7 @@ internal fun InstrumentScope.drums(
  * the neighbouring values, null at either end of the range. In the W204 design it is a rotary knob [knobSize] wide,
  * whose mark stands at [position] between 0 and 1, and its left and right halves can be tapped.
  * The W206 and modern designs have arrows instead: up for the next value and down for the previous one.
+ * The W220 design has them side by side: the right half raises the value and the left half lowers it.
  */
 @Composable
 fun Thumbwheel(
@@ -198,6 +204,8 @@ fun Thumbwheel(
     knobSize: Dp = 82.dp,
 ) {
     val w204 = ClusterStyle.isW204
+    val w220 = ClusterStyle.isW220
+    val besideEachOther = w204 || w220
     val hasArrows = ClusterStyle.isW206 || ClusterStyle.isModern
     val isFramed = !LocalSharedWheelPanel.current
     val measurer: TextMeasurer = rememberTextMeasurer()
@@ -231,10 +239,10 @@ fun Thumbwheel(
                     }
                 }
             }
-            .pointerInput(w204, hasArrows) {
+            .pointerInput(besideEachOther, hasArrows) {
                 detectTapGestures {
                     val before = when {
-                        w204 -> it.x < this.size.width / 2f
+                        besideEachOther -> it.x < this.size.width / 2f
                         hasArrows -> it.y > this.size.height / 2f
                         else -> it.y < this.size.height / 2f
                     }
@@ -267,6 +275,18 @@ fun Thumbwheel(
             inset((size.width - size.minDimension) / 2f, (size.height - size.minDimension) / 2f) {
                 InstrumentScope(this, measurer, 1.dp.toPx()).rotaryKnob(side, current, side * 0.25f, position)
             }
+            return@Canvas
+        }
+        if (w220) {
+            InstrumentScope(this, measurer, 1.dp.toPx()).arrowKeys(
+                size.width / 1.dp.toPx(),
+                size.height / 1.dp.toPx(),
+                current,
+                textSize * 1.15f,
+                canRaise = next != null,
+                canLower = previous != null,
+                isFramed,
+            )
             return@Canvas
         }
         if (hasArrows) {

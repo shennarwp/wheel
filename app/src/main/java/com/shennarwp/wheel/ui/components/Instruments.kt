@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import com.shennarwp.wheel.ui.theme.Arimo
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.DialFont
 import com.shennarwp.wheel.ui.theme.DialUnitFont
@@ -104,13 +106,17 @@ internal enum class Lettering(val scale: Float, val digitCentre: Float, val feat
     /** Dials and figures of the W206. */
     Wide(1f, 0.344f, "tnum"),
 
-    /** Dot matrix display of the W204. */
+    /** Charts on a screen of the W220. */
+    Screen(1f, 0.36f, "tnum", hasBold = true),
+
+    /** Dot matrix display of the W204 and the W220. */
     Display(1f, 0.38f, "\"kern\" 0"),
     ;
 
     val family: FontFamily
         get() = when (this) {
             Text -> TextFont
+            Screen -> Arimo
             Gauge -> GaugeFont
             Scale -> DialFont
             Unit -> DialUnitFont
@@ -258,7 +264,7 @@ internal class InstrumentScope(
         )
     }
 
-    /** Draws text with its baseline at [baseline]. [align] is 0 for left, 0.5 for centred and 1 for right. A [halo] sets it off from the lines behind it. */
+    /** Draws text with its baseline at [baseline]. [align] is 0 for left, 0.5 for centred and 1 for right. A [halo] sets it off from the lines behind it, and a [glow] makes it shine. */
     fun label(
         text: String,
         x: Float,
@@ -270,11 +276,12 @@ internal class InstrumentScope(
         lettering: Lettering = this.lettering,
         halo: Color? = null,
         weight: FontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        glow: Shadow? = null,
     ) {
         val layout = measure(text, size, weight, color, lettering)
         val topLeft = Offset(x * unit - layout.size.width * align, baseline * unit - layout.firstBaseline)
         if (halo != null) draw.drawText(layout, halo, topLeft, drawStyle = Stroke(3f * unit, join = StrokeJoin.Round))
-        draw.drawText(layout, color, topLeft, drawStyle = Fill)
+        draw.drawText(layout, color, topLeft, shadow = glow, drawStyle = Fill)
     }
 
     /** A scale number centred on a point of the dial. */
@@ -292,6 +299,8 @@ internal class InstrumentScope(
         label(text, center.x / unit, center.y / unit + size * lettering.digitCentre, size, lettering = lettering, halo = halo)
     }
 
+    fun textWidth(text: String, size: Float): Float = measure(text, size, FontWeight.Medium, color = Color.Black, lettering).size.width / unit
+
     fun fitTextSize(text: String, size: Float, maxWidth: Float, lettering: Lettering = this.lettering): Float {
         val width = measure(text, size, FontWeight.Bold, color = Color.Black, lettering).size.width / unit
         return if (width <= maxWidth) size else size * maxWidth / width
@@ -308,8 +317,9 @@ internal fun Instrument(
     onDraw: InstrumentScope.() -> Unit,
 ) {
     val measurer = rememberTextMeasurer(cacheSize = 32)
+    val lettering = if (LocalOnScreen.current) Lettering.Screen else Lettering.Text
     Canvas(modifier.aspectRatio(aspectRatio).clearAndSetSemantics { contentDescription = description }) {
-        InstrumentScope(this, measurer, size.width / units).onDraw()
+        InstrumentScope(this, measurer, size.width / units, lettering).onDraw()
     }
 }
 
@@ -568,6 +578,10 @@ fun PeriodSpeedometer(
         )
         return
     }
+    if (ClusterStyle.isW220) {
+        W220PeriodSpeedometer(averageKmh, maximumKmh, totalMeters, trips, thresholdsKmh, description, modifier)
+        return
+    }
     if (ClusterStyle.isW206) {
         W206PeriodSpeedometer(averageKmh, maximumKmh, totalMeters, "$trips $tripsLabel", thresholdsKmh, description, modifier)
         return
@@ -718,6 +732,10 @@ fun TripSpeedDial(averageKmh: Double, maximumKmh: Double, replayKmh: Double?, mo
         ModernTripSpeedDial(scale, averageKmh, maximumKmh, replayKmh, description, modifier)
         return
     }
+    if (ClusterStyle.isW220) {
+        W220TripSpeedDial(scale, averageKmh, maximumKmh, replayKmh, description, modifier)
+        return
+    }
     if (ClusterStyle.isW206) {
         W206TripSpeedDial(scale, averageKmh, maximumKmh, replayKmh, description, modifier)
         return
@@ -749,6 +767,10 @@ fun StartHourDial(tripsByHour: List<Int>, modifier: Modifier = Modifier) {
     }
     if (ClusterStyle.isModern) {
         ModernStartHourDial(tripsByHour, busiest, description, modifier)
+        return
+    }
+    if (ClusterStyle.isW220) {
+        W220StartHours(tripsByHour, busiest, description, modifier)
         return
     }
     if (ClusterStyle.isW206) {

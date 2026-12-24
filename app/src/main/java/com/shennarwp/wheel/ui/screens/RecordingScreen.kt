@@ -14,9 +14,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -67,20 +70,26 @@ import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.recording.RecordingStatus
 import com.shennarwp.wheel.ui.components.BackKey
+import com.shennarwp.wheel.ui.components.COMPACT_UNITS
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.CompactSpeedometer
 import com.shennarwp.wheel.ui.components.ControlBar
+import com.shennarwp.wheel.ui.components.DRIVE_UNITS
 import com.shennarwp.wheel.ui.components.DisplayText
 import com.shennarwp.wheel.ui.components.DistanceDrums
+import com.shennarwp.wheel.ui.components.DriveFigures
 import com.shennarwp.wheel.ui.components.DrumSize
 import com.shennarwp.wheel.ui.components.ElapsedDial
 import com.shennarwp.wheel.ui.components.ElevationDial
 import com.shennarwp.wheel.ui.components.FigureStack
+import com.shennarwp.wheel.ui.components.HoodLamp
+import com.shennarwp.wheel.ui.components.Key
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.Lamp
+import com.shennarwp.wheel.ui.components.LampKey
 import com.shennarwp.wheel.ui.components.LampStrip
 import com.shennarwp.wheel.ui.components.LampTone
 import com.shennarwp.wheel.ui.components.LargeKeyText
@@ -88,20 +97,31 @@ import com.shennarwp.wheel.ui.components.LimitSign
 import com.shennarwp.wheel.ui.components.LiveMap
 import com.shennarwp.wheel.ui.components.LocalBacklight
 import com.shennarwp.wheel.ui.components.LocalNeedleSweep
+import com.shennarwp.wheel.ui.components.MapBar
 import com.shennarwp.wheel.ui.components.MapField
 import com.shennarwp.wheel.ui.components.NEEDLE_SWEEP_MS
+import com.shennarwp.wheel.ui.components.SPEEDOMETER_UNITS
 import com.shennarwp.wheel.ui.components.SideAction
 import com.shennarwp.wheel.ui.components.SmallKeyText
 import com.shennarwp.wheel.ui.components.SpeedHeader
 import com.shennarwp.wheel.ui.components.Speedometer
 import com.shennarwp.wheel.ui.components.StackedKey
+import com.shennarwp.wheel.ui.components.StopTriangle
 import com.shennarwp.wheel.ui.components.W204CompactSpeedometer
 import com.shennarwp.wheel.ui.components.W206SpeedDial
+import com.shennarwp.wheel.ui.components.W220CompactSpeedometer
+import com.shennarwp.wheel.ui.components.W220DrivePanel
+import com.shennarwp.wheel.ui.components.W220Gauges
+import com.shennarwp.wheel.ui.components.W220Speedometer
 import com.shennarwp.wheel.ui.components.WideFigure
+import com.shennarwp.wheel.ui.components.WithHoodLamps
+import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.horizon
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.pageBackground
+import com.shennarwp.wheel.ui.components.woodConsole
+import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
@@ -337,6 +357,12 @@ private fun RecordingPage(
         )
         return
     }
+    if (ClusterStyle.isW220) {
+        W220RecordingPage(
+            status, setup, hasGps, distance, elapsed, limitKmh, message, showMap && status.isRecording, { showMap = !showMap }, onStart, onStop, onBack,
+        )
+        return
+    }
     if (ClusterStyle.isW206) {
         W206RecordingPage(
             status, setup, hasGps, distance, elapsed, limitKmh, message, showMap && status.isRecording, { showMap = !showMap }, onStart, onStop, onBack,
@@ -564,6 +590,105 @@ private fun W206RecordingPage(
                 footer()
             }
         }
+    }
+}
+
+/** The W220 recording page: all dials under one hood, or the map in its frame above a low hood. */
+@Composable
+private fun W220RecordingPage(
+    status: RecordingStatus,
+    setup: DialSetup,
+    hasGps: Boolean,
+    distance: Double,
+    elapsed: Long,
+    limitKmh: Int?,
+    message: String?,
+    showsMap: Boolean,
+    onToggleMap: () -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val landscape = isLandscape()
+    val elevation = status.elevationMeters?.takeIf { hasGps }?.let { "elevation ${it.roundToInt()} m" }
+    val figures = DriveFigures(
+        speedKmh = if (hasGps) status.liveSpeedKmh else 0.0,
+        tripMeters = distance,
+        odometerKm = setup.odometerKm?.plus(distance / 1_000.0),
+        thresholdsKmh = setup.thresholds.thresholdsKmh,
+        limitKmh = limitKmh,
+        accuracyMeters = status.accuracyMeters?.takeIf { hasGps },
+        elapsedSeconds = elapsed,
+        elapsedText = formatDuration(elapsed.toDouble()),
+        note = listOfNotNull(startedBy(status.triggerSource), elevation).joinToString(", ").takeIf { status.isRecording },
+    )
+    val lamps = if (status.isRecording) {
+        listOf(
+            HoodLamp(recordingLabel(status), WheelIcons.Record, WheelColors.Red),
+            HoodLamp(gpsLabel(hasGps), WheelIcons.Gps, if (hasGps) WheelColors.Green else WheelColors.Warning),
+        )
+    } else {
+        emptyList()
+    }
+    val map = @Composable { modifier: Modifier ->
+        LiveMap(status.liveSegments, modifier.bezel()) {
+            MapBar(formatDistance(distance), figures.elapsedText)
+        }
+    }
+    val compactDial = @Composable { modifier: Modifier ->
+        WithHoodLamps(COMPACT_UNITS, 120f, lamps, modifier) { W220CompactSpeedometer(figures, it) }
+    }
+    val error = @Composable { if (message != null) Caption(message, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), WheelColors.RedInk) }
+    val keys = @Composable { W220RecordingKeys(status, showsMap, onToggleMap, onStart, onStop) }
+
+    Box(Modifier.fillMaxSize().pageBackground()) {
+        if (landscape) {
+            Row(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
+                Arrangement.spacedBy(20.dp),
+            ) {
+                val left = Modifier.weight(1f).fillMaxHeight()
+                if (showsMap) map(left) else WithHoodLamps(SPEEDOMETER_UNITS, 77f, lamps, left) { W220Speedometer(figures, it) }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    if (!status.isRecording) Box(Modifier.padding(bottom = 10.dp)) { BackKey(onBack) }
+                    error()
+                    val right = Modifier.weight(1f).fillMaxWidth()
+                    if (showsMap) compactDial(right) else W220Gauges(figures, right)
+                    Box(Modifier.padding(top = 12.dp)) { keys() }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                if (!status.isRecording) Box(Modifier.padding(start = 20.dp, top = 8.dp)) { BackKey(onBack) }
+                error()
+                if (showsMap) {
+                    map(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp).padding(top = 10.dp, bottom = 14.dp))
+                    compactDial(Modifier.fillMaxWidth().aspectRatio(390f / COMPACT_UNITS))
+                } else {
+                    val dials = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)
+                    WithHoodLamps(DRIVE_UNITS, 77f, lamps, dials) { W220DrivePanel(figures, it) }
+                }
+                Box(Modifier.fillMaxWidth().woodConsole().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 15.dp, bottom = 16.dp)) { keys() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun W220RecordingKeys(status: RecordingStatus, showsMap: Boolean, onToggleMap: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
+    if (!status.isRecording) {
+        Key(onStart, Modifier.fillMaxWidth().height(62.dp)) {
+            Icon(WheelIcons.Play, contentDescription = null, Modifier.size(22.dp), WheelColors.Accent)
+            Spacer(Modifier.width(10.dp))
+            Text("Start trip", style = LargeKeyText.copy(fontSize = 20.sp))
+        }
+        return
+    }
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        val key = Modifier.size(78.dp, 82.dp)
+        LampKey("Dials", WheelIcons.Dial, !showsMap, { if (showsMap) onToggleMap() }, key)
+        StopTriangle(if (status.isFinalizing) "Saving" else "Stop trip", enabled = !status.isFinalizing, onClick = onStop)
+        LampKey("Map", WheelIcons.Map, showsMap, { if (!showsMap) onToggleMap() }, key)
     }
 }
 

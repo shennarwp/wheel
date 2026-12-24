@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,13 +45,16 @@ import com.shennarwp.wheel.ui.components.DefaultVehiclePicture
 import com.shennarwp.wheel.ui.components.KeyColumn
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.LocalSharedWheelPanel
 import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.VehiclePhoto
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.WheelTextField
+import com.shennarwp.wheel.ui.components.sharedPanel
 import com.shennarwp.wheel.ui.components.well
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -223,7 +227,7 @@ internal fun VehicleEditContent(
                 Column {
                     Caption("Odometer, km", Modifier.padding(bottom = 6.dp))
                     OdometerWheels(odometer, onChange = { change -> odometer = change(odometer) })
-                    Caption("New trips are added automatically. Imported trips are not.", Modifier.padding(top = 8.dp))
+                    Caption("New trips are added automatically. Imported trips are not.", Modifier.padding(top = if (ClusterStyle.isW220) 16.dp else 8.dp))
                 }
                 WheelTextField("Notes", notes, { notes = it }, placeholder = "Add a note", singleLine = false)
             }
@@ -293,28 +297,31 @@ internal fun VehicleEditContent(
 @Composable
 private fun OdometerWheels(km: Long, onChange: ((Long) -> Long) -> Unit) {
     val digits = km.toString().padStart(ODOMETER_DIGITS, '0')
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        digits.forEachIndexed { index, char ->
-            val digit = char.digitToInt()
-            Thumbwheel(
-                description = "Odometer digit ${index + 1}",
-                previous = ((digit + 9) % 10).toString(),
-                current = digit.toString(),
-                next = ((digit + 1) % 10).toString(),
-                onStep = { direction ->
-                    onChange { value ->
-                        val latest = value.toString().padStart(ODOMETER_DIGITS, '0').toCharArray()
-                        latest[index] = '0' + (latest[index].digitToInt() + 10 + direction) % 10
-                        String(latest).toLong()
-                    }
-                },
-                modifier = Modifier.weight(1f),
-                width = 54.dp,
-                textSize = 26f,
-                sideTextSize = 18f,
-                position = digit / 9f,
-                knobSize = 54.dp,
-            )
+    val frame = if (ClusterStyle.isW220) Modifier.sharedPanel(ODOMETER_DIGITS) else Modifier
+    CompositionLocalProvider(LocalSharedWheelPanel provides ClusterStyle.isW220) {
+        Row(frame.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isW220) 3.dp else 5.dp)) {
+            digits.forEachIndexed { index, char ->
+                val digit = char.digitToInt()
+                Thumbwheel(
+                    description = "Odometer digit ${index + 1}",
+                    previous = ((digit + 9) % 10).toString(),
+                    current = digit.toString(),
+                    next = ((digit + 1) % 10).toString(),
+                    onStep = { direction ->
+                        onChange { value ->
+                            val latest = value.toString().padStart(ODOMETER_DIGITS, '0').toCharArray()
+                            latest[index] = '0' + (latest[index].digitToInt() + 10 + direction) % 10
+                            String(latest).toLong()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    width = 54.dp,
+                    textSize = 26f,
+                    sideTextSize = 18f,
+                    position = digit / 9f,
+                    knobSize = 54.dp,
+                )
+            }
         }
     }
 }

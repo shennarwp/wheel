@@ -1,8 +1,5 @@
 package com.shennarwp.wheel.ui.theme
 
-import androidx.core.view.WindowCompat
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.runtime.SideEffect
 import android.view.Window
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -12,56 +9,59 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.shennarwp.wheel.R
 
 /** Colours of the designs. The instrument clusters are dark only, like the dashboards they are modelled on. */
 object WheelColors {
-    val Background by ByDesign(Color(0xFF0C0D0E), Color(0xFF1C1E20), Color(0xFF040A17), Color(0xFFFFFBF5), Color(0xFF0B0D0E))
-    val Panel by ByDesign(Color(0xFF131516), Color(0xFF202326), Color(0xFF0A1328), Color(0xFFFFFEFB), Color(0xFF16191A))
-    val PanelBorder by ByDesign(Color(0xFF34383A), Color(0xFF3A3E41), Color(0xFF2C3850), Color(0xFFE3E7EF), Color(0xFF2B3031))
-    val Tile by ByDesign(Color(0xFF17191B), Color(0xFF0A0B0C), Color(0xFF06112A), Color(0xFFF2EFE7), Color(0xFF23292A))
-    val Well by ByDesign(Color(0xFF030404), Color(0xFF050506), Color(0xFF03060C), Color(0xFFEDF1F8), Color(0xFF1F2425))
-    val WellBorder by ByDesign(Color(0xFF6A6F72), Color(0xFF5A5F63), Color(0xFF4A566A), Color(0xFFB4BFD3), Color(0xFF4A5355))
-    val Strip by ByDesign(Color(0xFF050606), Color(0xFF070809), Color(0xFF03060C), Color(0xFFFFFEFB), Color(0xFF16191A))
-    val Divider by ByDesign(Color(0xFF2A2D2F), Color(0xFF35383B), Color(0xFF2A3B57), Color(0xFFE3E7EF), Color(0xFF2B3031))
-    val Lamp by ByDesign(Color(0xFF191B1D), Color.Transparent, Color.Transparent, Color(0xFFDCE5F2), Color(0xFF2C3233))
-    val Track by ByDesign(Color(0xFF1B1E20), Color(0xFF2C3033), Color(0xFF1B2C4A), Color(0xFFDCE5F2), Color(0xFF2C3233))
+    val Background by ByDesign(Color(0xFF0C0D0E), Color(0xFF1C1E20), Color(0xFF040A17), Color(0xFF1E1F20), Color(0xFFFFFBF5), Color(0xFF0B0D0E))
+    val Panel by ByDesign(Color(0xFF131516), Color(0xFF202326), Color(0xFF0A1328), Color(0xFF1C1D1E), Color(0xFFFFFEFB), Color(0xFF16191A))
+    val PanelBorder by ByDesign(Color(0xFF34383A), Color(0xFF3A3E41), Color(0xFF2C3850), Color(0xFF414345), Color(0xFFE3E7EF), Color(0xFF2B3031))
+    val Tile by ByDesign(Color(0xFF17191B), Color(0xFF0A0B0C), Color(0xFF06112A), Color(0xFF2C3030), Color(0xFFF2EFE7), Color(0xFF23292A))
+    val Well by ByDesign(Color(0xFF030404), Color(0xFF050506), Color(0xFF03060C), Color(0xFF080808), Color(0xFFEDF1F8), Color(0xFF1F2425))
+    val WellBorder by ByDesign(Color(0xFF6A6F72), Color(0xFF5A5F63), Color(0xFF4A566A), Color(0xFF56585A), Color(0xFFB4BFD3), Color(0xFF4A5355))
+    val Strip by ByDesign(Color(0xFF050606), Color(0xFF070809), Color(0xFF03060C), Color(0xFF080808), Color(0xFFFFFEFB), Color(0xFF16191A))
+    val Divider by ByDesign(Color(0xFF2A2D2F), Color(0xFF35383B), Color(0xFF2A3B57), Color(0xFF343536), Color(0xFFE3E7EF), Color(0xFF2B3031))
+    val Lamp by ByDesign(Color(0xFF191B1D), Color.Transparent, Color.Transparent, Color.Transparent, Color(0xFFDCE5F2), Color(0xFF2C3233))
+    val Track by ByDesign(Color(0xFF1B1E20), Color(0xFF2C3033), Color(0xFF1B2C4A), Color(0xFF3A3C3E), Color(0xFFDCE5F2), Color(0xFF2C3233))
     val Hub = Color(0xFF2B2E30)
     val HubBorder = Color(0xFF3E4244)
 
-    val Ink by ByDesign(Color(0xFFF4F3EE), Color(0xFFF2F2EE), Color(0xFFFFFFFF), Color(0xFF0B1530), Color(0xFFF2F2EA))
-    val Muted by ByDesign(Color(0xFFA9ADAC), Color(0xFFA7AAAC), Color(0xFFAAB8CC), Color(0xFF55607A), Color(0xFFAEB4B1))
-    val WheelInk by ByDesign(Color(0xFFC9CDCC), Color(0xFFC9CDCC), Color(0xFFC9CDCC), Color(0xFF55607A), Color(0xFFAEB4B1))
-    val Placeholder by ByDesign(Color(0xFF7D8280), Color(0xFF7D8280), Color(0xFF7D8280), Color(0xFF6A748C), Color(0xFF8D9491))
+    val Ink by ByDesign(Color(0xFFF4F3EE), Color(0xFFF2F2EE), Color(0xFFFFFFFF), Color(0xFFFBF0D9), Color(0xFF0B1530), Color(0xFFF2F2EA))
+    val Muted by ByDesign(Color(0xFFA9ADAC), Color(0xFFA7AAAC), Color(0xFFAAB8CC), Color(0xFFB3AFA8), Color(0xFF55607A), Color(0xFFAEB4B1))
+    val WheelInk by ByDesign(Color(0xFFC9CDCC), Color(0xFFC9CDCC), Color(0xFFC9CDCC), Color(0xFFDDD6C8), Color(0xFF55607A), Color(0xFFAEB4B1))
+    val Placeholder by ByDesign(Color(0xFF7D8280), Color(0xFF7D8280), Color(0xFF7D8280), Color(0xFF85817A), Color(0xFF6A748C), Color(0xFF8D9491))
 
-    val Accent by ByDesign(Color(0xFFFF9F1C), Color(0xFFFF8A1E), Color(0xFF4C9DFF), Color(0xFF0B57F5), Color(0xFF96CF86))
-    val WarningDim by ByDesign(Color(0xFF2A1E0B), Color.Transparent, Color.Transparent, Color(0xFFFFE9C2), Color(0xFF3A2D14))
+    val Accent by ByDesign(Color(0xFFFF9F1C), Color(0xFFFF8A1E), Color(0xFF4C9DFF), Color(0xFFFF9417), Color(0xFF0B57F5), Color(0xFF96CF86))
+    val WarningDim by ByDesign(Color(0xFF2A1E0B), Color.Transparent, Color.Transparent, Color.Transparent, Color(0xFFFFE9C2), Color(0xFF3A2D14))
     /** Something is missing or needs attention. */
-    val Warning by ByDesign(Color(0xFFFF9F1C), Color(0xFFFF8A1E), Color(0xFFFFB340), Color(0xFF8A4B00), Color(0xFFFFC266))
+    val Warning by ByDesign(Color(0xFFFF9F1C), Color(0xFFFF8A1E), Color(0xFFFFB340), Color(0xFFFFAE4A), Color(0xFF8A4B00), Color(0xFFFFC266))
 
     /** Routes on maps, and lines in charts. */
-    val Route by ByDesign(Color(0xFFFF9F1C), Color(0xFFFF8A1E), Color(0xFF8CC2FF), Color(0xFF0B57F5), Color(0xFF96CF86))
-    val OnAccent by ByDesign(Color(0xFF171003), Color(0xFF171003), Color.White, Color.White)
-    val Green by ByDesign(Color(0xFF7FD08A), Color(0xFF6FD08A), Color(0xFF4BE05A), Color(0xFF146C2E), Color(0xFF96CF86))
-    val GreenDim by ByDesign(Color(0xFF10231A), Color.Transparent, Color.Transparent, Color(0xFFDDF3E0), Color(0xFF1F2E22))
-    val Red by ByDesign(Color(0xFFFF6B52), Color(0xFFFF5A4A), Color(0xFFFF6079), Color(0xFFC5221F), Color(0xFFFF8A80))
-    val RedDim by ByDesign(Color(0xFF2B100B), Color.Transparent, Color.Transparent, Color(0xFFFBE2E0), Color(0xFF3B1F1D))
-    val RedInk by ByDesign(Color(0xFFFF7A63), Color(0xFFFF5A4A), Color(0xFFFF6079), Color(0xFFC5221F), Color(0xFFFF8A80))
+    val Route by ByDesign(Color(0xFFFF9F1C), Color(0xFFFF8A1E), Color(0xFF8CC2FF), Color(0xFFEA4A3C), Color(0xFF0B57F5), Color(0xFF96CF86))
+    val OnAccent by ByDesign(Color(0xFF171003), Color(0xFF171003), Color.White, Color(0xFF171003), Color.White)
+    val Green by ByDesign(Color(0xFF7FD08A), Color(0xFF6FD08A), Color(0xFF4BE05A), Color(0xFF5FD16F), Color(0xFF146C2E), Color(0xFF96CF86))
+    val GreenDim by ByDesign(Color(0xFF10231A), Color.Transparent, Color.Transparent, Color.Transparent, Color(0xFFDDF3E0), Color(0xFF1F2E22))
+    val Red by ByDesign(Color(0xFFFF6B52), Color(0xFFFF5A4A), Color(0xFFFF6079), Color(0xFFFF4136), Color(0xFFC5221F), Color(0xFFFF8A80))
+    val RedDim by ByDesign(Color(0xFF2B100B), Color.Transparent, Color.Transparent, Color.Transparent, Color(0xFFFBE2E0), Color(0xFF3B1F1D))
+    val RedInk by ByDesign(Color(0xFFFF7A63), Color(0xFFFF5A4A), Color(0xFFFF6079), Color(0xFFFF7A6E), Color(0xFFC5221F), Color(0xFFFF8A80))
     val RedZone = Color(0xFFE5482F)
-    val Yellow by ByDesign(Color(0xFFF2C62E), Color(0xFFFF8A1E), Color(0xFFFF3355), Color(0xFF0B57F5), Color(0xFF96CF86))
+    val Yellow by ByDesign(Color(0xFFF2C62E), Color(0xFFFF8A1E), Color(0xFFFF3355), Color(0xFFFF9417), Color(0xFF0B57F5), Color(0xFF96CF86))
 }
 
 /** Colours that only the modern designs have. */
 internal object ModernColors {
-    private fun byPalette(lightBlue: Long, darkGreen: Long) = Color(lightBlue).let { ByDesign(it, it, it, it, Color(darkGreen)) }
+    private fun byPalette(lightBlue: Long, darkGreen: Long) = Color(lightBlue).let { ByDesign(it, it, it, it, it, Color(darkGreen)) }
 
     /** Behind white text: the main keys and the selected part of a selector. */
     val Filled by byPalette(0xFF0B57F5, 0xFF50744B)
@@ -80,13 +80,13 @@ internal object ModernColors {
     private val greenScale = colors(0xFF36532F, 0xFF4B7343, 0xFF64935A, 0xFF7EB470, 0xFFA5DE94)
 
     /** From the lowest speed range to the highest. */
-    val Speeds by ByDesign(blueScale, blueScale, blueScale, blueScale, greenScale)
+    val Speeds by ByDesign(blueScale, blueScale, blueScale, blueScale, blueScale, greenScale)
 
     private val blueHeat = colors(0xFFEDF1F8, 0xFFCFE0FE, 0xFFB4CEFD, 0xFF86AFFB, 0xFF5A90F9, 0xFF0B57F5)
     private val greenHeat = colors(0xFF1F2425, 0xFF2A3C2B, 0xFF36532F, 0xFF4B7343, 0xFF64935A, 0xFF96CF86)
 
     /** From no trips to the most. */
-    val Heat by ByDesign(blueHeat, blueHeat, blueHeat, blueHeat, greenHeat)
+    val Heat by ByDesign(blueHeat, blueHeat, blueHeat, blueHeat, blueHeat, greenHeat)
 
     private fun colors(vararg values: Long) = values.map { Color(it) }
 }
@@ -120,6 +120,12 @@ private val Saira = FontFamily(
 /** The wide slanted figures of the W206. */
 val FigureFont = FontFamily(Font(R.font.saira_expanded_medium_italic))
 
+private val Jost = FontFamily(
+    Font(R.font.jost_regular, FontWeight.Normal),
+    Font(R.font.jost_medium, FontWeight.Medium),
+    Font(R.font.jost_semibold, FontWeight.Bold),
+)
+
 private val GoogleSans = FontFamily(
     Font(R.font.google_sans_regular, FontWeight.Normal),
     Font(R.font.google_sans_medium, FontWeight.Medium),
@@ -127,13 +133,14 @@ private val GoogleSans = FontFamily(
     Font(R.font.google_sans_bold, FontWeight.Bold),
 )
 
-val TextFont by ByDesign(Arimo, Barlow, Saira, GoogleSans)
+val TextFont by ByDesign(Arimo, Barlow, Saira, Jost, GoogleSans)
 
 object WheelType {
     private val styles by ByDesign(
         WheelTextStyles(Arimo),
         WheelTextStyles(Barlow),
         WheelTextStyles(Saira, FontWeight.Medium),
+        JostTextStyles,
         ModernTextStyles,
     )
 
@@ -170,6 +177,20 @@ private open class WheelTextStyles(private val family: FontFamily, titleWeight: 
     open val rowBold = style(15.sp, 20.sp, FontWeight.Bold)
     open val caption = style(14.sp, 20.sp)
     open val lamp = style(13.sp, 16.sp)
+}
+
+/** The W220 sets titles in a medium weight, which is also the bold of its rows. */
+private object JostTextStyles : WheelTextStyles(Jost, FontWeight.Medium) {
+    override val pageTitle = style(29.sp, 34.sp, FontWeight.Medium)
+    override val tripTitle = style(25.sp, 30.sp, FontWeight.Medium)
+    override val screenTitle = style(23.sp, 30.sp, FontWeight.Medium)
+    override val section = style(18.sp, 26.sp, FontWeight.Medium)
+    override val body = style(16.sp, 21.sp)
+    override val bodyBold = style(16.sp, 21.sp, FontWeight.Medium)
+    override val row = style(16.sp, 21.sp)
+    override val rowBold = style(16.sp, 21.sp, FontWeight.Medium)
+    override val caption = style(14.sp, 18.sp)
+    override val lamp = style(14.sp, 16.sp)
 }
 
 private object ModernTextStyles : WheelTextStyles(GoogleSans, FontWeight.SemiBold) {

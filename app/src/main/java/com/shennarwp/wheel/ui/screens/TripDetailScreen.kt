@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -60,6 +61,7 @@ import com.shennarwp.wheel.ui.components.CardShape
 import com.shennarwp.wheel.ui.components.ControlBar
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
+import com.shennarwp.wheel.ui.components.FrameScreenShape
 import com.shennarwp.wheel.ui.components.FullScreenDialog
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
@@ -68,10 +70,10 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.ReplayBar
 import com.shennarwp.wheel.ui.components.ReplayRuler
 import com.shennarwp.wheel.ui.components.RouteMap
 import com.shennarwp.wheel.ui.components.Section
-import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SideAction
 import com.shennarwp.wheel.ui.components.SmallKey
@@ -83,6 +85,8 @@ import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.WheelTextField
+import com.shennarwp.wheel.ui.components.bezel
+import com.shennarwp.wheel.ui.components.blackPanel
 import com.shennarwp.wheel.ui.components.buildReplayTimeline
 import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.edgeToEdge
@@ -92,6 +96,7 @@ import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
 import com.shennarwp.wheel.ui.components.replayFrameAt
 import com.shennarwp.wheel.ui.components.speedChartSeries
+import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.formatCountry
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
@@ -121,12 +126,12 @@ fun TripDetailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
+    val lookingUp by repository.lookingUp.collectAsStateWithLifecycle()
     // Joining with an earlier trip keeps the id of that one.
     var shownId by rememberSaveable(tripId) { mutableStateOf(tripId) }
     var trip by remember { mutableStateOf<Trip?>(null) }
     var missing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    val lookingUp by repository.lookingUp.collectAsStateWithLifecycle()
     var lastChange by rememberSaveable { mutableStateOf<Long?>(null) }
     val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository) {
         value = runCatching { repository.listVehicles() }.getOrDefault(emptyList())
@@ -234,12 +239,12 @@ fun TripDetailScreen(
             }
         },
         onBack = onBack,
+        isLookingUp = shownId in lookingUp,
         places = places,
         onSavePlace = { place ->
             scope.launch {
                 runCatching { repository.savePlace(place) }
                     .onSuccess { message = "Saved “${place.name}”. To use it in the names of older trips, rename them in Settings." }
-        isLookingUp = shownId in lookingUp,
                     .onFailure { message = "Could not save the place: ${it.message}" }
                 lastChange = null
             }
@@ -267,12 +272,12 @@ internal fun TripDetailContent(
     neighbours: Neighbours = Neighbours(null, null),
     onChange: (TripChange) -> Unit = {},
     onUndo: (() -> Unit)? = null,
+    isLookingUp: Boolean = false,
     places: List<NamedPlace> = emptyList(),
     onSavePlace: (NamedPlace) -> Unit = {},
     onDeletePlace: (NamedPlace) -> Unit = {},
 ) {
     var editingPlace by remember { mutableStateOf<NamedPlace?>(null) }
-    isLookingUp: Boolean = false,
     val startPlace = places.at(trip.startPoint?.geoPoint)
     val endPlace = places.at(trip.endPoint?.geoPoint)
     var panel by rememberSaveable { mutableStateOf<TripPanel?>(null) }
@@ -405,7 +410,12 @@ internal fun TripDetailContent(
             }
         }
 
-        if (!hasHero) {
+        if (ClusterStyle.isW220) {
+            Column(Modifier.padding(top = 14.dp).wide().fillMaxWidth().bezel()) {
+                map(Modifier.fillMaxWidth().height(180.dp).clip(FrameScreenShape), PaddingValues(), null)
+                replayControls()
+            }
+        } else if (!hasHero) {
             val mapShape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
             map(
                 Modifier
@@ -418,9 +428,14 @@ internal fun TripDetailContent(
                 null,
             )
         }
-        replayControls()
+        if (!ClusterStyle.isW220) replayControls()
+        val dialPanel = when {
+            ClusterStyle.isModern -> Modifier.padding(top = 12.dp).card().padding(horizontal = 14.dp, vertical = 10.dp)
+            ClusterStyle.isW220 -> Modifier.padding(top = 14.dp).wide().blackPanel().padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)
+            else -> Modifier.padding(top = 16.dp)
+        }
         Row(
-            Modifier.padding(top = if (ClusterStyle.isModern) 12.dp else 16.dp).then(if (ClusterStyle.isModern) Modifier.card().padding(horizontal = 14.dp, vertical = 10.dp) else Modifier),
+            dialPanel,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -430,6 +445,7 @@ internal fun TripDetailContent(
                 ClusterDesign.W201 -> null to null
                 ClusterDesign.W204 -> WheelColors.Ink to WheelColors.Accent
                 ClusterDesign.W206 -> WheelColors.Yellow to WheelColors.Green
+                ClusterDesign.W220 -> Color(0xFFEDE6DA) to WheelColors.Accent
                 ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> WheelColors.Accent to ModernColors.Second
             }
             Column(Modifier.weight(if (ClusterStyle.isW201) 1f else 1.2f)) {
@@ -462,7 +478,9 @@ internal fun TripDetailContent(
                 title = tripTitle(trip),
                 onBack = { mapExpanded = false },
                 map = { map(it, PaddingValues(), Modifier.padding(end = 16.dp, bottom = 16.dp)) },
-                controls = replayControls,
+                controls = {
+                    if (ClusterStyle.isW220 && totalReplaySeconds > 0.0) Column(Modifier.padding(top = 10.dp).bezel()) { replayControls() } else replayControls()
+                },
             )
         }
     }
@@ -595,11 +613,15 @@ private fun ReplayControls(
         return
     }
     if (!ClusterStyle.isW201) {
-        Column(Modifier.padding(top = 8.dp)) {
-            ReplayRuler(seconds, totalSeconds, onSeek)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Caption(formatDuration(seconds))
-                Caption(formatDuration(totalSeconds))
+        Column(if (ClusterStyle.isW220) Modifier else Modifier.padding(top = 8.dp)) {
+            if (ClusterStyle.isW220) {
+                ReplayBar(seconds, totalSeconds, onSeek)
+            } else {
+                ReplayRuler(seconds, totalSeconds, onSeek)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Caption(formatDuration(seconds))
+                    Caption(formatDuration(totalSeconds))
+                }
             }
             ControlBar(
                 knob = KnobAction(
@@ -661,6 +683,7 @@ private fun TripDetails(
     vehicles: List<Vehicle>,
     startPlace: NamedPlace?,
     endPlace: NamedPlace?,
+    isLookingUp: Boolean,
     onEditPlace: (NamedPlace) -> Unit,
 ) {
     // Tapping an end of the trip names the place, or changes the one that is there.
@@ -683,7 +706,6 @@ private fun TripDetails(
         if (eta == null) {
             ValueRow("ETA", "Not computed", divider = false)
         } else {
-    isLookingUp: Boolean,
             ValueRow("ETA", formatDuration(eta.toDouble()))
             val difference = stats.durationSeconds - eta
             val percent = if (eta > 0) String.format(Locale.ROOT, " (%+.0f%%)", difference / eta * 100.0) else ""
@@ -718,6 +740,8 @@ internal fun EditTripSheet(
     onSave: (Trip) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // The lookup may name the trip while this is open.
+    val titleBefore = rememberSaveable { trip.title }
     var title by rememberSaveable { mutableStateOf(trip.title) }
     var notes by rememberSaveable { mutableStateOf(trip.notes) }
     var tags by rememberSaveable { mutableStateOf(trip.tags.joinToString(", ")) }
@@ -740,8 +764,6 @@ internal fun EditTripSheet(
                 onSave(
                     trip.copy(
                         title = if (title == titleBefore) trip.title else title.trim(),
-    // The lookup may name the trip while this is open.
-    val titleBefore = rememberSaveable { trip.title }
                         notes = notes.trim(),
                         tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
                         vehicleId = vehicleId,

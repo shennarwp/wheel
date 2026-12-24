@@ -8,9 +8,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -96,6 +102,22 @@ private const val BLUE_MAP_STYLE = """[
 {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0d2e62"}]}
 ]"""
 
+/** After the navigation screen of the W220. */
+private const val SCREEN_MAP_STYLE = """[
+{"elementType":"geometry","stylers":[{"color":"#2c3030"}]},
+{"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+{"elementType":"labels.text.fill","stylers":[{"color":"#ffffff"}]},
+{"elementType":"labels.text.stroke","stylers":[{"color":"#1c2020"}]},
+{"featureType":"poi","stylers":[{"visibility":"off"}]},
+{"featureType":"poi.park","elementType":"geometry","stylers":[{"visibility":"on"},{"color":"#24502d"}]},
+{"featureType":"transit","stylers":[{"visibility":"off"}]},
+{"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#59636a"}]},
+{"featureType":"road","elementType":"geometry","stylers":[{"color":"#d3dfeb"}]},
+{"featureType":"road","elementType":"labels.text.stroke","stylers":[{"color":"#1c2020"}]},
+{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#dda84a"}]},
+{"featureType":"water","elementType":"geometry","stylers":[{"color":"#7cc0ee"}]}
+]"""
+
 private const val LIGHT_MAP_STYLE = """[
 {"elementType":"geometry","stylers":[{"color":"#f2efe7"}]},
 {"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
@@ -147,6 +169,7 @@ private fun DarkMap(
     val style = when (ClusterStyle.design) {
         ClusterDesign.W201, ClusterDesign.W204 -> DARK_MAP_STYLE
         ClusterDesign.W206 -> BLUE_MAP_STYLE
+        ClusterDesign.W220 -> SCREEN_MAP_STYLE
         ClusterDesign.LIGHT_BLUE -> LIGHT_MAP_STYLE
         ClusterDesign.DARK_GREEN -> GREEN_MAP_STYLE
     }
@@ -166,6 +189,7 @@ private fun DarkMap(
 @GoogleMapComposable
 private fun RouteLines(segments: List<TrackSegment>, width: Float, color: Color? = null) {
     if (color == null && ClusterStyle.isW206) RouteLines(segments, width * 2.4f, Color(0x801E6FE0))
+    if (color == null && ClusterStyle.isW220) RouteLines(segments, width * 1.6f, Color(0xFF14181A))
     segments.forEach { segment ->
         if (segment.points.size >= 2) {
             Polyline(
@@ -192,7 +216,8 @@ private fun StartMarker(position: LatLng, onClick: (() -> Unit)? = null) {
         if (ClusterStyle.isModern) {
             Box(Modifier.size(18.dp).background(WheelColors.Accent, CircleShape).border(2.5.dp, WheelColors.Background, CircleShape))
         } else {
-            Box(Modifier.size(17.dp).background(WheelColors.Panel, CircleShape).border(3.dp, WheelColors.Ink, CircleShape))
+            val ring = if (ClusterStyle.isW220) Color.White else WheelColors.Ink
+            Box(Modifier.size(17.dp).background(WheelColors.Panel, CircleShape).border(3.dp, ring, CircleShape))
         }
     }
 }
@@ -256,6 +281,8 @@ fun RouteMap(
             ) {
                 if (ClusterStyle.isModern) {
                     Canvas(Modifier.size(26.dp, 34.dp)) { drawPin(Offset(size.width / 2f, size.height - 1.dp.toPx()), 1.05f) }
+                } else if (ClusterStyle.isW220) {
+                    Box(Modifier.size(18.dp).background(WheelColors.Route, CircleShape).border(3.dp, Color.White, CircleShape))
                 } else {
                     Box(Modifier.size(14.dp).background(WheelColors.Ink, CircleShape))
                 }
@@ -311,7 +338,7 @@ fun RouteMap(
 @Composable
 internal fun SpeedPin(text: String) {
     val color = when (ClusterStyle.design) {
-        ClusterDesign.W201, ClusterDesign.W204 -> WheelColors.Accent
+        ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W220 -> WheelColors.Accent
         ClusterDesign.W206 -> WheelColors.Green
         ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> ModernColors.Second
     }
@@ -348,7 +375,7 @@ private fun PlaceLabel(text: String, position: LatLng, bounds: LatLngBounds, onC
     ) {
         Box(Modifier.padding(horizontal = 14.dp)) {
             val style = WheelType.Lamp.copy(fontWeight = FontWeight.Bold)
-            if (ClusterStyle.isModern) {
+            if (ClusterStyle.isModern || ClusterStyle.isW220) {
                 val halo = with(LocalDensity.current) { Stroke(4.dp.toPx(), join = StrokeJoin.Round) }
                 Text(text, Modifier.clearAndSetSemantics {}, style = style.copy(drawStyle = halo), color = WheelColors.Tile, maxLines = 1)
             }
@@ -439,13 +466,17 @@ fun PlaceMap(camera: CameraPositionState, radiusMeters: Int, onCentre: () -> Uni
 
 fun placeCamera(point: GeoPoint): CameraPosition = CameraPosition.fromLatLngZoom(LatLng(point.lat, point.lng), 17f)
 
-/** The route so far. The camera follows the car until the map is dragged; the centre key resumes following. */
+/**
+ * The route so far. The camera follows the car until the map is dragged; the centre key resumes following.
+ * With a [bar], the keys are side by side below it instead of on the map.
+ */
 @Composable
 fun LiveMap(
     segments: List<TrackSegment>,
     modifier: Modifier = Modifier,
     keysModifier: Modifier = Modifier,
     padding: PaddingValues = PaddingValues(),
+    bar: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var following by rememberSaveable { mutableStateOf(true) }
@@ -456,7 +487,10 @@ fun LiveMap(
     val bearing = points.lastOrNull { it.bearingDegrees != null }?.bearingDegrees ?: 0f
 
     if (first == null || position == null) {
-        Box(modifier.background(WheelColors.Tile), contentAlignment = Alignment.Center) { Caption("Waiting for GPS") }
+        Column(modifier) {
+            Box(Modifier.weight(1f).fillMaxWidth().background(WheelColors.Tile), contentAlignment = Alignment.Center) { Caption("Waiting for GPS") }
+            bar?.invoke()
+        }
         return
     }
 
@@ -468,8 +502,8 @@ fun LiveMap(
         if (following) camera.animateTo(context) { CameraUpdateFactory.newLatLng(position) }
     }
 
-    Box(modifier) {
-        DarkMap(camera, Modifier.matchParentSize(), padding) {
+    val map = @Composable { mapModifier: Modifier ->
+        DarkMap(camera, mapModifier, padding) {
             RouteLines(segments, width = 16f)
             StartMarker(first)
             MarkerComposable(
@@ -482,6 +516,17 @@ fun LiveMap(
                 PositionArrow()
             }
         }
+    }
+    if (bar != null) {
+        Column(modifier) {
+            map(Modifier.weight(1f).fillMaxWidth().clip(FrameScreenShape))
+            bar()
+            MapKeyRow(camera, onCentre = { following = true })
+        }
+        return
+    }
+    Box(modifier) {
+        map(Modifier.matchParentSize())
         MapKeys(
             camera,
             WheelIcons.Gps,
@@ -489,6 +534,21 @@ fun LiveMap(
             onCentre = { following = true },
             keysModifier.align(Alignment.BottomEnd),
         )
+    }
+}
+
+@Composable
+private fun MapKeyRow(camera: CameraPositionState, onCentre: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    @Composable
+    fun RowScope.MapKey(icon: ImageVector, description: String, onClick: () -> Unit) =
+        FrameKey(onClick, Modifier.weight(1f).height(48.dp), description) { Icon(icon, contentDescription = null, Modifier.size(24.dp)) }
+    Row(Modifier.padding(top = 7.dp), Arrangement.spacedBy(4.dp)) {
+        MapKey(WheelIcons.Gps, "Centre on my position", onCentre)
+        MapKey(WheelIcons.Plus, "Zoom in") { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomIn() } } }
+        MapKey(WheelIcons.Minus, "Zoom out") { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomOut() } } }
     }
 }
 
@@ -542,7 +602,7 @@ private fun PositionArrow() {
             lineTo(9f * unit, 36f * unit)
             close()
         }
-        drawPath(arrow, WheelColors.Ink)
+        drawPath(arrow, if (ClusterStyle.isW220) Color.White else WheelColors.Ink)
         drawPath(arrow, WheelColors.Background, style = Stroke(2f * unit, join = StrokeJoin.Round))
     }
 }

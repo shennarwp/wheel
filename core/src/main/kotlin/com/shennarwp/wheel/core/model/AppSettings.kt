@@ -16,6 +16,7 @@ enum class ClusterDesign {
     W201,
     W204,
     W206,
+    W220,
     LIGHT_BLUE,
     DARK_GREEN,
 }

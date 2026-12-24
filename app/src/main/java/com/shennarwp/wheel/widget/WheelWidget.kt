@@ -48,16 +48,16 @@ import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** The part of the recording status that the widget shows. */
 internal data class WidgetState(
@@ -89,6 +89,12 @@ private val ClusterDesign.widgetLook: WidgetLook
             R.drawable.widget_dial_idle_w206,
             R.drawable.widget_dial_recording_w206,
             R.drawable.widget_key_w206,
+        )
+        ClusterDesign.W220 -> WidgetLook(
+            R.drawable.widget_panel_w220,
+            R.drawable.widget_dial_idle_w220,
+            R.drawable.widget_dial_recording_w220,
+            R.drawable.widget_key_w220,
         )
         ClusterDesign.LIGHT_BLUE -> WidgetLook(
             R.drawable.widget_panel_light_blue,
@@ -208,7 +214,7 @@ private fun RecordKey(state: WidgetState, narrow: Boolean, modifier: GlanceModif
         state.isRecording -> Triple(if (narrow) "Stop" else "Stop trip", R.drawable.widget_key_stop, KeyTone.Danger.content)
         else -> Triple(if (narrow) "Start" else "Start trip", R.drawable.widget_key_start, KeyTone.Primary.content)
     }
-    // On W204 and W206 keys, only the symbol tells the action by its colour.
+    // On W204, W206 and W220 keys, only the symbol tells the action by its colour.
     val background = state.design.widgetLook.key ?: face
     val symbol = when {
         ClusterStyle.isModern -> WheelColors.OnAccent
@@ -217,7 +223,7 @@ private fun RecordKey(state: WidgetState, narrow: Boolean, modifier: GlanceModif
     }
     val text = when {
         ClusterStyle.isModern -> WheelColors.OnAccent
-        state.design == ClusterDesign.W206 && !state.isSaving -> WheelColors.Ink
+        (state.design == ClusterDesign.W206 || state.design == ClusterDesign.W220) && !state.isSaving -> WheelColors.Ink
         else -> content
     }
     val action = when {

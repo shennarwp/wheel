@@ -89,8 +89,15 @@ fun Modifier.pageBackground(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W201 -> background(WheelColors.Background)
     ClusterDesign.W204 -> drawBehind { drawRect(W204Panel) }
     ClusterDesign.W206 -> nightBackground()
+    ClusterDesign.W220 -> drawBehind { drawRect(W220Panel) }
     ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> background(WheelColors.Background)
 }
+
+private val W220Panel = Brush.verticalGradient(
+    0f to Color(0xFF2A2B2C),
+    0.4f to Color(0xFF1E1F20),
+    1f to Color(0xFF161718),
+)
 
 private val W204Panel = Brush.verticalGradient(
     0f to Color(0xFF26282B),
@@ -178,7 +185,12 @@ fun WheelPage(
                 }
             }
             if (footer != null) {
-                Box(Modifier.padding(top = 8.dp, bottom = 12.dp)) { footer() }
+                val console = if (ClusterStyle.isW220 && !isLandscape()) {
+                    Modifier.overMargins().padding(top = 11.dp).woodConsole(below = navigationBarHeight()).padding(horizontal = 20.dp, vertical = 6.dp)
+                } else {
+                    Modifier
+                }
+                Box(console.padding(top = 8.dp, bottom = 12.dp)) { footer() }
             }
         }
         if (second != null && twoColumns) {
@@ -239,26 +251,33 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Caption(text: String, modifier: Modifier = Modifier, color: Color = WheelColors.Muted) {
-    Text(text, style = WheelType.Caption, color = color, modifier = modifier)
+fun Caption(text: String, modifier: Modifier = Modifier, color: Color = mutedInk()) {
+    Text(text, style = WheelType.Caption.onSurface(), color = color, modifier = modifier)
 }
 
-internal fun Modifier.bottomDivider(show: Boolean): Modifier = if (!show) {
-    this
-} else {
-    drawBehind {
+@Composable
+internal fun Modifier.bottomDivider(show: Boolean): Modifier {
+    if (!show) return this
+    val onScreen = LocalOnScreen.current
+    return drawBehind {
         val y = size.height - 0.5.dp.toPx()
-        drawLine(dividerBrush(), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+        drawLine(dividerBrush(onScreen), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
     }
 }
 
 /** The colour of the lines between rows. In the W206 design they fade out towards both ends. */
-internal fun DrawScope.dividerBrush(): Brush =
-    if (ClusterStyle.isW206) dividerBrush(size.width) else SolidColor(WheelColors.Divider)
+internal fun DrawScope.dividerBrush(onScreen: Boolean = false): Brush = when {
+    ClusterStyle.isW206 -> dividerBrush(size.width)
+    onScreen -> SolidColor(ScreenColors.Divider)
+    else -> SolidColor(WheelColors.Divider)
+}
 
 /** A line between rows. */
 @Composable
-fun RowDivider(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(1.dp).drawBehind { drawRect(dividerBrush()) })
+fun RowDivider(modifier: Modifier = Modifier) {
+    val onScreen = LocalOnScreen.current
+    Box(modifier.fillMaxWidth().height(1.dp).drawBehind { drawRect(dividerBrush(onScreen)) })
+}
 
 @Composable
 fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Color? = null, onClick: (() -> Unit)? = null) {
@@ -281,11 +300,11 @@ fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Colo
             }
         }
         if (onClick == null) {
-            Text(label, style = WheelType.Row, color = WheelColors.Muted)
+            Text(label, style = WheelType.Row.onSurface(), color = mutedInk())
         } else {
-            LinkLabel { Text(label, style = WheelType.Row, color = WheelColors.Muted) }
+            LinkLabel { Text(label, style = WheelType.Row.onSurface(), color = mutedInk()) }
         }
-        Text(value, style = WheelType.RowBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        Text(value, style = WheelType.RowBold.onSurface(), textAlign = TextAlign.End, modifier = Modifier.weight(1f))
     }
 }
 
@@ -305,7 +324,7 @@ private fun RowScope.TitleAndSubtitle(title: String, subtitle: String) {
             title,
             style = when {
                 ClusterStyle.isW206 -> WheelType.Body.copy(fontWeight = FontWeight.Medium)
-                ClusterStyle.isModern -> WheelType.BodyBold
+                ClusterStyle.isModern || ClusterStyle.isW220 -> WheelType.BodyBold
                 else -> WheelType.Body
             },
         )
@@ -363,6 +382,12 @@ fun SwitchRow(
             ModernSwitch(checked)
             return@Row
         }
+        if (ClusterStyle.isW220) {
+            TitleAndSubtitle(title, subtitle)
+            Text(if (checked) "On" else "Off", color = if (checked) WheelColors.Accent else WheelColors.Muted)
+            LampSwitch(icon, checked)
+            return@Row
+        }
         val w206 = ClusterStyle.isW206
         if (w206) Icon(icon, contentDescription = null, Modifier.size(24.dp), if (checked) WheelColors.Accent else WheelColors.WheelInk)
         TitleAndSubtitle(title, subtitle)
@@ -403,7 +428,7 @@ fun SwitchRow(
     }
 }
 
-private val FieldShape by ByDesign(RoundedCornerShape(10.dp), RoundedCornerShape(4.dp), RoundedCornerShape(12.dp), RoundedCornerShape(14.dp))
+private val FieldShape by ByDesign(RoundedCornerShape(10.dp), RoundedCornerShape(4.dp), RoundedCornerShape(12.dp), FrameKeyShape, RoundedCornerShape(14.dp))
 
 @Composable
 fun WheelTextField(
@@ -429,9 +454,9 @@ fun WheelTextField(
             decorationBox = { field ->
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 50.dp)
+                        .heightIn(min = if (ClusterStyle.isW220) 46.dp else 50.dp)
                         .well(FieldShape)
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                        .padding(horizontal = 14.dp, vertical = if (ClusterStyle.isW220) 11.dp else 13.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (value.isEmpty()) {
@@ -448,12 +473,15 @@ fun WheelTextField(
 @Composable
 fun LampStrip(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     val shape = RoundedCornerShape(if (ClusterStyle.isW206) 14.dp else 8.dp)
+    val strip = if (ClusterStyle.isW220) {
+        Modifier.blackPanel()
+    } else {
+        Modifier.clip(shape).background(WheelColors.Strip).border(1.dp, WheelColors.Divider, shape)
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(WheelColors.Strip)
-            .border(1.dp, WheelColors.Divider, shape)
+            .then(strip)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         content = content,
@@ -531,7 +559,7 @@ fun StackedLamp(
         Icon(icon, contentDescription = null, tint = tone.ink, modifier = Modifier.size(22.dp))
         Text(
             label,
-            style = WheelType.Lamp.copy(fontSize = 12.sp),
+            style = WheelType.Lamp.copy(fontSize = if (ClusterStyle.isW220) 14.sp else 12.sp),
             color = tone.ink,
             maxLines = 1,
         )
@@ -641,6 +669,7 @@ fun LabeledFigure(label: String, value: String, modifier: Modifier = Modifier, o
     val clickable = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
     Column(modifier.then(clickable).semantics(mergeDescendants = true) {}) {
         if (onClick == null) Caption(label) else LinkLabel { Caption(label) }
-        Text(value, style = WheelType.Figure, maxLines = 1)
+        val style = if (LocalOnScreen.current) WheelType.Figure.onSurface().copy(fontSize = 18.sp, lineHeight = 24.sp) else WheelType.Figure
+        Text(value, style = style, maxLines = 1)
     }
 }

@@ -36,12 +36,15 @@ import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.MonthChart
 import com.shennarwp.wheel.ui.components.RoutesMap
+import com.shennarwp.wheel.ui.components.ScreenSection
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.components.framedPicture
+import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatCountry
 import com.shennarwp.wheel.ui.formatDistance
@@ -130,11 +133,17 @@ internal fun YearReviewContent(
                 MonthChart(review.metersByMonth)
             }
             review.longest?.let { trip ->
+                if (ClusterStyle.isW220) {
+                    ScreenSection("Longest trip", Modifier.padding(top = 14.dp), inset = 0.dp) {
+                        TripRow(trip, formatTripDate(trip), loadRoute, { onOpenTrip(trip.id) }, divider = false, background = Color.Transparent)
+                    }
+                    return@let
+                }
                 SectionTitle("Longest trip", Modifier.padding(top = 18.dp, bottom = if (ClusterStyle.isModern) 6.dp else 0.dp))
                 TripRow(trip, formatTripDate(trip), loadRoute, { onOpenTrip(trip.id) }, divider = false, background = Color.Transparent)
             }
             if (review.countries.isNotEmpty()) {
-                Section("Countries", Modifier.padding(top = 18.dp)) {
+                Section("Countries", Modifier.padding(top = 18.dp), titleOnCard = ClusterStyle.isW220) {
                     review.countries.forEachIndexed { index, (country, count) ->
                         ValueRow(formatCountry(country), formatCount(count, "trip"), divider = index < review.countries.lastIndex)
                     }
@@ -143,7 +152,7 @@ internal fun YearReviewContent(
         },
     ) {
         val shape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
-        val mapModifier = Modifier
+        val mapModifier = if (ClusterStyle.isW220) Modifier.padding(top = 14.dp).wide().framedPicture().fillMaxWidth().height(230.dp) else Modifier
             .padding(top = 12.dp)
             .fillMaxWidth()
             .height(230.dp)
