@@ -73,6 +73,7 @@ import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.ReplayBar
 import com.shennarwp.wheel.ui.components.ReplayRuler
 import com.shennarwp.wheel.ui.components.RouteMap
+import com.shennarwp.wheel.ui.components.RouteSpeeds
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SideAction
@@ -310,6 +311,9 @@ internal fun TripDetailContent(
 
     var mapExpanded by rememberSaveable { mutableStateOf(false) }
     val fastest = remember(trip.segments) { StatsCalculator.fastestPoint(trip.segments)?.let { LatLng(it.lat, it.lng) } }
+    val thresholds = stats.timeInSpeedBuckets.thresholdsKmh
+    val speeds = remember(trip.segments, thresholds) { RouteSpeeds(trip.segments, thresholds).takeIf { it.isKnown } }
+    var showSpeeds by rememberSaveable(trip.id) { mutableStateOf(false) }
     // The keys to zoom belong to the expanded map. A tap on the small one expands it.
     val map = @Composable { modifier: Modifier, padding: PaddingValues, keysModifier: Modifier? ->
         RouteMap(
@@ -323,6 +327,9 @@ internal fun TripDetailContent(
             keysModifier = keysModifier,
             fastest = fastest,
             fastestLabel = formatSpeed(trip.stats?.maxSpeedKmh ?: 0.0),
+            speeds = speeds,
+            showSpeeds = showSpeeds,
+            onShowSpeeds = { showSpeeds = it },
         )
     }
 

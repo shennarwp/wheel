@@ -8,7 +8,36 @@ import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.TripStats
 import kotlin.math.max
 
+/** The next [steps] lines between points of a segment, driven at speeds in the same [range]. */
+data class SpeedRun(val range: Int, val steps: Int)
+
 object StatsCalculator {
+    /**
+     * Splits [segment] by speed, with the ranges between [thresholdsKmh] counted from the slowest.
+     * Steps without a speed join the ones before them. Empty if the segment has no speeds at all.
+     */
+    fun speedRuns(segment: TrackSegment, thresholdsKmh: List<Double>): List<SpeedRun> {
+        val ranges = segment.points.zipWithNext { from, to -> speedKmh(from, to)?.let { rangeOf(it, thresholdsKmh) } }
+        var range = ranges.firstNotNullOfOrNull { it } ?: return emptyList()
+        val runs = mutableListOf<SpeedRun>()
+        for (next in ranges) {
+            range = next ?: range
+            val last = runs.lastOrNull()
+            if (last?.range == range) runs[runs.lastIndex] = last.copy(steps = last.steps + 1) else runs += SpeedRun(range, 1)
+        }
+        return runs
+    }
+
+    /** The speed reported at [to], or else the one needed to get there. */
+    private fun speedKmh(from: TrackPoint, to: TrackPoint): Double? {
+        val seconds = PointMath.deltaSeconds(from, to)
+        val mps = to.reportedMps ?: if (seconds > 0.0) PointMath.distanceMeters(from, to) / seconds else return null
+        return mps * 3.6
+    }
+
+    private fun rangeOf(speedKmh: Double, thresholdsKmh: List<Double>): Int =
+        thresholdsKmh.indexOfFirst { speedKmh < it }.let { if (it < 0) thresholdsKmh.size else it }
+
     /** Where [TripStats.maxSpeedKmh] was reached, or null if the car never moved. */
     fun fastestPoint(segments: List<TrackSegment>): TrackPoint? {
         val points = segments.flatMap { it.points }
@@ -61,9 +90,7 @@ object StatsCalculator {
                 val derivedMps = segmentDistance / dt
                 maxDerivedMps = max(maxDerivedMps, derivedMps)
                 val speedMps = to.speedMetersPerSecond?.takeIf { it >= 0f }?.toDouble() ?: derivedMps
-                val speedKmh = speedMps * 3.6
-                val bucketIndex = edges.indexOfFirst { speedKmh < it }.let { if (it < 0) edges.size else it }
-                bucketSeconds[bucketIndex] += dt
+                bucketSeconds[rangeOf(speedMps * 3.6, edges)] += dt
 
                 val fromEle = from.eleMeters
                 val toEle = to.eleMeters

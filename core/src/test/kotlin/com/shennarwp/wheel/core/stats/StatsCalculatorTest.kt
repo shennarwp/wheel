@@ -39,6 +39,31 @@ class StatsCalculatorTest {
     }
 
     @Test
+    fun splitsRouteBySpeed() {
+        val speeds = listOf(0f, 5f, 6f, 20f, null, 40f)
+        val segment = TrackSegment(speeds.map { point(0.0, speedMps = it) })
+
+        val runs = StatsCalculator.speedRuns(segment, listOf(30.0, 50.0, 80.0, 120.0))
+
+        // The point without a speed or a time of its own keeps the colour of the one before.
+        assertEquals(listOf(SpeedRun(0, 2), SpeedRun(2, 2), SpeedRun(4, 1)), runs)
+    }
+
+    @Test
+    fun derivesSpeedOfRouteFromTimes() {
+        val segment = TrackSegment(listOf(point(0.0, eastMeters = 0.0), point(1.0, eastMeters = 10.0), point(2.0, eastMeters = 40.0)))
+
+        assertEquals(listOf(SpeedRun(1, 1), SpeedRun(3, 1)), StatsCalculator.speedRuns(segment, listOf(30.0, 50.0, 80.0, 120.0)))
+    }
+
+    @Test
+    fun routeWithoutTimesHasNoSpeeds() {
+        val segment = TrackSegment(listOf(point(0.0, eastMeters = 0.0), point(0.0, eastMeters = 10.0)))
+
+        assertTrue(StatsCalculator.speedRuns(segment, listOf(30.0)).isEmpty())
+    }
+
+    @Test
     fun excludesCrossSegmentDistanceAndDuration() {
         val first = TrackSegment(
             listOf(

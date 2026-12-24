@@ -10,11 +10,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +40,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -54,6 +62,7 @@ import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.RoundCap
+import com.google.android.gms.maps.model.StyleSpan
 import com.google.maps.android.compose.CameraMoveStartedReason
 import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.Circle
@@ -69,11 +78,14 @@ import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
+import com.shennarwp.wheel.core.stats.SpeedRun
+import com.shennarwp.wheel.core.stats.StatsCalculator
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private const val DARK_MAP_STYLE = """[
@@ -222,6 +234,67 @@ private fun StartMarker(position: LatLng, onClick: (() -> Unit)? = null) {
     }
 }
 
+/** The ranges of speed that colour a route: their [thresholdsKmh], and the runs in each of its segments. */
+class RouteSpeeds(segments: List<TrackSegment>, val thresholdsKmh: List<Double>) {
+    val runs: List<List<SpeedRun>> = segments.map { StatsCalculator.speedRuns(it, thresholdsKmh) }
+    val isKnown: Boolean = runs.any { it.isNotEmpty() }
+}
+
+private val SpeedColors = listOf(Color(0xFFE5392E), Color(0xFFF58A1F), Color(0xFFFFD43B), Color(0xFF3DBB5C), Color(0xFF3B8CFF))
+
+/** From red for the slowest of [count] ranges to blue for the fastest. */
+private fun speedColor(range: Int, count: Int): Color {
+    val position = if (count < 2) 0f else range.toFloat() / (count - 1) * SpeedColors.lastIndex
+    val index = position.toInt().coerceAtMost(SpeedColors.lastIndex - 1)
+    return lerp(SpeedColors[index], SpeedColors[index + 1], position - index)
+}
+
+@Composable
+@GoogleMapComposable
+private fun SpeedLines(segments: List<TrackSegment>, speeds: RouteSpeeds, width: Float) {
+    // An outline, so that every colour stands out from every map.
+    RouteLines(segments, width * 1.6f, Color(0xFF14181A))
+    segments.zip(speeds.runs).forEach { (segment, runs) ->
+        if (runs.isEmpty()) {
+            RouteLines(listOf(segment), width, WheelColors.Muted)
+        } else {
+            Polyline(
+                points = remember(segment) { segment.points.map { LatLng(it.lat, it.lng) } },
+                spans = remember(runs) {
+                    runs.map { StyleSpan(speedColor(it.range, speeds.thresholdsKmh.size + 1).toArgb(), it.steps.toDouble()) }
+                },
+                width = width,
+                jointType = JointType.ROUND,
+                startCap = RoundCap(),
+                endCap = RoundCap(),
+            )
+        }
+    }
+}
+
+/** What the colours of [SpeedLines] mean: a bar for every range, with the speed it starts at. */
+@Composable
+internal fun SpeedLegend(thresholdsKmh: List<Double>, modifier: Modifier = Modifier) {
+    val starts = listOf(0.0) + thresholdsKmh
+    Column(
+        modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(WheelColors.Panel.copy(alpha = 0.92f))
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .clearAndSetSemantics { contentDescription = "Colors from slow in red to fast in blue, in km/h" },
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            starts.forEachIndexed { index, start ->
+                Column {
+                    Box(Modifier.size(30.dp, 5.dp).background(speedColor(index, starts.size), RoundedCornerShape(2.dp)))
+                    Text(start.roundToInt().toString(), style = WheelType.Caption, color = WheelColors.Ink, maxLines = 1)
+                }
+            }
+            Text("km/h", Modifier.align(Alignment.Bottom), style = WheelType.Caption, color = WheelColors.Muted, maxLines = 1)
+        }
+    }
+}
+
 /** A tap on a marker does the same as one on the map, or else shows the title of the marker. */
 private fun markerClick(onClick: (() -> Unit)?): (Marker) -> Boolean = {
     onClick?.invoke()
@@ -231,6 +304,7 @@ private fun markerClick(onClick: (() -> Unit)?): (Marker) -> Boolean = {
 /**
  * The whole route of a saved trip. [replayPosition] adds the replay marker. With [kept], the rest of the route is grey.
  * With [keysModifier], there are keys to zoom and to show the whole route again. A pin with [fastestLabel] marks [fastest].
+ * With [speeds], a key colours the route by them, as long as [showSpeeds] is on.
  */
 @Composable
 fun RouteMap(
@@ -245,6 +319,9 @@ fun RouteMap(
     keysModifier: Modifier? = null,
     fastest: LatLng? = null,
     fastestLabel: String = "",
+    speeds: RouteSpeeds? = null,
+    showSpeeds: Boolean = false,
+    onShowSpeeds: (Boolean) -> Unit = {},
 ) {
     val points = remember(segments) { segments.flatMap { it.points }.map { LatLng(it.lat, it.lng) } }
     if (points.isEmpty()) {
@@ -271,7 +348,7 @@ fun RouteMap(
     Box(modifier.then(expandable("Map of the trip", onClick))) {
         DarkMap(camera, Modifier.matchParentSize(), padding, onClick) {
             if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
-            RouteLines(kept ?: segments, width = 12f)
+            if (showSpeeds && speeds != null) SpeedLines(segments, speeds, width = 12f) else RouteLines(kept ?: segments, width = 12f)
             StartMarker(start, onClick)
             MarkerComposable(
                 state = rememberUpdatedMarkerState(end),
@@ -318,6 +395,24 @@ fun RouteMap(
                             .size(20.dp)
                             .background(if (ClusterStyle.isW206) WheelColors.Yellow else WheelColors.Accent, CircleShape)
                             .border(3.dp, if (ClusterStyle.isW206) WheelColors.Ink else WheelColors.Background, CircleShape),
+                    )
+                }
+            }
+        }
+        if (speeds != null) {
+            // The expanded map can reach under the status bar and a camera hole.
+            val edges = if (keysModifier == null) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Top))
+            Box(Modifier.matchParentSize().padding(padding).then(edges).padding(horizontal = if (keysModifier == null) 8.dp else 16.dp, vertical = 8.dp)) {
+                if (showSpeeds) SpeedLegend(speeds.thresholdsKmh, Modifier.align(Alignment.TopStart))
+                CompositionLocalProvider(LocalKeysOnPicture provides true) {
+                    IconKey(
+                        WheelIcons.Dial,
+                        if (showSpeeds) "Hide speed colors" else "Show speed colors",
+                        { onShowSpeeds(!showSpeeds) },
+                        Modifier.align(Alignment.TopEnd).then(if (ClusterStyle.isW201) Modifier.well().padding(4.dp) else Modifier),
+                        width = 48.dp,
+                        height = 48.dp,
+                        contentColor = if (showSpeeds) WheelColors.Accent else WheelColors.Ink,
                     )
                 }
             }
