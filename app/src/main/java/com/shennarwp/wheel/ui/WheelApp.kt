@@ -83,7 +83,7 @@ object Routes {
     const val DASHBOARD = "dashboard"
     const val RECORD = "record?start={start}"
     const val STATS = "stats"
-    const val YEAR_REVIEW = "year-review"
+    const val YEAR_REVIEW = "year-review?year={year}"
     const val VEHICLES = "vehicles"
     const val SETTINGS = "settings"
     const val SETTINGS_AUTOMATIC = "settings/automatic"
@@ -100,6 +100,9 @@ object Routes {
 
     /** [start] begins a recording with that trigger as soon as the screen opens. */
     fun record(start: TriggerSource? = null): String = if (start == null) "record" else "record?start=${start.name}"
+
+    /** The review of one [year], or without it of all finished years. */
+    fun yearReview(year: Int? = null): String = if (year == null) "year-review" else "year-review?year=$year"
 
     fun vehicleTrips(vehicleId: String): String = "vehicle/$vehicleId/trips"
 
@@ -236,6 +239,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                                 onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
                                 onRestore = { navController.navigate(Routes.RESTORE) },
                                 onBack = null,
+                                onYearReview = { navController.navigate(Routes.yearReview(it)) },
                             )
                         }
                     }
@@ -273,13 +277,14 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                     composable(Routes.STATS) {
                         StatsScreen(
                             repository,
-                            onYearReview = { navController.navigate(Routes.YEAR_REVIEW) },
+                            onYearReview = { navController.navigate(Routes.yearReview()) },
                             onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
                         )
                     }
-                    composable(Routes.YEAR_REVIEW) {
+                    composable(Routes.YEAR_REVIEW, listOf(optionalArgument("year"))) { entry ->
                         YearReviewScreen(
                             repository = repository,
+                            year = entry.argument("year")?.toIntOrNull(),
                             onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
                             onBack = { navController.popBackStack() },
                         )

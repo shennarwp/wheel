@@ -41,6 +41,17 @@ class YearReviewTest {
     }
 
     @Test
+    fun isInSeasonAroundTheTurnOfTheYear() {
+        fun on(date: String) = YearReview.inSeason(LocalDate.parse(date))
+        assertNull(on("2026-11-30"))
+        assertEquals(2026, on("2026-12-01"))
+        assertEquals(2026, on("2026-12-31"))
+        assertEquals(2026, on("2027-01-01"))
+        assertEquals(2026, on("2027-01-10"))
+        assertNull(on("2027-01-11"))
+    }
+
+    @Test
     fun handlesAnEmptyYear() {
         val review = YearReview.of(2024, trips)
         assertEquals(0.0, review.meters)

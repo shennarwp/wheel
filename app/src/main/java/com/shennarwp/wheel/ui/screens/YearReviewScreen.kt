@@ -3,7 +3,9 @@ package com.shennarwp.wheel.ui.screens
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
@@ -33,17 +36,23 @@ import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
 import com.shennarwp.wheel.ui.components.FullScreenDialog
 import com.shennarwp.wheel.ui.components.Group
+import com.shennarwp.wheel.ui.components.IconKey
+import com.shennarwp.wheel.ui.components.IconKeyTray
+import com.shennarwp.wheel.ui.components.KeyTone
+import com.shennarwp.wheel.ui.components.KeyTray
+import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.MonthChart
 import com.shennarwp.wheel.ui.components.RoutesMap
 import com.shennarwp.wheel.ui.components.ScreenSection
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
-import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPage
+import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.framedPicture
+import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatCountry
@@ -52,16 +61,32 @@ import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelIcons
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** The current date, which is read again whenever the page comes back to the screen. */
 @Composable
-fun YearReviewScreen(repository: WheelRepository, onOpenTrip: (String) -> Unit, onBack: () -> Unit) {
+internal fun rememberToday(): LocalDate {
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LifecycleResumeEffect(Unit) {
+        today = LocalDate.now()
+        onPauseOrDispose {}
+    }
+    return today
+}
+
+/** The review of one [year], or of all finished years to choose from. */
+@Composable
+fun YearReviewScreen(repository: WheelRepository, year: Int?, onOpenTrip: (String) -> Unit, onBack: () -> Unit) {
+    val today = rememberToday()
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
     val trips by produceState<List<Trip>?>(initialValue = null, repository, dataVersion) {
         value = repository.listTripSummaries()
     }
-    YearReviewContent(trips, repository::loadRoutePreview, onOpenTrip, onBack, repository::pointsWhereMostDriven)
+    val years = remember(trips, year, today) { YearReview.years(trips.orEmpty()).filter { if (year != null) it == year else it < today.year } }
+    YearReviewContent(trips, years, repository::loadRoutePreview, onOpenTrip, onBack, repository::pointsWhereMostDriven)
 }
 
 /** The routes of a year, and the points of them that the map opens on. */
@@ -70,12 +95,13 @@ private class YearRoutes(val routes: List<List<TrackSegment>>, val focus: List<T
 @Composable
 internal fun YearReviewContent(
     trips: List<Trip>?,
+    years: List<Int>,
     loadRoute: suspend (String) -> List<TrackSegment>,
     onOpenTrip: (String) -> Unit,
     onBack: () -> Unit,
     findFocus: suspend (List<List<TrackSegment>>) -> List<TrackPoint> = { emptyList() },
 ) {
-    val years = remember(trips) { YearReview.years(trips.orEmpty()) }
+    var choosingYear by rememberSaveable { mutableStateOf(false) }
     var chosenYear by rememberSaveable { mutableStateOf<Int?>(null) }
     val year = chosenYear?.takeIf { it in years } ?: years.firstOrNull()
     val review = remember(trips, year) { year?.let { YearReview.of(it, trips.orEmpty()) } }
@@ -109,23 +135,21 @@ internal fun YearReviewContent(
             )
         }
     }
+    if (choosingYear) {
+        YearSheet(
+            years = years,
+            current = review.year,
+            onSelect = {
+                choosingYear = false
+                chosenYear = it
+            },
+            onDismiss = { choosingYear = false },
+        )
+    }
     WheelPage(
         header = {
             BackHeader("Year in review", onBack) {
-                if (years.size > 1) {
-                    val index = years.indexOf(review.year)
-                    Thumbwheel(
-                        description = "Year",
-                        previous = years.getOrNull(index + 1)?.toString(),
-                        current = review.year.toString(),
-                        next = years.getOrNull(index - 1)?.toString(),
-                        onStep = { direction -> years.getOrNull(index - direction)?.let { chosenYear = it } },
-                        width = 72.dp,
-                        height = 64.dp,
-                        textSize = 19f,
-                        sideTextSize = 13f,
-                    )
-                }
+                if (years.size > 1) IconKeyTray { IconKey(WheelIcons.Calendar, "Go to year", { choosingYear = true }) }
             }
         },
         second = {
@@ -175,6 +199,36 @@ internal fun YearReviewContent(
                 ValueRow("Most in a day", "${formatDistance(meters)} on $day", divider = review.previousMeters != null)
             }
             review.previousMeters?.let { ValueRow("All of ${review.year - 1}", formatDistance(it), divider = false) }
+        }
+    }
+}
+
+/** All [years] with trips, newest first. */
+@Composable
+private fun YearSheet(years: List<Int>, current: Int, onSelect: (Int) -> Unit, onDismiss: () -> Unit) {
+    WheelSheet("Go to year", onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val columns = if (isLandscape()) 6 else 4
+            years.chunked(columns).forEach { row ->
+                // The keys of the last row are as wide as the others. A tray that shows ends with them.
+                val missing = if (years.size > columns) columns - row.size else 0
+                val trayShows = !ClusterStyle.isModern && !ClusterStyle.isW220
+                Row(Modifier.fillMaxWidth()) {
+                    KeyTray(Modifier.weight(if (trayShows) row.size.toFloat() else 1f)) {
+                        row.forEach { year ->
+                            LabelKey(
+                                year.toString(),
+                                { onSelect(year) },
+                                Modifier.weight(1f),
+                                tone = if (year == current) KeyTone.Primary else KeyTone.Neutral,
+                                height = 50.dp,
+                            )
+                        }
+                        if (!trayShows) repeat(missing) { Spacer(Modifier.weight(1f)) }
+                    }
+                    if (trayShows && missing > 0) Spacer(Modifier.weight(missing.toFloat()))
+                }
+            }
         }
     }
 }

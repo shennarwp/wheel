@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -45,15 +46,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.stats.YearReview
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.DeleteDialog
+import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.MonthBar
 import com.shennarwp.wheel.ui.components.OnScreen
 import com.shennarwp.wheel.ui.components.PageTitle
@@ -92,7 +96,9 @@ fun AllTripsScreen(
     onOpenTrip: (String) -> Unit,
     onRestore: () -> Unit,
     onBack: (() -> Unit)?,
+    onYearReview: ((Int) -> Unit)? = null,
 ) {
+    val today = rememberToday()
     val scope = rememberCoroutineScope()
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
     var trips by remember { mutableStateOf<List<Trip>?>(null) }
@@ -135,6 +141,8 @@ fun AllTripsScreen(
         },
         onBack = onBack,
         onRestore = onRestore.takeIf { canRestore },
+        reviewYear = YearReview.inSeason(today).takeIf { onYearReview != null },
+        onYearReview = { onYearReview?.invoke(it) },
     )
     editing?.let { trip ->
         EditTripSheet(
@@ -164,8 +172,13 @@ internal fun AllTripsContent(
     onDelete: (Trip) -> Unit,
     onBack: (() -> Unit)?,
     onRestore: (() -> Unit)? = null,
+    reviewYear: Int? = null,
+    onYearReview: (Int) -> Unit = {},
 ) {
     var deleting by remember { mutableStateOf<Trip?>(null) }
+    val review = remember(trips, reviewYear) {
+        reviewYear?.let { YearReview.of(it, trips.orEmpty()) }?.takeIf { it.trips.isNotEmpty() }
+    }
     val months = remember(trips) { trips.orEmpty().groupBy(::tripMonth) }
     val scope = rememberCoroutineScope()
     val grid = rememberLazyGridState()
@@ -192,6 +205,9 @@ internal fun AllTripsContent(
         }
         error?.let { Caption(it, Modifier.padding(vertical = 6.dp), WheelColors.RedInk) }
         if (trips != null && trips.isEmpty()) Caption("No trips yet.", Modifier.padding(top = 12.dp))
+        // The list of the W220 is on a screen, which this row is not a part of.
+        val reviewInList = review != null && !ClusterStyle.isW220
+        if (review != null && !reviewInList) YearReviewRow(review) { onYearReview(review.year) }
         val columns = if (isLandscape()) 2 else 1
         val list = @Composable {
             LazyVerticalGrid(
@@ -201,6 +217,9 @@ internal fun AllTripsContent(
                 verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else if (ClusterStyle.isW220) 1.dp else 24.dp),
             ) {
+                if (review != null && reviewInList) {
+                    item(key = "review", span = { GridItemSpan(maxLineSpan) }) { YearReviewRow(review) { onYearReview(review.year) } }
+                }
                 months.forEach { (month, monthTrips) ->
                     stickyHeader(key = month.toString()) {
                         // The trips scroll away behind it.
@@ -240,7 +259,8 @@ internal fun AllTripsContent(
 
     if (choosingMonth && months.isNotEmpty()) {
         // Every month takes one place for its heading and one for each of its trips.
-        val headings = months.values.runningFold(0) { index, monthTrips -> index + 1 + monthTrips.size }
+        val first = if (review != null && !ClusterStyle.isW220) 1 else 0
+        val headings = months.values.runningFold(first) { index, monthTrips -> index + 1 + monthTrips.size }
         MonthSheet(
             tripCounts = months.mapValues { it.value.size },
             current = months.keys.elementAt(headings.indexOfLast { it <= grid.firstVisibleItemIndex }.coerceIn(0, months.size - 1)),
@@ -261,6 +281,18 @@ internal fun AllTripsContent(
             onDismiss = { deleting = null },
         )
     }
+}
+
+/** Opens the review of the year that is in season. */
+@Composable
+private fun YearReviewRow(review: YearReview, onClick: () -> Unit) = Group {
+    LinkRow(
+        "${review.year} in review",
+        "${formatCount(review.trips.size, "trip")}, ${formatDistance(review.meters)}",
+        onClick,
+        divider = false,
+        icon = WheelIcons.Calendar,
+    )
 }
 
 /** Steps through the years that have trips. Months without trips can't be chosen. */

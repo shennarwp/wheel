@@ -26,6 +26,16 @@ data class YearReview(
         private fun date(trip: Trip): LocalDate =
             Instant.ofEpochMilli(trip.startUtcMs).atOffset(ZoneOffset.ofTotalSeconds(trip.startUtcOffsetMinutes * 60)).toLocalDate()
 
+        /**
+         * The year whose review is in season on [today]: from 1 December, while its last trips still count, until
+         * 10 January of the next year.
+         */
+        fun inSeason(today: LocalDate): Int? = when {
+            today.monthValue == 12 -> today.year
+            today.monthValue == 1 && today.dayOfMonth <= 10 -> today.year - 1
+            else -> null
+        }
+
         /** Years with at least one trip, newest first. */
         fun years(trips: List<Trip>): List<Int> = trips.map { date(it).year }.distinct().sortedDescending()
 
