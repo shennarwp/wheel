@@ -521,6 +521,10 @@ private val DriveDial = SegmentDial(195f, 262f, 142f, 8f, 104.4f)
 /** The height of the speedometer below its hood in design units, without the gauges. */
 internal const val SPEEDOMETER_UNITS = 386f
 
+/** The middle of the lamps in the free corners below the ends of the scale. */
+internal const val SPEEDOMETER_LAMPS_X = 142f
+internal const val SPEEDOMETER_LAMPS_Y = 340f
+
 /** The space that the two gauges need below the speedometer. */
 private const val GAUGE_UNITS = 250f
 
@@ -1314,15 +1318,17 @@ internal fun InstrumentScope.arrowKeys(width: Float, height: Float, text: String
     arrow(width * 0.73f, up = true, Color(0xFFFF5A44).copy(alpha = if (canRaise) 1f else 0.3f))
 }
 
-/** A dial with lamps in the corners below its hood. [y] is the middle of their symbols in design units. */
+/** A dial with a lamp on each side. [x] and [y] are how far the middle of their symbols lies from the middle and the top, in design units. */
 @Composable
-internal fun WithHoodLamps(units: Float, y: Float, lamps: List<HoodLamp>, modifier: Modifier, dial: @Composable (Modifier) -> Unit) {
+internal fun WithHoodLamps(units: Float, x: Float, y: Float, lamps: List<HoodLamp>, modifier: Modifier, dial: @Composable (Modifier) -> Unit) {
     BoxWithConstraints(modifier) {
         dial(Modifier.matchParentSize())
         val unit = minOf(maxWidth / HOOD_WIDTH, maxHeight / units)
+        // As in HoodPanel, a dial in a higher free-standing hood stands a little lower.
+        val drop = if (isLandscape()) (maxHeight - unit * units) * 0.4f else 0.dp
         lamps.forEachIndexed { index, lamp ->
-            val x = maxWidth / 2 + unit * (if (index == 0) -153f else 153f)
-            Box(Modifier.offset(x - LampWidth / 2, unit * y - 12.dp).width(LampWidth), contentAlignment = Alignment.TopCenter) {
+            val middle = maxWidth / 2 + unit * (if (index == 0) -x else x)
+            Box(Modifier.offset(middle - LampWidth / 2, drop + unit * y - 12.dp).width(LampWidth), contentAlignment = Alignment.TopCenter) {
                 CornerLamp(lamp)
             }
         }

@@ -100,6 +100,8 @@ import com.shennarwp.wheel.ui.components.LocalNeedleSweep
 import com.shennarwp.wheel.ui.components.MapBar
 import com.shennarwp.wheel.ui.components.MapField
 import com.shennarwp.wheel.ui.components.NEEDLE_SWEEP_MS
+import com.shennarwp.wheel.ui.components.SPEEDOMETER_LAMPS_X
+import com.shennarwp.wheel.ui.components.SPEEDOMETER_LAMPS_Y
 import com.shennarwp.wheel.ui.components.SPEEDOMETER_UNITS
 import com.shennarwp.wheel.ui.components.SideAction
 import com.shennarwp.wheel.ui.components.SmallKeyText
@@ -636,7 +638,7 @@ private fun W220RecordingPage(
         }
     }
     val compactDial = @Composable { modifier: Modifier ->
-        WithHoodLamps(COMPACT_UNITS, 120f, lamps, modifier) { W220CompactSpeedometer(figures, it) }
+        WithHoodLamps(COMPACT_UNITS, 153f, 120f, lamps, modifier) { W220CompactSpeedometer(figures, it) }
     }
     val error = @Composable { if (message != null) Caption(message, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), WheelColors.RedInk) }
     val keys = @Composable { W220RecordingKeys(status, showsMap, onToggleMap, onStart, onStop) }
@@ -648,7 +650,7 @@ private fun W220RecordingPage(
                 Arrangement.spacedBy(20.dp),
             ) {
                 val left = Modifier.weight(1f).fillMaxHeight()
-                if (showsMap) map(left) else WithHoodLamps(SPEEDOMETER_UNITS, 77f, lamps, left) { W220Speedometer(figures, it) }
+                if (showsMap) map(left) else WithHoodLamps(SPEEDOMETER_UNITS, SPEEDOMETER_LAMPS_X, SPEEDOMETER_LAMPS_Y, lamps, left) { W220Speedometer(figures, it) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     if (!status.isRecording) Box(Modifier.padding(bottom = 10.dp)) { BackKey(onBack) }
                     error()
@@ -666,7 +668,7 @@ private fun W220RecordingPage(
                     compactDial(Modifier.fillMaxWidth().aspectRatio(390f / COMPACT_UNITS))
                 } else {
                     val dials = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)
-                    WithHoodLamps(DRIVE_UNITS, 77f, lamps, dials) { W220DrivePanel(figures, it) }
+                    WithHoodLamps(DRIVE_UNITS, SPEEDOMETER_LAMPS_X, SPEEDOMETER_LAMPS_Y, lamps, dials) { W220DrivePanel(figures, it) }
                 }
                 Box(Modifier.fillMaxWidth().woodConsole().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 15.dp, bottom = 16.dp)) { keys() }
             }
