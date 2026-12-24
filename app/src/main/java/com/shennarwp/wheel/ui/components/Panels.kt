@@ -261,12 +261,13 @@ internal fun DrawScope.dividerBrush(): Brush =
 fun RowDivider(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(1.dp).drawBehind { drawRect(dividerBrush()) })
 
 @Composable
-fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Color? = null) {
+fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Color? = null, onClick: (() -> Unit)? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 40.dp)
             .bottomDivider(divider)
+            .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
             .semantics(mergeDescendants = true) {}
             .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 7.dp else 16.dp),
@@ -279,8 +280,21 @@ fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Colo
                 Box(Modifier.size(14.dp, 4.dp).background(marker, RoundedCornerShape(1.dp)))
             }
         }
-        Text(label, style = WheelType.Row, color = WheelColors.Muted)
+        if (onClick == null) {
+            Text(label, style = WheelType.Row, color = WheelColors.Muted)
+        } else {
+            LinkLabel { Text(label, style = WheelType.Row, color = WheelColors.Muted) }
+        }
         Text(value, style = WheelType.RowBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+    }
+}
+
+/** A label with an arrow, for a figure that opens something. */
+@Composable
+internal fun LinkLabel(label: @Composable () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        label()
+        Icon(WheelIcons.Chevron, contentDescription = null, Modifier.size(15.dp), WheelColors.Accent)
     }
 }
 
@@ -616,9 +630,10 @@ fun CancelAndSaveKeys(
 }
 
 @Composable
-fun LabeledFigure(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier.semantics(mergeDescendants = true) {}) {
-        Caption(label)
+fun LabeledFigure(label: String, value: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val clickable = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
+    Column(modifier.then(clickable).semantics(mergeDescendants = true) {}) {
+        if (onClick == null) Caption(label) else LinkLabel { Caption(label) }
         Text(value, style = WheelType.Figure, maxLines = 1)
     }
 }

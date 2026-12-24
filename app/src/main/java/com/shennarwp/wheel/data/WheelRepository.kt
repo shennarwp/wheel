@@ -5,6 +5,7 @@ import android.util.Log
 import com.shennarwp.wheel.BuildConfig
 import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.AppSettings
+import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
@@ -111,6 +112,11 @@ class WheelRepository(
     /** The shape of a route for lists, whose trip summaries carry no points. */
     suspend fun loadRoutePreview(id: String): List<TrackSegment> = withContext(Dispatchers.IO) {
         routePreviews[id] ?: store.loadRoutePreview(id).also { routePreviews[id] = it }
+    }
+
+    /** The points of [routes] in the country with the longest distance driven. */
+    suspend fun pointsWhereMostDriven(routes: List<List<TrackSegment>>): List<TrackPoint> = withContext(Dispatchers.Default) {
+        countryDetector?.pointsWhereMostDriven(routes).orEmpty()
     }
 
     suspend fun listVehicles(): List<Vehicle> = withContext(Dispatchers.IO) { store.loadVehicles() }

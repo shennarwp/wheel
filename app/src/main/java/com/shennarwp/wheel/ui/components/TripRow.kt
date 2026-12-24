@@ -1,5 +1,7 @@
 package com.shennarwp.wheel.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -22,7 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -33,6 +40,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.ui.theme.ClusterStyle
@@ -42,6 +52,43 @@ import com.shennarwp.wheel.ui.theme.WheelType
 import com.shennarwp.wheel.ui.tripTitle
 import kotlin.math.cos
 import kotlin.math.max
+import kotlinx.coroutines.delay
+
+/** Lights up the row of a trip for a moment after coming back from it. [onShown] is called once that is over. */
+class TripHighlight(val tripId: String, private val onShown: () -> Unit) {
+    private val glow = Animatable(0f)
+    val strength: Float get() = glow.value
+
+    suspend fun play(lifecycle: Lifecycle) {
+        // During a back gesture, the list is already visible below the trip.
+        lifecycle.withResumed {}
+        glow.snapTo(1f)
+        delay(700)
+        glow.animateTo(0f, tween(900))
+        onShown()
+    }
+}
+
+val LocalTripHighlight = compositionLocalOf<TripHighlight?> { null }
+
+@Composable
+private fun Modifier.highlighted(tripId: String): Modifier {
+    val highlight = LocalTripHighlight.current?.takeIf { it.tripId == tripId } ?: return this
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(highlight) { highlight.play(lifecycle) }
+    return drawWithContent {
+        drawContent()
+        // Rows without a card reach to the edges of their content, so the light goes a little beyond them.
+        val beyond = if (ClusterStyle.isModern) 0f else 8.dp.toPx()
+        val radius = if (ClusterStyle.isModern) 18.dp else 10.dp
+        drawRoundRect(
+            WheelColors.Accent.copy(alpha = 0.24f * highlight.strength),
+            Offset(-beyond, 0f),
+            Size(size.width + 2 * beyond, size.height),
+            CornerRadius(radius.toPx()),
+        )
+    }
+}
 
 /** Trips are cards of their own in the modern designs. */
 private val TripShape = RoundedCornerShape(18.dp)
@@ -61,7 +108,7 @@ fun TripRow(
     }
     if (ClusterStyle.isModern) {
         Row(
-            modifier.fillMaxWidth().heightIn(min = 78.dp).card(TripShape).clickable(role = Role.Button, onClick = onClick).padding(start = 8.dp, end = 12.dp),
+            modifier.highlighted(trip.id).fillMaxWidth().heightIn(min = 78.dp).card(TripShape).clickable(role = Role.Button, onClick = onClick).padding(start = 8.dp, end = 12.dp),
             Arrangement.spacedBy(if (hasNarrowColumns()) 8.dp else 12.dp),
             Alignment.CenterVertically,
         ) {
@@ -77,6 +124,7 @@ fun TripRow(
     }
     Row(
         modifier = modifier
+            .highlighted(trip.id)
             .fillMaxWidth()
             .heightIn(min = 68.dp)
             // Opaque, to hide the keys under a row that can be swiped.
@@ -112,7 +160,7 @@ internal fun TripTile(trip: Trip, date: String, loadRoute: suspend (String) -> L
         value = trip.segments.ifEmpty { runCatching { loadRoute(trip.id) }.getOrDefault(emptyList()) }
     }
     Column(
-        modifier.clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
+        modifier.highlighted(trip.id).clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         RouteThumbnail(route)

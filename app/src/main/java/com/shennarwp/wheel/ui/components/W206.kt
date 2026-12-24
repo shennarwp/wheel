@@ -757,7 +757,7 @@ internal fun Modifier.outlinedFace(shape: androidx.compose.ui.graphics.Shape, pr
 @Composable
 internal fun GlassControlBar(main: KnobAction, modifier: Modifier, left: SideAction?, right: SideAction?) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        GlassKeys(main, left, right, narrow = maxWidth < 300.dp)
+        GlassKeys(main, left, right, narrow = maxWidth < 300.dp && (left != null || right != null))
     }
 }
 

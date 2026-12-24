@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,8 +94,6 @@ fun DashboardScreen(
     repository: WheelRepository,
     onStartTrip: () -> Unit,
     onOpenRecording: () -> Unit,
-    onAllTrips: () -> Unit,
-    onAutomatic: () -> Unit,
     onSpeedLimits: () -> Unit,
     onOpenTrip: (String) -> Unit,
 ) {
@@ -115,8 +112,6 @@ fun DashboardScreen(
         repository::loadRoutePreview,
         onStartTrip,
         onOpenRecording,
-        onAllTrips,
-        onAutomatic,
         onOpenTrip,
         limitHint = if (suggestsLimits) {
             LimitHint(onSpeedLimits) { scope.launch { repository.closeSpeedLimitHint() } }
@@ -136,8 +131,6 @@ internal fun DashboardContent(
     loadRoute: suspend (String) -> List<TrackSegment>,
     onStartTrip: () -> Unit,
     onOpenRecording: () -> Unit,
-    onAllTrips: () -> Unit,
-    onAutomatic: () -> Unit,
     onOpenTrip: (String) -> Unit,
     limitHint: LimitHint? = null,
 ) {
@@ -153,7 +146,7 @@ internal fun DashboardContent(
             footer = { ModernHomeKeys(status, onStartTrip, onOpenRecording) },
             scrolls = false,
             second = {
-                RecentTrips(trips, limitHint, loadRoute, onAllTrips, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 8.dp))
+                RecentTrips(trips, limitHint, loadRoute, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 8.dp))
             },
         ) {
             ModernTotals(
@@ -168,13 +161,13 @@ internal fun DashboardContent(
     }
 
     if (!ClusterStyle.isW201) {
-        val control = @Composable { HomeControl(status, onStartTrip, onOpenRecording, onAllTrips, onAutomatic) }
+        val control = @Composable { HomeControl(status, onStartTrip, onOpenRecording) }
         WheelPage(
             header = { PageTitle("Wheel") },
             footer = if (landscape) null else control,
             scrolls = false,
             second = {
-                RecentTrips(trips, limitHint, loadRoute, onAllTrips, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 10.dp))
+                RecentTrips(trips, limitHint, loadRoute, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 10.dp))
                 if (landscape) Box(Modifier.padding(vertical = 10.dp)) { control() }
             },
         ) {
@@ -248,8 +241,7 @@ internal fun DashboardContent(
                 trips,
                 limitHint,
                 loadRoute,
-                onAllTrips,
-                onOpenTrip,
+                        onOpenTrip,
                 Modifier.weight(1f).padding(top = if (landscape) 0.dp else 14.dp),
             )
         },
@@ -306,8 +298,6 @@ private fun HomeControl(
     status: RecordingStatus,
     onStartTrip: () -> Unit,
     onOpenRecording: () -> Unit,
-    onAllTrips: () -> Unit,
-    onAutomatic: () -> Unit,
 ) {
     val context = LocalContext.current
     val elapsed = formatDuration(rememberElapsedSeconds(status).toDouble())
@@ -325,12 +315,12 @@ private fun HomeControl(
             KnobAction("Start", WheelIcons.Play, WheelColors.Accent, "Start trip", longLabel = "Start trip", onClick = onStartTrip)
         },
         modifier = Modifier.edgeToEdge(8.dp),
-        left = SideAction("All trips", WheelIcons.List, onClick = onAllTrips),
         right = if (status.isRecording) {
             SideAction(elapsed, WheelIcons.Dial, selected = true, description = "Open recording, $elapsed", onClick = onOpenRecording)
         } else {
-            SideAction("Automatic", WheelIcons.Automatic, description = "Automatic recording", onClick = onAutomatic)
+            null
         },
+        blanks = true,
         knobSize = if (isLandscape()) 92.dp else 108.dp,
     )
 }
@@ -358,40 +348,12 @@ private fun RecentTrips(
     trips: List<Trip>?,
     limitHint: LimitHint?,
     loadRoute: suspend (String) -> List<TrackSegment>,
-    onAllTrips: () -> Unit,
     onOpenTrip: (String) -> Unit,
     modifier: Modifier,
 ) {
     Column(modifier) {
         limitHint?.let { LimitHintCard(it, Modifier.padding(bottom = 10.dp)) }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SectionTitle("Recent trips")
-            if (!trips.isNullOrEmpty() && ClusterStyle.isModern) {
-                Row(
-                    Modifier.height(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onAllTrips).padding(start = 10.dp, end = 2.dp),
-                    Arrangement.spacedBy(2.dp),
-                    Alignment.CenterVertically,
-                ) {
-                    Text("All trips", style = WheelType.RowBold.copy(fontSize = 15.sp), color = WheelColors.Accent)
-                    Icon(WheelIcons.Chevron, contentDescription = null, Modifier.size(18.dp), WheelColors.Accent)
-                }
-            }
-            if (!trips.isNullOrEmpty() && ClusterStyle.isW201) {
-                KeyTray {
-                    Key(onAllTrips, Modifier.height(36.dp)) {
-                        Spacer(Modifier.width(12.dp))
-                        Text("All trips", style = WheelType.RowBold.copy(fontSize = 14.sp))
-                        Spacer(Modifier.width(6.dp))
-                        Icon(WheelIcons.Chevron, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(10.dp))
-                    }
-                }
-            }
-        }
+        SectionTitle("Recent trips", Modifier.padding(vertical = 6.dp))
         if (trips == null) return@Column
         if (trips.isEmpty()) {
             Caption("Your trips appear here once you record or import one.", Modifier.padding(top = 8.dp))

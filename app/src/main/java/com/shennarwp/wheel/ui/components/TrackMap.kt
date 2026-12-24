@@ -59,6 +59,7 @@ import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import com.shennarwp.wheel.core.model.ClusterDesign
+import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.ModernColors
@@ -240,19 +241,7 @@ fun RouteMap(
     }
     LaunchedEffect(bounds) { showAll() }
     val scope = rememberCoroutineScope()
-    val expandable = if (onClick == null) {
-        Modifier
-    } else {
-        // The map takes the touches itself. This is for TalkBack.
-        Modifier.semantics {
-            contentDescription = "Map of the trip"
-            onClick("Expand map") {
-                onClick()
-                true
-            }
-        }
-    }
-    Box(modifier.then(expandable)) {
+    Box(modifier.then(expandable("Map of the trip", onClick))) {
         DarkMap(camera, Modifier.matchParentSize(), padding, onClick) {
             if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
             RouteLines(kept ?: segments, width = 12f)
@@ -366,22 +355,59 @@ private fun PlaceLabel(text: String, position: LatLng, bounds: LatLngBounds, onC
     }
 }
 
-/** Many routes at once, such as those of a year. */
+/**
+ * Many routes at once, such as those of a year. The map opens on the [focus], or on all routes without one.
+ * With [keysModifier], there are keys to zoom and to show all routes.
+ */
 @Composable
-fun RoutesMap(routes: List<List<TrackSegment>>, modifier: Modifier = Modifier) {
+fun RoutesMap(
+    routes: List<List<TrackSegment>>,
+    modifier: Modifier = Modifier,
+    focus: List<TrackPoint> = emptyList(),
+    onClick: (() -> Unit)? = null,
+    keysModifier: Modifier? = null,
+) {
     val points = remember(routes) { routes.flatten().flatMap { it.points } }
     if (points.isEmpty()) {
         Box(modifier.background(WheelColors.Tile), contentAlignment = Alignment.Center) { Caption("No GPS tracks") }
         return
     }
     val context = LocalContext.current
-    val bounds = remember(points) {
-        LatLngBounds.builder().apply { points.forEach { include(LatLng(it.lat, it.lng)) } }.build()
+    val scope = rememberCoroutineScope()
+    val all = remember(points) { boundsOf(points) }
+    val opening = remember(points, focus) { if (focus.isEmpty()) all else boundsOf(focus) }
+    val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(opening.center, 8f) }
+    suspend fun show(bounds: LatLngBounds) = camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(bounds, 60) }
+    LaunchedEffect(opening) { show(opening) }
+    Box(modifier.then(expandable("Map of the year", onClick))) {
+        DarkMap(camera, Modifier.matchParentSize(), onClick = onClick) {
+            routes.forEach { RouteLines(it, width = 6f) }
+        }
+        if (keysModifier != null) {
+            MapKeys(
+                camera,
+                WheelIcons.Map,
+                "Show all routes",
+                onCentre = { scope.launch { show(all) } },
+                keysModifier.align(Alignment.BottomEnd),
+            )
+        }
     }
-    val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(bounds.center, 8f) }
-    LaunchedEffect(bounds) { camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(bounds, 60) } }
-    DarkMap(camera, modifier) {
-        routes.forEach { RouteLines(it, width = 6f) }
+}
+
+private fun boundsOf(points: List<TrackPoint>): LatLngBounds =
+    LatLngBounds.builder().apply { points.forEach { include(LatLng(it.lat, it.lng)) } }.build()
+
+/** The map takes the touches itself. This is for TalkBack. */
+private fun expandable(description: String, onExpand: (() -> Unit)?): Modifier = if (onExpand == null) {
+    Modifier
+} else {
+    Modifier.semantics {
+        contentDescription = description
+        onClick("Expand map") {
+            onExpand()
+            true
+        }
     }
 }
 

@@ -107,4 +107,16 @@ class CountryDetectorTest {
 
         assertEquals(listOf("DE"), detector.detect(listOf(first, second)))
     }
+
+    @Test
+    fun findsThePointsWhereMostWasDriven() {
+        val inGermany = List(5) { point(it.toDouble(), 50.0, 8.0 + it * 0.001) }
+        // Fewer points, but a longer way.
+        val inAustria = listOf(point(0.0, 50.0, 9.5), point(60.0, 50.0, 10.5))
+        val abroad = listOf(point(0.0, 45.0, 8.0), point(60.0, 45.0, 12.0))
+        val routes = listOf(listOf(TrackSegment(inGermany)), listOf(TrackSegment(inAustria), TrackSegment(abroad)))
+
+        assertEquals(inAustria, detector.pointsWhereMostDriven(routes))
+        assertEquals(emptyList(), detector.pointsWhereMostDriven(listOf(listOf(TrackSegment(abroad)))))
+    }
 }

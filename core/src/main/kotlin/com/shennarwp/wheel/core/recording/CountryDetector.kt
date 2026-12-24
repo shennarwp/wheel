@@ -1,6 +1,8 @@
 package com.shennarwp.wheel.core.recording
 
+import com.shennarwp.wheel.core.filter.PointMath
 import com.shennarwp.wheel.core.geo.CountryPolygons
+import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 
 class CountryDetector(
@@ -30,5 +32,20 @@ class CountryDetector(
             }
         }
         return present.toList()
+    }
+
+    /** The points of all [routes] in the country with the longest distance driven. Empty outside of known countries. */
+    fun pointsWhereMostDriven(routes: List<List<TrackSegment>>): List<TrackPoint> {
+        val points = mutableMapOf<String, MutableList<TrackPoint>>()
+        val meters = mutableMapOf<String, Double>()
+        for (segment in routes.flatten()) {
+            segment.points.forEachIndexed { index, point ->
+                val code = polygons.lookup(point.lat, point.lng) ?: return@forEachIndexed
+                points.getOrPut(code) { mutableListOf() } += point
+                val distance = if (index == 0) 0.0 else PointMath.distanceMeters(segment.points[index - 1], point)
+                meters[code] = (meters[code] ?: 0.0) + distance
+            }
+        }
+        return meters.maxByOrNull { it.value }?.let { points[it.key] }.orEmpty()
     }
 }

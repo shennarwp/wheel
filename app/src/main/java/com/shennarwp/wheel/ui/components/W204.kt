@@ -763,7 +763,10 @@ class SideAction(
     val onClick: () -> Unit,
 )
 
-/** A round knob between two keys that widen towards it, or three keys in one bar in the W206 design. */
+/**
+ * A round knob between two keys that widen towards it, or three keys in one bar in the W206 design.
+ * With [blanks], the W204 bar keeps its sides without a key in place of a missing one.
+ */
 @Composable
 internal fun ControlBar(
     knob: KnobAction,
@@ -771,13 +774,14 @@ internal fun ControlBar(
     left: SideAction? = null,
     right: SideAction? = null,
     knobSize: Dp = 108.dp,
+    blanks: Boolean = false,
 ) {
     if (ClusterStyle.isW206) {
         GlassControlBar(knob, modifier, left, right)
         return
     }
     Box(modifier.fillMaxWidth().height(knobSize), contentAlignment = Alignment.Center) {
-        if (left != null && right != null) {
+        if (blanks || (left != null && right != null)) {
             Row(Modifier.fillMaxWidth()) {
                 SideKey(left, knobSize, isLeft = true)
                 SideKey(right, knobSize, isLeft = false)
@@ -809,7 +813,7 @@ private val RightKeyShape = GenericShape { size, _ ->
 }
 
 @Composable
-private fun RowScope.SideKey(action: SideAction, knobSize: Dp, isLeft: Boolean) {
+private fun RowScope.SideKey(action: SideAction?, knobSize: Dp, isLeft: Boolean) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val shape = if (isLeft) LeftKeyShape else RightKeyShape
@@ -824,17 +828,25 @@ private fun RowScope.SideKey(action: SideAction, knobSize: Dp, isLeft: Boolean) 
                 drawPath(path, ChromeLine, style = Stroke(1.8.dp.toPx()))
             }
             .clip(shape)
-            .keyFace(KeyTone.Neutral, pressed || action.selected == true)
-            .clickable(interaction, ripple(), enabled = action.enabled, role = Role.Button, onClick = action.onClick)
-            .clearAndSetSemantics {
-                contentDescription = action.description
-                action.selected?.let { selected = it }
-            }
+            .keyFace(KeyTone.Neutral, pressed || action?.selected == true)
+            .then(
+                if (action == null) {
+                    Modifier
+                } else {
+                    Modifier
+                        .clickable(interaction, ripple(), enabled = action.enabled, role = Role.Button, onClick = action.onClick)
+                        .clearAndSetSemantics {
+                            contentDescription = action.description
+                            action.selected?.let { selected = it }
+                        }
+                },
+            )
             .padding(start = if (isLeft) 0.dp else knobSize / 2, end = if (isLeft) knobSize / 2 else 0.dp)
-            .dimmed(!action.enabled),
+            .dimmed(action?.enabled == false),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
     ) {
+        if (action == null) return@Column
         action.selected?.let { KeyLamp(it) }
         Icon(action.icon, contentDescription = null, modifier = Modifier.size(22.dp))
         Text(action.label, style = WheelType.Row, maxLines = 1)

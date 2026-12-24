@@ -25,7 +25,10 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -44,8 +47,10 @@ import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LocalPageGlow
+import com.shennarwp.wheel.ui.components.LocalTripHighlight
 import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.TabKey
+import com.shennarwp.wheel.ui.components.TripHighlight
 import com.shennarwp.wheel.ui.components.chromeBar
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.pageBackground
@@ -80,7 +85,8 @@ object Routes {
     const val SETTINGS_CHECK = "settings/automatic/check"
     const val SETTINGS_GPS = "settings/gps"
     const val SETTINGS_BACKUP = "settings/backup"
-    const val TRIPS = "trips?vehicleId={vehicleId}"
+    const val ALL_TRIPS = "all-trips"
+    const val VEHICLE_TRIPS = "vehicle/{vehicleId}/trips"
     const val RESTORE = "restore"
     const val TRIP_DETAIL = "trip/{tripId}"
     const val VEHICLE = "vehicle/{vehicleId}"
@@ -89,7 +95,7 @@ object Routes {
     /** [start] begins a recording with that trigger as soon as the screen opens. */
     fun record(start: TriggerSource? = null): String = if (start == null) "record" else "record?start=${start.name}"
 
-    fun trips(vehicleId: String? = null): String = if (vehicleId == null) "trips" else "trips?vehicleId=$vehicleId"
+    fun vehicleTrips(vehicleId: String): String = "vehicle/$vehicleId/trips"
 
     fun tripDetail(tripId: String): String = "trip/$tripId"
 
@@ -107,6 +113,7 @@ private data class BottomDestination(
 
 private val bottomDestinations = listOf(
     BottomDestination(Routes.DASHBOARD, "Home", WheelIcons.Home),
+    BottomDestination(Routes.ALL_TRIPS, "All trips", WheelIcons.List),
     BottomDestination(Routes.STATS, "Stats", WheelIcons.Dial),
     BottomDestination(Routes.VEHICLES, "Vehicles", WheelIcons.Car),
     BottomDestination(Routes.SETTINGS, "Settings", WheelIcons.Settings),
@@ -119,6 +126,19 @@ private fun optionalArgument(name: String) = navArgument(name) {
 }
 
 private fun NavBackStackEntry.argument(name: String): String? = arguments?.getString(name)
+
+/** Where a page keeps the trip that was opened from it. */
+private const val OPENED_TRIP = "openedTrip"
+
+/** Highlights the trip that was open above the page of this [entry]. */
+@Composable
+private fun WithTripHighlight(entry: NavBackStackEntry, content: @Composable () -> Unit) {
+    val opened by entry.savedStateHandle.getStateFlow<String?>(OPENED_TRIP, null).collectAsState()
+    val highlight = remember(opened) {
+        opened?.let { TripHighlight(it) { entry.savedStateHandle[OPENED_TRIP] = null } }
+    }
+    CompositionLocalProvider(LocalTripHighlight provides highlight, content)
+}
 
 private fun NavHostController.openTab(route: String) {
     navigate(route) {
@@ -170,16 +190,16 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                     predictivePopExitTransition = { _ -> ExitTransition.None },
                     sizeTransform = null,
                 ) {
-                    composable(Routes.DASHBOARD) {
-                        DashboardScreen(
-                            repository = repository,
-                            onStartTrip = { navController.navigate(Routes.record(TriggerSource.MANUAL)) { launchSingleTop = true } },
-                            onOpenRecording = { navController.navigate(Routes.record()) { launchSingleTop = true } },
-                            onAllTrips = { navController.navigate(Routes.trips()) },
-                            onAutomatic = { navController.navigate(Routes.SETTINGS_AUTOMATIC) },
-                            onSpeedLimits = { navController.navigate(Routes.SETTINGS_GPS) },
-                            onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
-                        )
+                    composable(Routes.DASHBOARD) { entry ->
+                        WithTripHighlight(entry) {
+                            DashboardScreen(
+                                repository = repository,
+                                onStartTrip = { navController.navigate(Routes.record(TriggerSource.MANUAL)) { launchSingleTop = true } },
+                                onOpenRecording = { navController.navigate(Routes.record()) { launchSingleTop = true } },
+                                onSpeedLimits = { navController.navigate(Routes.SETTINGS_GPS) },
+                                onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                            )
+                        }
                     }
                     composable(Routes.RECORD, listOf(optionalArgument("start"))) { entry ->
                         fun leaveTo(route: String) = navController.navigate(route) {
@@ -202,14 +222,27 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                             onClosed = { leaveTo(Routes.DASHBOARD) },
                         )
                     }
-                    composable(Routes.TRIPS, listOf(optionalArgument("vehicleId"))) { entry ->
-                        AllTripsScreen(
-                            repository = repository,
-                            vehicleId = entry.argument("vehicleId"),
-                            onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
-                            onRestore = { navController.navigate(Routes.RESTORE) },
-                            onBack = { navController.popBackStack() },
-                        )
+                    composable(Routes.ALL_TRIPS) { entry ->
+                        WithTripHighlight(entry) {
+                            AllTripsScreen(
+                                repository = repository,
+                                vehicleId = null,
+                                onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                                onRestore = { navController.navigate(Routes.RESTORE) },
+                                onBack = null,
+                            )
+                        }
+                    }
+                    composable(Routes.VEHICLE_TRIPS) { entry ->
+                        WithTripHighlight(entry) {
+                            AllTripsScreen(
+                                repository = repository,
+                                vehicleId = entry.argument("vehicleId"),
+                                onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                                onRestore = { navController.navigate(Routes.RESTORE) },
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
                     }
                     composable(Routes.RESTORE) {
                         RestoreScreen(
@@ -221,6 +254,10 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                         )
                     }
                     composable(Routes.TRIP_DETAIL) { entry ->
+                        // The list below, if it is one, highlights this trip once it is back.
+                        LaunchedEffect(entry) {
+                            navController.previousBackStackEntry?.savedStateHandle?.set(OPENED_TRIP, entry.argument("tripId"))
+                        }
                         TripDetailScreen(
                             repository = repository,
                             tripId = entry.argument("tripId").orEmpty(),
@@ -228,7 +265,11 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                         )
                     }
                     composable(Routes.STATS) {
-                        StatsScreen(repository, onYearReview = { navController.navigate(Routes.YEAR_REVIEW) })
+                        StatsScreen(
+                            repository,
+                            onYearReview = { navController.navigate(Routes.YEAR_REVIEW) },
+                            onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                        )
                     }
                     composable(Routes.YEAR_REVIEW) {
                         YearReviewScreen(
@@ -250,7 +291,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                             repository = repository,
                             vehicleId = vehicleId,
                             onEdit = { navController.navigate(Routes.vehicleEdit(vehicleId)) },
-                            onShowTrips = { navController.navigate(Routes.trips(vehicleId)) },
+                            onShowTrips = { navController.navigate(Routes.vehicleTrips(vehicleId)) },
                             onBack = { navController.popBackStack() },
                         )
                     }

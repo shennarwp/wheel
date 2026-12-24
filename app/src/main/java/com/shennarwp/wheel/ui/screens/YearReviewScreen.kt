@@ -2,6 +2,7 @@ package com.shennarwp.wheel.ui.screens
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.stats.YearReview
@@ -29,6 +31,7 @@ import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.CardShape
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
+import com.shennarwp.wheel.ui.components.FullScreenDialog
 import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.MonthChart
@@ -40,6 +43,7 @@ import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.formatCount
+import com.shennarwp.wheel.ui.formatCountry
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatTripDate
@@ -54,8 +58,11 @@ fun YearReviewScreen(repository: WheelRepository, onOpenTrip: (String) -> Unit, 
     val trips by produceState<List<Trip>?>(initialValue = null, repository, dataVersion) {
         value = repository.listTripSummaries()
     }
-    YearReviewContent(trips, repository::loadRoutePreview, onOpenTrip, onBack)
+    YearReviewContent(trips, repository::loadRoutePreview, onOpenTrip, onBack, repository::pointsWhereMostDriven)
 }
+
+/** The routes of a year, and the points of them that the map opens on. */
+private class YearRoutes(val routes: List<List<TrackSegment>>, val focus: List<TrackPoint>)
 
 @Composable
 internal fun YearReviewContent(
@@ -63,6 +70,7 @@ internal fun YearReviewContent(
     loadRoute: suspend (String) -> List<TrackSegment>,
     onOpenTrip: (String) -> Unit,
     onBack: () -> Unit,
+    findFocus: suspend (List<List<TrackSegment>>) -> List<TrackPoint> = { emptyList() },
 ) {
     val years = remember(trips) { YearReview.years(trips.orEmpty()) }
     var chosenYear by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -74,11 +82,30 @@ internal fun YearReviewContent(
         }
         return
     }
-    val routes by produceState<List<List<TrackSegment>>?>(null, review.trips) {
+    val yearRoutes by produceState<YearRoutes?>(null, review.trips) {
         value = null
-        value = review.trips.map { trip -> runCatching { loadRoute(trip.id) }.getOrDefault(emptyList()) }
+        val routes = review.trips.map { trip -> runCatching { loadRoute(trip.id) }.getOrDefault(emptyList()) }
+        value = YearRoutes(routes, findFocus(routes))
+    }
+    var mapExpanded by rememberSaveable { mutableStateOf(false) }
+    val figures = @Composable {
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(16.dp)) {
+            LabeledFigure("Trips", review.trips.size.toString(), Modifier.weight(1f))
+            LabeledFigure("Days driven", review.daysDriven.toString(), Modifier.weight(1f))
+            LabeledFigure("Driving time", formatDuration(review.seconds), Modifier.weight(1f))
+        }
     }
 
+    yearRoutes?.takeIf { mapExpanded }?.let { shown ->
+        FullScreenDialog(onDismiss = { mapExpanded = false }) {
+            ExpandedMap(
+                title = review.year.toString(),
+                onBack = { mapExpanded = false },
+                map = { RoutesMap(shown.routes, it, shown.focus, keysModifier = Modifier.padding(end = 16.dp, bottom = 16.dp)) },
+                controls = { Box(Modifier.padding(top = 12.dp)) { figures() } },
+            )
+        }
+    }
     WheelPage(
         header = {
             BackHeader("Year in review", onBack) {
@@ -109,7 +136,7 @@ internal fun YearReviewContent(
             if (review.countries.isNotEmpty()) {
                 Section("Countries", Modifier.padding(top = 18.dp)) {
                     review.countries.forEachIndexed { index, (country, count) ->
-                        ValueRow(country, formatCount(count, "trip"), divider = index < review.countries.lastIndex)
+                        ValueRow(formatCountry(country), formatCount(count, "trip"), divider = index < review.countries.lastIndex)
                     }
                 }
             }
@@ -122,20 +149,16 @@ internal fun YearReviewContent(
             .height(230.dp)
             .clip(shape)
             .border(1.dp, WheelColors.Divider, shape)
-        routes?.let { RoutesMap(it, mapModifier) } ?: Row(mapModifier) {}
+        yearRoutes?.let { RoutesMap(it.routes, mapModifier, it.focus, onClick = { mapExpanded = true }) } ?: Row(mapModifier) {}
         Row(
             Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
             Arrangement.SpaceBetween,
             Alignment.CenterVertically,
         ) {
-            SectionTitle("${review.year}, km")
+            SectionTitle(review.year.toString())
             DistanceDrums(review.meters, digits = 6, size = DrumSize.Medium)
         }
-        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(16.dp)) {
-            LabeledFigure("Trips", review.trips.size.toString(), Modifier.weight(1f))
-            LabeledFigure("Days driven", review.daysDriven.toString(), Modifier.weight(1f))
-            LabeledFigure("Driving time", formatDuration(review.seconds), Modifier.weight(1f))
-        }
+        figures()
         if (review.busiestDay == null && review.previousMeters == null) return@WheelPage
         Group(if (ClusterStyle.isModern) Modifier.padding(top = 12.dp) else Modifier) {
             review.busiestDay?.let { (date, meters) ->

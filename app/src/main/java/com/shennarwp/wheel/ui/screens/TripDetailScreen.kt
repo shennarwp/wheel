@@ -88,6 +88,7 @@ import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
 import com.shennarwp.wheel.ui.components.replayFrameAt
 import com.shennarwp.wheel.ui.components.speedChartSeries
+import com.shennarwp.wheel.ui.formatCountry
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatGpxFileName
@@ -479,9 +480,9 @@ internal fun TripDetailContent(
 
 private val HeroHeight = 250.dp
 
-/** The map of a trip on the whole screen, with the replay below it, or beside it in landscape. */
+/** A map on the whole screen, with the [controls] below it, or beside it in landscape. */
 @Composable
-private fun ExpandedMap(title: String, onBack: () -> Unit, map: @Composable (Modifier) -> Unit, controls: @Composable () -> Unit) {
+internal fun ExpandedMap(title: String, onBack: () -> Unit, map: @Composable (Modifier) -> Unit, controls: @Composable () -> Unit) {
     if (isLandscape()) {
         Row(Modifier.fillMaxSize().pageBackground()) {
             map(Modifier.weight(1.5f).fillMaxHeight())
@@ -607,7 +608,7 @@ private fun TripDetails(trip: Trip, stats: TripStats, vehicles: List<Vehicle>) {
     Section("Details", Modifier.padding(top = 16.dp), titleOnCard = true) {
         ValueRow("From", trip.startAddress ?: "Not looked up")
         ValueRow("To", trip.endAddress ?: "Not looked up")
-        if (trip.countries.isNotEmpty()) ValueRow("Countries", trip.countries.joinToString(", "))
+        if (trip.countries.isNotEmpty()) ValueRow("Countries", trip.countries.joinToString(", ", transform = ::formatCountry))
         val vehicle = when (val id = trip.vehicleId) {
             null -> "None"
             else -> vehicles.firstOrNull { it.id == id }?.let(::formatVehicleName) ?: "Deleted vehicle"

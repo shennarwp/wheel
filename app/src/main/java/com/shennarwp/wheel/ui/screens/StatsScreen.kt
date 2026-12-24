@@ -1,5 +1,6 @@
 package com.shennarwp.wheel.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -30,6 +32,7 @@ import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.EtaTrendChart
 import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.LabeledFigure
+import com.shennarwp.wheel.ui.components.LinkLabel
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.PeriodSpeedometer
@@ -44,6 +47,7 @@ import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WideFigure
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.formatCount
+import com.shennarwp.wheel.ui.formatCountry
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatSignedDuration
@@ -63,7 +67,7 @@ private enum class StatsPeriod(val label: String, val days: Long?) {
 }
 
 @Composable
-fun StatsScreen(repository: WheelRepository, onYearReview: () -> Unit) {
+fun StatsScreen(repository: WheelRepository, onYearReview: () -> Unit, onOpenTrip: (String) -> Unit) {
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
     val trips by produceState<List<Trip>?>(initialValue = null, repository, dataVersion) {
         value = repository.listTripSummaries()
@@ -74,7 +78,7 @@ fun StatsScreen(repository: WheelRepository, onYearReview: () -> Unit) {
     val thresholds by produceState(SpeedThresholds(), repository) {
         value = runCatching { repository.loadSettings().speedThresholds }.getOrDefault(SpeedThresholds())
     }
-    StatsContent(trips, vehicles, thresholds, onYearReview)
+    StatsContent(trips, vehicles, thresholds, onYearReview, onOpenTrip)
 }
 
 @Composable
@@ -83,6 +87,7 @@ internal fun StatsContent(
     vehicles: List<Vehicle>,
     thresholds: SpeedThresholds = SpeedThresholds(),
     onYearReview: () -> Unit = {},
+    onOpenTrip: (String) -> Unit = {},
 ) {
     var period by rememberSaveable { mutableStateOf(StatsPeriod.All) }
     val trips = remember(allTrips, period) {
@@ -130,7 +135,7 @@ internal fun StatsContent(
             )
         }
         if (trips.isNotEmpty()) {
-            StartTimes(trips, byWeekdayAndHour)
+            StartTimes(trips, byWeekdayAndHour, onOpenTrip)
         }
         if (!allTrips.isNullOrEmpty()) {
             Spacer(Modifier.height(10.dp))
@@ -167,9 +172,11 @@ private fun PeriodSpeeds(trips: List<Trip>, period: StatsPeriod, thresholds: Spe
 }
 
 @Composable
-private fun StartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>) {
+private fun StartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>, onOpenTrip: (String) -> Unit) {
+    val longest = trips.maxBy { it.meters }
+    val openLongest = { onOpenTrip(longest.id) }
     if (ClusterStyle.isModern) {
-        ModernStartTimes(trips, byWeekdayAndHour)
+        ModernStartTimes(trips, byWeekdayAndHour, longest, openLongest)
         return
     }
     SectionTitle("Start time", Modifier.padding(top = 18.dp, bottom = 8.dp))
@@ -180,7 +187,7 @@ private fun StartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>) {
                 val stats = trips.mapNotNull { it.stats }
                 FigureRow("Median trip", formatDistance(median(stats.map { it.distanceMeters })))
                 FigureRow("Median time", formatDuration(median(stats.map { it.durationSeconds })))
-                FigureRow("Longest", formatDistance(trips.maxOf { it.meters }))
+                FigureRow("Longest", formatDistance(longest.meters), openLongest)
             }
         }
         return
@@ -191,13 +198,13 @@ private fun StartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>) {
             val stats = trips.mapNotNull { it.stats }
             LabeledFigure("Median trip", formatDistance(median(stats.map { it.distanceMeters })))
             LabeledFigure("Median time", formatDuration(median(stats.map { it.durationSeconds })))
-            LabeledFigure("Longest", formatDistance(trips.maxOf { it.meters }))
+            LabeledFigure("Longest", formatDistance(longest.meters), onClick = openLongest)
         }
     }
 }
 
 @Composable
-private fun ModernStartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>) {
+private fun ModernStartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>, longest: Trip, onOpenLongest: () -> Unit) {
     Group(Modifier.padding(top = 12.dp), PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             StartHourDial(List(24) { hour -> byWeekdayAndHour.sumOf { it[hour] } }, Modifier.weight(1f))
@@ -206,17 +213,23 @@ private fun ModernStartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>
                 Text("Start time", Modifier.padding(bottom = 4.dp).semantics { heading() }, style = WheelType.BodyBold)
                 ValueRow("Median trip", formatDistance(median(stats.map { it.distanceMeters })))
                 ValueRow("Median time", formatDuration(median(stats.map { it.durationSeconds })))
-                ValueRow("Longest", formatDistance(trips.maxOf { it.meters }), divider = false)
+                ValueRow("Longest", formatDistance(longest.meters), divider = false, onClick = onOpenLongest)
             }
         }
     }
 }
 
 @Composable
-private fun FigureRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp).semantics(mergeDescendants = true) {}, Arrangement.SpaceBetween) {
-        Text(label, Modifier.alignByBaseline(), color = WheelColors.Muted, maxLines = 1)
-        WideFigure(value, 17f, Modifier.alignByBaseline())
+private fun FigureRow(label: String, value: String, onClick: (() -> Unit)? = null) {
+    val clickable = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
+    Row(
+        Modifier.fillMaxWidth().then(clickable).padding(vertical = 7.dp).semantics(mergeDescendants = true) {},
+        Arrangement.SpaceBetween,
+        Alignment.CenterVertically,
+    ) {
+        val name = @Composable { Text(label, color = WheelColors.Muted, maxLines = 1) }
+        if (onClick == null) name() else LinkLabel(name)
+        WideFigure(value, 17f)
     }
 }
 
@@ -289,7 +302,7 @@ private fun Comparisons(trips: List<Trip>) {
         Section("Countries", Modifier.padding(top = 18.dp), titleOnCard = true) {
             countries.forEachIndexed { index, (country, distances) ->
                 ValueRow(
-                    "$country, ${formatCount(distances.size, "trip")}",
+                    "${formatCountry(country)}, ${formatCount(distances.size, "trip")}",
                     formatDistance(distances.sum()),
                     divider = index < countries.lastIndex,
                 )

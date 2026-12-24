@@ -54,6 +54,7 @@ import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SmallKeyText
 import com.shennarwp.wheel.ui.components.StackedKey
@@ -85,7 +86,7 @@ fun AllTripsScreen(
     vehicleId: String?,
     onOpenTrip: (String) -> Unit,
     onRestore: () -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
 ) {
     val scope = rememberCoroutineScope()
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
@@ -156,7 +157,7 @@ internal fun AllTripsContent(
     onOpenTrip: (String) -> Unit,
     onEdit: (Trip) -> Unit,
     onDelete: (Trip) -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onRestore: (() -> Unit)? = null,
 ) {
     var deleting by remember { mutableStateOf<Trip?>(null) }
@@ -174,7 +175,7 @@ internal fun AllTripsContent(
             .padding(horizontal = 20.dp),
     ) {
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
-            BackHeader(title, onBack) {
+            val actions = @Composable {
                 if (onRestore != null || months.size > 1) {
                     IconKeyTray {
                         if (months.size > 1) IconKey(WheelIcons.Calendar, "Go to month", { choosingMonth = true })
@@ -182,6 +183,7 @@ internal fun AllTripsContent(
                     }
                 }
             }
+            if (onBack == null) PageTitle(title, actions) else BackHeader(title, onBack, actions)
         }
         error?.let { Caption(it, Modifier.padding(vertical = 6.dp), WheelColors.RedInk) }
         if (trips != null && trips.isEmpty()) Caption("No trips yet.", Modifier.padding(top = 12.dp))

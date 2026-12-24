@@ -82,6 +82,10 @@ fun formatSeconds(seconds: Int): String =
 
 fun formatCount(count: Int, noun: String): String = if (count == 1) "1 $noun" else "$count ${noun}s"
 
+/** The English name of a country, such as "Germany" for "DE". */
+fun formatCountry(code: String): String = Locale.Builder().runCatching { setRegion(code).build().getDisplayCountry(Locale.ENGLISH) }
+    .getOrNull()?.ifBlank { null } ?: code
+
 fun formatVehicleName(vehicle: Vehicle): String =
     vehicle.nickname.ifBlank {
         listOf(vehicle.make, vehicle.model)
