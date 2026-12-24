@@ -215,7 +215,10 @@ private val Cream = SegmentLight(Color(0xFFFBF0D9), Color(0xFFFFDFA6), Color(0xF
 private val YellowLight = SegmentLight(Color(0xFFFFC21A), Color(0xFFFFC21A), Color(0xFF5B4218))
 private val RedLight = SegmentLight(Color(0xFFFF4A3A), Color(0xFFFF4A3A), Color(0xFF5B1810))
 
-/** A dial of lit segments between two angles. [radius] is the middle of the segments and [width] their width. */
+/**
+ * A dial of lit segments between two angles. [radius] is the middle of the segments and [width] their width. On the
+ * large ones the needle lies over the hub: [needleHalf] is half its width, and it starts [needleStart] from the centre.
+ */
 private class SegmentDial(
     val cx: Float,
     val cy: Float,
@@ -224,6 +227,8 @@ private class SegmentDial(
     val hub: Float,
     val from: Float = -104f,
     val to: Float = 104f,
+    val needleStart: Float = 0f,
+    val needleHalf: Float = 0f,
 ) {
     fun angle(fraction: Double): Float = from + (to - from) * fraction.coerceIn(0.0, 1.0).toFloat()
 }
@@ -319,7 +324,7 @@ private fun InstrumentScope.thresholdBlocks(dial: SegmentDial, thresholdsKmh: Li
 
 private const val MAX_KMH = 260.0
 
-/** A tapered needle between the hub and the scale, with one side in the shade. */
+/** The tapered needle of a small dial, between the hub and the scale, with one side in the shade. */
 private fun InstrumentScope.segmentNeedle(dial: SegmentDial, angle: Float, cream: Boolean = false) = with(dial) {
     val pivot = Offset(cx * unit, cy * unit)
     val color = if (cream) NeedleCream else WheelColors.Accent
@@ -349,6 +354,50 @@ private fun InstrumentScope.segmentNeedle(dial: SegmentDial, angle: Float, cream
             Offset(ridge, pivot.y - tip * unit),
             half * 0.33f * unit,
         )
+    }
+}
+
+/** The needle of a large dial. It lies over the hub and comes out of a black foot. */
+private fun InstrumentScope.raisedNeedle(dial: SegmentDial, angle: Float, cream: Boolean = false) = with(dial) {
+    val pivot = Offset(cx * unit, cy * unit)
+    val half = needleHalf * unit
+    val bottom = pivot.y - needleStart * unit
+    val top = pivot.y - (radius + width * 0.35f) * unit
+    fun shape(spread: Float = 0f, lowerLeft: Float = -1f, upperLeft: Float = -0.6f) = Path().apply {
+        moveTo(pivot.x + lowerLeft * half - spread, bottom)
+        lineTo(pivot.x + upperLeft * half - spread, top - spread)
+        lineTo(pivot.x + 0.6f * half + spread, top - spread)
+        lineTo(pivot.x + half + spread, bottom)
+        close()
+    }
+    val footTop = bottom - 0.7f * half
+    fun DrawScope.foot(color: Color, spread: Float = 0f) = drawRoundRect(
+        color,
+        Offset(pivot.x - 1.6f * half - spread, footTop - spread),
+        Size(3.2f * half + 2 * spread, 2.6f * half + 2 * spread),
+        CornerRadius(0.28f * half + spread),
+    )
+    draw.translate(1.5f * unit, radius * 0.045f * unit) {
+        rotate(angle, pivot) {
+            for (blur in ShadowLayers) {
+                drawPath(shape(blur.toPx() / 2f), Color.Black.copy(alpha = 0.3f))
+                foot(Color.Black.copy(alpha = 0.3f), blur.toPx() / 2f)
+            }
+        }
+    }
+    draw.rotate(angle, pivot) {
+        if (!cream && !ClusterStyle.isSimple) for (index in 1..4) drawPath(shape(index * 1.6f * unit), Color(0xFFFF8A1A).copy(alpha = 0.12f))
+        drawPath(shape(), if (cream) NeedleCream else Color(0xFFFFA21C))
+        drawPath(shape(lowerLeft = 0.33f, upperLeft = 0.2f), (if (cream) Color(0xFFA79F90) else Color(0xFFD97800)).copy(alpha = 0.7f))
+        drawLine(
+            if (cream) Color.White else Color(0xFFFFD27A),
+            Offset(pivot.x - 0.4f * half, bottom),
+            Offset(pivot.x - 0.2f * half, top),
+            0.4f * half,
+        )
+        foot(Color(0xFF0A0A0B))
+        val edge = footTop + 0.6f * unit
+        drawLine(Color(0xFF5A5C60), Offset(pivot.x - 1.4f * half, edge), Offset(pivot.x + 1.4f * half, edge), 0.9f * unit)
     }
 }
 
@@ -467,7 +516,7 @@ private fun oneDecimal(value: Double) = String.format(Locale.ROOT, "%.1f", value
 internal fun W220DistanceDial(meters: Double, trips: Int, totalMeters: Double, totalTrips: Int, modifier: Modifier) {
     val km = meters / 1_000.0
     val scale = roundScale(km)
-    val dial = remember { SegmentDial(195f, 200f, 122f, 7f, 87.8f) }
+    val dial = remember { SegmentDial(195f, 200f, 122f, 7f, 87.8f, needleStart = 54.9f, needleHalf = 3.6f) }
     val needle = rememberNeedle(dial.angle(km / scale), dial.from)
     fun tripsText(count: Int) = if (count == 1) "1 trip" else "$count trips"
     val total = oneDecimal(totalMeters / 1_000.0)
@@ -477,7 +526,6 @@ internal fun W220DistanceDial(meters: Double, trips: Int, totalMeters: Double, t
         for (index in 0..5) rimNumber(dial, (scale * index / 5.0).roundToInt().toString(), dial.angle(index / 5.0), 20f)
     }
     HoodPanel(330f, description, modifier, face) {
-        segmentNeedle(dial, needle.value)
         still(meters, trips, total, totalTrips) {
             segmentHub(dial)
             unitWord("Last 30 days", 195f, 150f)
@@ -489,6 +537,7 @@ internal fun W220DistanceDial(meters: Double, trips: Int, totalMeters: Double, t
             readout(12f, 260f, 116f, "$total km", "All time")
             readout(262f, 260f, 116f, tripsText(totalTrips), "All time")
         }
+        raisedNeedle(dial, needle.value)
     }
 }
 
@@ -531,7 +580,7 @@ internal class DriveFigures(
     val gaugeKeys: Array<Any?> get() = arrayOf(accuracyMeters?.roundToInt(), elapsedText, note)
 }
 
-private val DriveDial = SegmentDial(195f, 262f, 142f, 8f, 104.4f)
+private val DriveDial = SegmentDial(195f, 262f, 142f, 8f, 104.4f, needleStart = 63.9f, needleHalf = 4f)
 
 /** The height of the speedometer below its hood in design units, without the gauges. */
 internal const val SPEEDOMETER_UNITS = 386f
@@ -615,10 +664,10 @@ internal fun W220DrivePanel(figures: DriveFigures, modifier: Modifier) {
         gauges().face(this)
     }
     HoodPanel(SPEEDOMETER_UNITS + GAUGE_UNITS, "${figures.description}. ${figures.gaugesDescription}", modifier, face) {
-        segmentNeedle(DriveDial, speed.value)
         gauges().needles(this, needles)
         still(*figures.displayKeys) { speedometerDisplay(figures) }
         still(*figures.gaugeKeys) { gauges().displays(this, figures) }
+        raisedNeedle(DriveDial, speed.value)
     }
 }
 
@@ -626,8 +675,8 @@ internal fun W220DrivePanel(figures: DriveFigures, modifier: Modifier) {
 internal fun W220Speedometer(figures: DriveFigures, modifier: Modifier) {
     val speed = rememberSpeedNeedle(DriveDial, figures.speedKmh)
     HoodPanel(SPEEDOMETER_UNITS, figures.description, modifier, Still(*figures.faceKeys) { speedometerFace(figures) }) {
-        segmentNeedle(DriveDial, speed.value)
         still(*figures.displayKeys) { speedometerDisplay(figures) }
+        raisedNeedle(DriveDial, speed.value)
     }
 }
 
@@ -650,7 +699,7 @@ internal fun W220Gauges(figures: DriveFigures, modifier: Modifier) {
     }
 }
 
-private val CompactDial = SegmentDial(195f, 138f, 78f, 6f, 59.3f)
+private val CompactDial = SegmentDial(195f, 138f, 78f, 6f, 59.3f, needleStart = 35.1f, needleHalf = 2.8f)
 
 /** The low speedometer under the live map. */
 @Composable
@@ -662,12 +711,12 @@ internal fun W220CompactSpeedometer(figures: DriveFigures, modifier: Modifier) {
     }
     val speed = figures.speedKmh.roundToInt().toString()
     HoodPanel(COMPACT_UNITS, figures.description, modifier, face) {
-        segmentNeedle(CompactDial, needle.value)
         still(speed) {
             segmentHub(CompactDial)
             matrixDisplay(151f, 100f, 88f, 58f) { matrixText(speed, 195f, 144f, 40f, maxWidth = 80f) }
             unitWord("km/h", 195f, 175f, 14f)
         }
+        raisedNeedle(CompactDial, needle.value)
     }
 }
 
@@ -681,13 +730,11 @@ internal fun W220PeriodSpeedometer(
     description: String,
     modifier: Modifier,
 ) {
-    val dial = remember { SegmentDial(195f, 196f, 134f, 8f, 96.5f) }
+    val dial = remember { SegmentDial(195f, 196f, 134f, 8f, 96.5f, needleStart = 74.4f, needleHalf = 3.6f) }
     val average = rememberNeedle(dial.angle(averageKmh / MAX_KMH), dial.from)
     val maximum = rememberNeedle(dial.angle(maximumKmh / MAX_KMH), dial.from)
     val face = Still(thresholdsKmh) { speedScale(dial, thresholdsKmh, 26, 20, 19f) }
     HoodPanel(326f, description, modifier.aspectRatio(HOOD_WIDTH / 326f), face) {
-        segmentNeedle(dial, average.value, cream = true)
-        segmentNeedle(dial, maximum.value)
         still(averageKmh, maximumKmh, totalMeters, trips) {
             segmentHub(dial)
             unitWord("km/h", 195f, 134f)
@@ -701,6 +748,8 @@ internal fun W220PeriodSpeedometer(
             readout(12f, 260f, 116f, "${oneDecimal(totalMeters / 1_000.0)} km", "Distance")
             readout(262f, 260f, 116f, trips.toString(), "Trips")
         }
+        raisedNeedle(dial, maximum.value)
+        raisedNeedle(dial, average.value, cream = true)
     }
 }
 
