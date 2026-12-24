@@ -114,7 +114,7 @@ fun TripRow(
         ) {
             RouteThumbnail(route)
             Column(Modifier.weight(1f)) {
-                Text(tripTitle(trip), style = WheelType.BodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tripTitle(trip), style = WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Caption(date)
             }
             DistanceDrums(trip.stats?.distanceMeters ?: 0.0, digits = 4, size = DrumSize.Small)
@@ -141,7 +141,7 @@ fun TripRow(
     ) {
         RouteThumbnail(route)
         Column(Modifier.weight(1f)) {
-            Text(tripTitle(trip), style = WheelType.BodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tripTitle(trip), style = WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Caption(date)
         }
         DistanceDrums(trip.stats?.distanceMeters ?: 0.0, digits = 4, size = DrumSize.Small)
@@ -167,8 +167,8 @@ internal fun TripTile(trip: Trip, date: String, loadRoute: suspend (String) -> L
         Text(
             tripTitle(trip),
             Modifier.padding(top = 2.dp),
-            style = WheelType.Row.copy(fontWeight = FontWeight.Medium),
-            maxLines = 1,
+            style = WheelType.Row.copy(fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Text(date, style = WheelType.Caption.copy(textAlign = TextAlign.Center), color = WheelColors.Muted)

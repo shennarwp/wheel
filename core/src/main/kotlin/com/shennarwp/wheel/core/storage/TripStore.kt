@@ -2,20 +2,17 @@ package com.shennarwp.wheel.core.storage
 
 import com.shennarwp.wheel.core.WheelFormat
 import com.shennarwp.wheel.core.model.AppSettings
+import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
+import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripAnomalies
 import com.shennarwp.wheel.core.model.TripOverspeed
 import com.shennarwp.wheel.core.model.TripStats
-import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.stats.StatsCalculator
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -26,6 +23,10 @@ import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 
 enum class BackupImportMode {
     MERGE,
@@ -304,6 +305,31 @@ class TripStore(
         val rows = db.query("SELECT * FROM trips ORDER BY start_utc_ms DESC")
         return rows.mapNotNull { row ->
             runCatching { tripFromRow(row) }.getOrNull()
+        }
+    }
+
+    /** The first and the last point of every trip that has a route, by the id of the trip. */
+    fun loadTripEnds(): Map<String, Pair<GeoPoint, GeoPoint>> {
+        fun ends(order: String) = db.query(
+            """
+            SELECT p.trip_id, p.lat, p.lng FROM trips AS t JOIN trip_points AS p ON p.rowid = (
+                SELECT rowid FROM trip_points WHERE trip_id = t.id
+                ORDER BY segment_index $order, point_index $order LIMIT 1
+            )
+            """.trimIndent(),
+        ).associate { it.requiredStr("trip_id") to GeoPoint(it.double("lat"), it.double("lng")) }
+        val last = ends("DESC")
+        return ends("ASC").mapNotNull { (id, first) -> last[id]?.let { id to (first to it) } }.toMap()
+    }
+
+    /** Changes nothing but the titles of trips, given by their ids. */
+    fun renameTrips(titles: Map<String, String>): Unit = db.transaction {
+        db.prepare("UPDATE trips SET title = ? WHERE id = ?").use { st ->
+            for ((id, title) in titles) {
+                st.bind(1, title)
+                st.bind(2, id)
+                st.executeInsert()
+            }
         }
     }
 
@@ -678,6 +704,9 @@ class TripStore(
             }
         }
         if (vehiclesAdded > 0) replaceVehiclesInternal(existingVehicles)
+        val knownPlaces = existingSettings.places.map { it.id }.toSet()
+        val newPlaces = importedSettings.places.filter { it.id !in knownPlaces }
+        if (newPlaces.isNotEmpty()) upsertSettingsInternal(existingSettings.copy(places = existingSettings.places + newPlaces))
         writeManifestInternal()
         BackupImportResult(
             mode = BackupImportMode.MERGE,

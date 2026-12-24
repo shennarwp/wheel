@@ -3,8 +3,10 @@ package com.shennarwp.wheel.core.storage
 import com.shennarwp.wheel.core.TestTracks.point
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.ClusterDesign
+import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.GpsFilterSettings
 import com.shennarwp.wheel.core.model.GpsSensitivity
+import com.shennarwp.wheel.core.model.NamedPlace
 import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
@@ -675,5 +677,36 @@ class TripStoreTest {
         assertEquals(ClusterDesign.W204, store.loadSettings().design)
         // Settings saved before there was a choice.
         assertEquals(ClusterDesign.W201, JsonCodec.decodeSettings("""{"schemaVersion":1}""").design)
+    }
+
+    @Test
+    fun renamesTripsAndFindsTheirEnds() {
+        val store = newStore("store-names")
+        val first = store.saveTrip(sampleTrip("a"))
+        val second = store.saveTrip(sampleTrip("b", eastOffset = 500.0))
+        store.saveTrip(sampleTrip("empty").copy(segments = emptyList<TrackSegment>()))
+
+        val ends = store.loadTripEnds()
+        assertEquals(setOf("a", "b"), ends.keys)
+        assertEquals(second.startPoint!!.geoPoint to second.endPoint!!.geoPoint, ends["b"])
+
+        store.renameTrips(mapOf("a" to "Home → Work"))
+        assertEquals(first.copy(title = "Home → Work"), store.loadTrip("a"))
+        assertEquals("Trip b", store.loadTrip("b")?.title)
+    }
+
+    @Test
+    fun keepsPlacesInSettingsAndAddsThoseOfAMergedBackup() {
+        val home = NamedPlace("1", "Home", GeoPoint(48.1, 11.5))
+        val source = newStore("store-places")
+        source.saveSettings(AppSettings(places = listOf(home, NamedPlace("2", "Work", GeoPoint(48.2, 11.6), 100))))
+        val backup = File(temp.root, "places.zip")
+        source.exportBackup(backup)
+
+        val target = newStore("store-places-target")
+        target.saveSettings(AppSettings(design = ClusterDesign.W206, places = listOf(home.copy(name = "My home"))))
+        target.importBackup(backup, BackupImportMode.MERGE)
+        assertEquals(listOf("My home", "Work"), target.loadSettings().places.map { it.name })
+        assertEquals(ClusterDesign.W206, target.loadSettings().design)
     }
 }

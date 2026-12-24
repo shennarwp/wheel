@@ -153,7 +153,7 @@ private fun rememberIsNight(enabled: Boolean, status: RecordingStatus): Boolean 
 }
 
 @SuppressLint("MissingPermission")
-private fun lastKnownPosition(context: Context): GeoPoint? {
+internal fun lastKnownPosition(context: Context): GeoPoint? {
     if (!WheelPermissions.hasForegroundLocation(context)) return null
     val manager = context.getSystemService(LocationManager::class.java) ?: return null
     return try {

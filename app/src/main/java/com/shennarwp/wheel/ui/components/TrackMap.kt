@@ -50,6 +50,7 @@ import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.RoundCap
 import com.google.maps.android.compose.CameraMoveStartedReason
 import com.google.maps.android.compose.CameraPositionState
+import com.google.maps.android.compose.Circle
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.GoogleMapComposable
 import com.google.maps.android.compose.MapProperties
@@ -59,6 +60,7 @@ import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import com.shennarwp.wheel.core.model.ClusterDesign
+import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.ui.theme.ClusterStyle
@@ -410,6 +412,32 @@ private fun expandable(description: String, onExpand: (() -> Unit)?): Modifier =
         }
     }
 }
+
+/** A map to move under a pin in its middle. The circle around the pin is what belongs to the place. */
+@Composable
+fun PlaceMap(camera: CameraPositionState, radiusMeters: Int, onCentre: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.semantics { contentDescription = "Map. Move it until the pin is on the place." }) {
+        DarkMap(camera, Modifier.matchParentSize()) {
+            Circle(
+                center = camera.position.target,
+                radius = radiusMeters.toDouble(),
+                fillColor = WheelColors.Accent.copy(alpha = 0.2f),
+                strokeColor = WheelColors.Accent,
+                strokeWidth = 4f,
+            )
+        }
+        Canvas(Modifier.align(Alignment.Center).size(1.dp)) { drawPin(center, 1.3f) }
+        MapKeys(
+            camera,
+            WheelIcons.Gps,
+            "Centre on my position",
+            onCentre,
+            Modifier.padding(end = 16.dp, bottom = 16.dp).align(Alignment.BottomEnd),
+        )
+    }
+}
+
+fun placeCamera(point: GeoPoint): CameraPosition = CameraPosition.fromLatLngZoom(LatLng(point.lat, point.lng), 17f)
 
 /** The route so far. The camera follows the car until the map is dragged; the centre key resumes following. */
 @Composable

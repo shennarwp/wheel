@@ -120,6 +120,7 @@ data class AppSettings(
     val nightDimming: Boolean = true,
     /** Whether the suggestion on Home to download speed limits was closed. */
     val speedLimitHintClosed: Boolean = false,
+    val places: List<NamedPlace> = emptyList(),
 ) {
     /** The vehicle for a new trip while the Bluetooth devices with these addresses are connected. */
     fun vehicleFor(connectedDevices: Set<String>): String? =

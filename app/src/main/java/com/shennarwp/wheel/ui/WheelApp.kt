@@ -60,6 +60,7 @@ import com.shennarwp.wheel.ui.screens.AutomaticRecordingScreen
 import com.shennarwp.wheel.ui.screens.BackupScreen
 import com.shennarwp.wheel.ui.screens.DashboardScreen
 import com.shennarwp.wheel.ui.screens.GpsScreen
+import com.shennarwp.wheel.ui.screens.PlacesScreen
 import com.shennarwp.wheel.ui.screens.RecordingScreen
 import com.shennarwp.wheel.ui.screens.RestoreScreen
 import com.shennarwp.wheel.ui.screens.SettingsScreen
@@ -84,6 +85,7 @@ object Routes {
     const val SETTINGS_AUTOMATIC = "settings/automatic"
     const val SETTINGS_CHECK = "settings/automatic/check"
     const val SETTINGS_GPS = "settings/gps"
+    const val SETTINGS_PLACES = "settings/places"
     const val SETTINGS_BACKUP = "settings/backup"
     const val ALL_TRIPS = "all-trips"
     const val VEHICLE_TRIPS = "vehicle/{vehicleId}/trips"
@@ -308,6 +310,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                             onAutomatic = { navController.navigate(Routes.SETTINGS_AUTOMATIC) },
                             onGps = { navController.navigate(Routes.SETTINGS_GPS) },
                             onBackup = { navController.navigate(Routes.SETTINGS_BACKUP) },
+                            onPlaces = { navController.navigate(Routes.SETTINGS_PLACES) },
                         )
                     }
                     composable(Routes.SETTINGS_AUTOMATIC) {
@@ -322,6 +325,9 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                     }
                     composable(Routes.SETTINGS_GPS) {
                         GpsScreen(repository, onBack = { navController.popBackStack() })
+                    }
+                    composable(Routes.SETTINGS_PLACES) {
+                        PlacesScreen(repository, onBack = { navController.popBackStack() })
                     }
                     composable(Routes.SETTINGS_BACKUP) {
                         BackupScreen(repository, onBack = { navController.popBackStack() })

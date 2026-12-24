@@ -23,6 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -41,6 +43,7 @@ import com.shennarwp.wheel.core.model.TriggerSettings
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.AutoBackup
+import com.shennarwp.wheel.data.RenameResult
 import com.shennarwp.wheel.data.TripLookup
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.permissions.WheelPermissions
@@ -48,7 +51,9 @@ import com.shennarwp.wheel.triggers.AndroidAutoMonitor
 import com.shennarwp.wheel.triggers.RecordingAutomation
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.CardShape
+import com.shennarwp.wheel.ui.components.ConfirmDialog
 import com.shennarwp.wheel.ui.components.Group
+import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LampStrip
@@ -78,6 +83,7 @@ import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -85,7 +91,11 @@ fun SettingsScreen(
     onAutomatic: () -> Unit,
     onGps: () -> Unit,
     onBackup: () -> Unit,
+    onPlaces: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    var renameMessage by remember { mutableStateOf<String?>(null) }
+    val tripCount by produceState(0, repository) { value = runCatching { repository.listTripSummaries().size }.getOrDefault(0) }
     var settings by remember { mutableStateOf<AppSettings?>(null) }
     val autoBackup by AutoBackup.state.collectAsStateWithLifecycle()
     val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository) { value = repository.listVehicles() }
@@ -123,6 +133,14 @@ fun SettingsScreen(
         incompleteTrips = incomplete,
         lookup = lookup,
         onLookup = repository::lookUpIncompleteTrips,
+        onPlaces = onPlaces,
+        tripCount = tripCount,
+        renameMessage = renameMessage,
+        onRenameTrips = {
+            scope.launch {
+                renameMessage = runCatching { repository.renameAllTrips() }.fold(::renameSummary) { "Could not rename the trips: ${it.message}" }
+            }
+        },
     )
 }
 
@@ -144,7 +162,12 @@ internal fun SettingsContent(
     incompleteTrips: Int? = null,
     lookup: TripLookup? = null,
     onLookup: () -> Unit = {},
+    onPlaces: () -> Unit = {},
+    tripCount: Int = 0,
+    renameMessage: String? = null,
+    onRenameTrips: () -> Unit = {},
 ) {
+    var confirmsRename by rememberSaveable { mutableStateOf(false) }
     var choosingVehicle by remember { mutableStateOf(false) }
     WheelPage(
         header = { PageTitle("Settings") },
@@ -215,6 +238,12 @@ internal fun SettingsContent(
                     onClick = { choosingVehicle = true },
                     icon = WheelIcons.Car,
                 )
+                LinkRow(
+                    "Named places",
+                    settings.places.map { it.name }.sortedBy { it.lowercase() }.joinToString(", ").ifEmpty { "Home, work and others" },
+                    onPlaces,
+                    icon = WheelIcons.Pin,
+                )
                 val sensitivity = if (settings.gpsFilter.sensitivity == GpsSensitivity.STRICT) "Strict" else "Normal"
                 LinkRow("GPS and maps", "$sensitivity sensitivity", onGps, icon = WheelIcons.Gps)
                 val backupSummary = if (backupFailed) "Automatic backup failed" else "ZIP, GPX or Fuelio"
@@ -233,6 +262,22 @@ internal fun SettingsContent(
                     enabled = lookup?.isRunning != true && incompleteTrips != null && incompleteTrips > 0,
                 )
             }
+
+            SectionTitle("Trip names", Modifier.padding(top = 18.dp))
+            Caption(
+                renameMessage ?: "New trips are named after their streets, or their cities if these differ. Named places come first.",
+                Modifier.padding(top = 2.dp, bottom = 10.dp),
+            )
+            KeyTray(Modifier.edgeToEdge().fillMaxWidth()) {
+                LabelKey(
+                    "Rename all trips",
+                    { confirmsRename = true },
+                    Modifier.weight(1f),
+                    WheelIcons.Edit,
+                    height = 50.dp,
+                    enabled = tripCount > 0,
+                )
+            }
         },
     ) {
         permissions()
@@ -242,6 +287,25 @@ internal fun SettingsContent(
         }
     }
 
+    if (confirmsRename) {
+        ConfirmDialog(
+            title = if (tripCount == 1) "Rename your trip?" else "Rename all $tripCount trips?",
+            text = "All names will be changed, also those you typed yourself:\n\n" +
+                "Same city: street → street\n" +
+                "Different cities: city → city\n" +
+                "Different countries: city, DE → city, AT\n\n" +
+                "Your named places come first. Trips without an address keep their name. This can’t be undone.",
+            cancelLabel = "Cancel",
+            confirmLabel = "Rename",
+            icon = WheelIcons.Edit,
+            tone = KeyTone.Primary,
+            onConfirm = {
+                confirmsRename = false
+                onRenameTrips()
+            },
+            onDismiss = { confirmsRename = false },
+        )
+    }
     if (choosingVehicle) {
         WheelSheet("Default vehicle", onDismiss = { choosingVehicle = false }) {
             VehicleKeys(vehicles, settings.defaultVehicleId) {
@@ -254,6 +318,11 @@ internal fun SettingsContent(
             )
         }
     }
+}
+
+private fun renameSummary(result: RenameResult): String {
+    val named = "Renamed ${formatCount(result.named, "trip")}."
+    return if (result.unknown == 0) named else "$named ${formatCount(result.unknown, "trip")} without an address kept their name."
 }
 
 private fun lookupSummary(incomplete: Int?, lookup: TripLookup?): String {

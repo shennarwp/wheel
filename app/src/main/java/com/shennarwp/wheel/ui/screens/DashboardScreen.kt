@@ -167,7 +167,14 @@ internal fun DashboardContent(
             footer = if (landscape) null else control,
             scrolls = false,
             second = {
-                RecentTrips(trips, limitHint, loadRoute, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 10.dp))
+                val fills = landscape || ClusterStyle.isW204
+                RecentTrips(
+                    trips,
+                    limitHint,
+                    loadRoute,
+                    onOpenTrip,
+                    (if (fills) Modifier.weight(1f) else Modifier).padding(top = if (landscape) 0.dp else 10.dp),
+                )
                 if (landscape) Box(Modifier.padding(vertical = 10.dp)) { control() }
             },
         ) {
@@ -175,13 +182,13 @@ internal fun DashboardContent(
             val dial = if (landscape) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().raised(20.dp)
             val screenHeight = LocalConfiguration.current.screenHeightDp.dp
             if (ClusterStyle.isW206) {
-                // The total stands below the dial here, so the dial makes room when there is little of it.
-                val share = if (limitHint != null || screenHeight < 700.dp) 0.29f else 0.36f
-                Box(dial.horizon(), contentAlignment = Alignment.Center) {
+                // Upright, the dial takes what the total, the trips and the keys leave.
+                val space = if (landscape) dial else Modifier.weight(1f, fill = false).then(dial)
+                Box(space.horizon(), contentAlignment = Alignment.Center) {
                     W206DistanceDial(
                         last30.sumOf { it.stats?.distanceMeters ?: 0.0 },
                         last30.size,
-                        if (landscape) Modifier else Modifier.widthIn(max = minOf(300.dp, screenHeight * share)),
+                        if (landscape) Modifier else Modifier.widthIn(max = 300.dp),
                     )
                 }
                 FigureStack(
@@ -353,10 +360,17 @@ private fun RecentTrips(
 ) {
     Column(modifier) {
         limitHint?.let { LimitHintCard(it, Modifier.padding(bottom = 10.dp)) }
-        SectionTitle("Recent trips", Modifier.padding(vertical = 6.dp))
+        SectionTitle("Recent trips", if (ClusterStyle.isW204 || ClusterStyle.isW206) Modifier else Modifier.padding(vertical = 6.dp))
+        // Upright, the dial above leaves the room for one row of tiles.
+        if (ClusterStyle.isW206 && !isLandscape()) {
+            Box(Modifier.heightIn(min = TileHeight)) {
+                if (trips?.isEmpty() == true) Caption(NO_TRIPS, Modifier.padding(top = 8.dp)) else TripTiles(trips.orEmpty(), 0, loadRoute, onOpenTrip)
+            }
+            return@Column
+        }
         if (trips == null) return@Column
         if (trips.isEmpty()) {
-            Caption("Your trips appear here once you record or import one.", Modifier.padding(top = 8.dp))
+            Caption(NO_TRIPS, Modifier.padding(top = 8.dp))
         }
         if (ClusterStyle.isW206) {
             BoxWithConstraints(Modifier.weight(1f)) {
@@ -396,6 +410,8 @@ private fun TripRows(
         )
     }
 }
+
+private const val NO_TRIPS = "Your trips appear here once you record or import one."
 
 /** Recent trips side by side in the W206 design, unless the space is too low for that. */
 private const val TILES = 3

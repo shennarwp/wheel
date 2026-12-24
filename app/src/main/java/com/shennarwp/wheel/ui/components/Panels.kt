@@ -575,11 +575,18 @@ fun FullScreenDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) =
 
 /** Confirmation for something that cannot be undone. */
 @Composable
-fun DeleteDialog(
+fun DeleteDialog(title: String, text: String, keepLabel: String, onDelete: () -> Unit, onDismiss: () -> Unit) =
+    ConfirmDialog(title, text, keepLabel, "Delete", WheelIcons.Trash, KeyTone.Danger, onDelete, onDismiss)
+
+@Composable
+fun ConfirmDialog(
     title: String,
     text: String,
-    keepLabel: String,
-    onDelete: () -> Unit,
+    cancelLabel: String,
+    confirmLabel: String,
+    icon: ImageVector,
+    tone: KeyTone,
+    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val shape = RoundedCornerShape(if (ClusterStyle.isModern) 28.dp else 18.dp)
@@ -600,8 +607,8 @@ fun DeleteDialog(
             Text(text, color = WheelColors.Muted)
             Spacer(Modifier.height(22.dp))
             KeyTray(Modifier.fillMaxWidth()) {
-                LabelKey(keepLabel, onDismiss, Modifier.weight(1f))
-                LabelKey("Delete", onDelete, Modifier.weight(1f), WheelIcons.Trash, KeyTone.Danger)
+                LabelKey(cancelLabel, onDismiss, Modifier.weight(1f))
+                LabelKey(confirmLabel, onConfirm, Modifier.weight(1f), icon, tone)
             }
         }
     }

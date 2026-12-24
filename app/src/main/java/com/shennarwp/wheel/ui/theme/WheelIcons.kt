@@ -35,6 +35,7 @@ object WheelIcons {
     val Moon = line("M19.5 14.500a8 8 0 1 1-10-10 6.500 6.500 0 0 0 10 10z")
     val Navigation = line("M12 4l7 16-7-4-7 4z")
     val Picture = line("M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5v.01")
+    val Pin = line("M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11zM12 7.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z")
     val Place = line("M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11zM12 8v3l2 1")
     val Plus = line("M12 5v14M5 12h14")
     val Record = line("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM12 11.5v1M11.5 12h1")

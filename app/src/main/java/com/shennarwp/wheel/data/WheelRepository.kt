@@ -5,8 +5,11 @@ import android.util.Log
 import com.shennarwp.wheel.BuildConfig
 import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.AppSettings
+import com.shennarwp.wheel.core.model.GeoPoint
+import com.shennarwp.wheel.core.model.NamedPlace
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
+import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.overspeed.LiveSpeedLimit
@@ -16,6 +19,7 @@ import com.shennarwp.wheel.core.provider.GoogleGeocodingProvider
 import com.shennarwp.wheel.core.provider.GoogleRoutesProvider
 import com.shennarwp.wheel.core.recording.CountryDetector
 import com.shennarwp.wheel.core.recording.TripEnricher
+import com.shennarwp.wheel.core.recording.TripNamer
 import com.shennarwp.wheel.core.storage.BackupExportResult
 import com.shennarwp.wheel.core.storage.BackupImportMode
 import com.shennarwp.wheel.core.storage.BackupImportResult
@@ -48,6 +52,9 @@ import kotlinx.coroutines.withContext
 
 /** Progress of looking up what [total] trips are missing. */
 data class TripLookup(val total: Int, val done: Int = 0, val changed: Int = 0, val isRunning: Boolean = true)
+
+/** Of the trips that were renamed, [unknown] ones lack an address and keep their name. */
+data class RenameResult(val named: Int, val unknown: Int)
 
 class WheelRepository(
     rootDir: File,
@@ -163,10 +170,14 @@ class WheelRepository(
 
     /** Puts cut or joined trips in the place of the originals, then looks up their addresses and speed limits. */
     suspend fun replaceTrips(originalIds: List<String>, results: List<Trip>): Long = withContext(Dispatchers.IO) {
-        val change = store.replaceTrips(originalIds, results)
+        val places = store.loadSettings().places
+        // A name after the route is wrong for a part of it.
+        val routeNames = originalIds.mapNotNull { id -> store.loadTrip(id)?.let { TripNamer.name(it, places) } }
+        val renamed = results.map { if (it.title in routeNames) it.copy(title = "") else it }
+        val change = store.replaceTrips(originalIds, renamed)
         notifyDataChanged()
         lookupScope.launch {
-            runCatching { if (results.count { enrichPendingTrip(it) } > 0) notifyDataChanged() }
+            runCatching { if (renamed.count { enrichPendingTrip(it, names = it.title.isBlank()) } > 0) notifyDataChanged() }
                 .onFailure { Log.w(TAG, "Could not look up the changed trips", it) }
         }
         change
@@ -207,14 +218,60 @@ class WheelRepository(
         notifyDataChanged()
     }
 
+    /** Names every trip after its route. Returns how many have a new name, and how many can't be named without an address. */
+    suspend fun renameAllTrips(): RenameResult = withContext(Dispatchers.IO) {
+        val trips = listTripSummaries()
+        val names = routeNames(trips, loadSettings().places)
+        rename(trips, names)
+        RenameResult(named = names.size, unknown = trips.size - names.size)
+    }
+
+    /** Where the latest trip ended. The car is most likely still there. */
+    suspend fun lastTripEnd(): GeoPoint? = withContext(Dispatchers.IO) {
+        listTripSummaries().firstNotNullOfOrNull { loadRoutePreview(it.id).lastOrNull()?.points?.lastOrNull()?.geoPoint }
+    }
+
+    suspend fun savePlace(place: NamedPlace) = changePlaces { places ->
+        if (places.any { it.id == place.id }) places.map { if (it.id == place.id) place else it } else places + place
+    }
+
+    suspend fun deletePlace(id: String) = changePlaces { places -> places.filterNot { it.id == id } }
+
+    /** Trips that are named after their route follow the change. Names that the user typed stay. */
+    private suspend fun changePlaces(change: (List<NamedPlace>) -> List<NamedPlace>) = withContext(settingsDispatcher) {
+        val settings = store.loadSettings()
+        val updated = settings.copy(places = change(settings.places))
+        store.saveSettings(updated)
+        val trips = store.listTripSummaries()
+        val before = routeNames(trips, settings.places)
+        rename(trips, routeNames(trips.filter { it.title.isNotBlank() && it.title == before[it.id] }, updated.places))
+        notifyDataChanged()
+    }
+
+    private fun routeNames(trips: List<Trip>, places: List<NamedPlace>): Map<String, String> {
+        val ends = store.loadTripEnds()
+        return trips.mapNotNull { trip ->
+            TripNamer.name(trip, ends[trip.id]?.first, ends[trip.id]?.second, places)?.let { trip.id to it }
+        }.toMap()
+    }
+
+    private fun rename(trips: List<Trip>, names: Map<String, String>) {
+        val titles = trips.associate { it.id to it.title }
+        val changed = names.filter { (id, name) -> titles[id] != name }
+        if (changed.isEmpty()) return
+        store.renameTrips(changed)
+        notifyDataChanged()
+    }
+
     fun tripStore(): TripStore = store
 
     fun recordingCheckpointStore(): RecordingCheckpointStore = checkpoints
 
+    /** Looks up the details of a trip that was just recorded, and names it after its route. */
     suspend fun enrichTrip(trip: Trip): Trip {
         val enriched = enricher?.enrich(trip) ?: trip
         val withCountries = applyCountryDetection(enriched)
-        return analyzeOverspeed(withCountries)
+        return TripNamer.nameUntitled(analyzeOverspeed(withCountries), loadSettings().places)
     }
 
     private fun applyCountryDetection(
@@ -457,17 +514,21 @@ class WheelRepository(
     private fun isIncomplete(summary: Trip) =
         lacksPlaces(summary) || lacksCountries(summary) || (summary.overspeed == null && hasMaxspeedIndex())
 
-    /** Looks up what [summary] is missing. Returns whether the trip changed. */
-    private suspend fun enrichPendingTrip(summary: Trip): Boolean {
+    /** Looks up what [summary] is missing. With [names], it also gets a name if it has none. Returns whether the trip changed. */
+    private suspend fun enrichPendingTrip(
+        summary: Trip,
+        names: Boolean = summary.title.isBlank() && summary.triggerSource != TriggerSource.IMPORT,
+    ): Boolean {
         val needsMeta = enricher != null && lacksPlaces(summary)
         val needsOverspeed = summary.overspeed == null
         val needsCountries = lacksCountries(summary)
-        if (!needsMeta && !needsOverspeed && !needsCountries) return false
+        if (!needsMeta && !needsOverspeed && !needsCountries && !names) return false
         val trip = loadTrip(summary.id) ?: return false
         if (trip.segments.isEmpty() || trip.allPoints.isEmpty()) return false
         var updated = if (needsMeta) enricher.enrich(trip) else trip
         if (needsCountries) updated = applyCountryDetection(updated)
         if (needsOverspeed) updated = analyzeOverspeed(updated)
+        if (names) updated = TripNamer.nameUntitled(updated, loadSettings().places)
         return updated != trip && saveLookup(trip, updated)
     }
 

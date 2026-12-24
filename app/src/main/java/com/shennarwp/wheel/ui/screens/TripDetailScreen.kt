@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,9 +41,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.model.LatLng
 import com.shennarwp.wheel.core.model.ClusterDesign
+import com.shennarwp.wheel.core.model.GeoPoint
+import com.shennarwp.wheel.core.model.NamedPlace
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.model.at
 import com.shennarwp.wheel.core.stats.StatsCalculator
 import com.shennarwp.wheel.core.storage.GpxCodec
 import com.shennarwp.wheel.data.SafFiles
@@ -132,6 +136,9 @@ fun TripDetailScreen(
             val index = trips.indexOfFirst { it.id == shownId }
             if (index < 0) Neighbours(null, null) else Neighbours(trips.getOrNull(index - 1), trips.getOrNull(index + 1))
         }.getOrDefault(Neighbours(null, null))
+    }
+    val places by produceState(emptyList<NamedPlace>(), repository, dataVersion) {
+        value = runCatching { repository.loadSettings().places }.getOrDefault(emptyList())
     }
     LaunchedEffect(repository, shownId, dataVersion) {
         // A trip that was just deleted stays on screen until the page has closed.
@@ -226,6 +233,20 @@ fun TripDetailScreen(
             }
         },
         onBack = onBack,
+        places = places,
+        onSavePlace = { place ->
+            scope.launch {
+                runCatching { repository.savePlace(place) }
+                    .onSuccess { message = "Saved “${place.name}”. To use it in the names of older trips, rename them in Settings." }
+                    .onFailure { message = "Could not save the place: ${it.message}" }
+                lastChange = null
+            }
+        },
+        onDeletePlace = { place ->
+            scope.launch {
+                runCatching { repository.deletePlace(place.id) }.onFailure { message = "Could not delete the place: ${it.message}" }
+            }
+        },
     )
 }
 
@@ -244,7 +265,13 @@ internal fun TripDetailContent(
     neighbours: Neighbours = Neighbours(null, null),
     onChange: (TripChange) -> Unit = {},
     onUndo: (() -> Unit)? = null,
+    places: List<NamedPlace> = emptyList(),
+    onSavePlace: (NamedPlace) -> Unit = {},
+    onDeletePlace: (NamedPlace) -> Unit = {},
 ) {
+    var editingPlace by remember { mutableStateOf<NamedPlace?>(null) }
+    val startPlace = places.at(trip.startPoint?.geoPoint)
+    val endPlace = places.at(trip.endPoint?.geoPoint)
     var panel by rememberSaveable { mutableStateOf<TripPanel?>(null) }
     val timeline = remember(trip) { buildReplayTimeline(trip) }
     val totalReplaySeconds = timeline.lastOrNull()?.replaySeconds ?: 0.0
@@ -279,8 +306,8 @@ internal fun TripDetailContent(
     val map = @Composable { modifier: Modifier, padding: PaddingValues, keysModifier: Modifier? ->
         RouteMap(
             segments = trip.segments,
-            startLabel = trip.startAddress?.substringBefore(','),
-            endLabel = trip.endAddress?.substringBefore(','),
+            startLabel = startPlace?.name ?: trip.startAddress?.substringBefore(','),
+            endLabel = endPlace?.name ?: trip.endAddress?.substringBefore(','),
             replayPosition = frame?.let { LatLng(it.lat, it.lng) },
             padding = padding,
             modifier = modifier,
@@ -329,7 +356,7 @@ internal fun TripDetailContent(
             Section("Time by speed, km/h", Modifier.padding(top = 16.dp), titleOnCard = true) {
                 SpeedBuckets(stats.timeInSpeedBuckets, Modifier.padding(top = 4.dp))
             }
-            TripDetails(trip, stats, vehicles)
+            TripDetails(trip, stats, vehicles, startPlace, endPlace, onEditPlace = { editingPlace = it })
             OverspeedDetails(trip)
         },
         header = {
@@ -411,6 +438,21 @@ internal fun TripDetailContent(
         }
     }
 
+    editingPlace?.let { place ->
+        PlaceEditor(
+            place = place,
+            onSave = {
+                editingPlace = null
+                onSavePlace(it)
+            },
+            onDelete = {
+                editingPlace = null
+                onDeletePlace(place)
+            },
+            onDismiss = { editingPlace = null },
+        )
+    }
+
     if (mapExpanded) {
         FullScreenDialog(onDismiss = { mapExpanded = false }) {
             ExpandedMap(
@@ -482,7 +524,13 @@ private val HeroHeight = 250.dp
 
 /** A map on the whole screen, with the [controls] below it, or beside it in landscape. */
 @Composable
-internal fun ExpandedMap(title: String, onBack: () -> Unit, map: @Composable (Modifier) -> Unit, controls: @Composable () -> Unit) {
+internal fun ExpandedMap(
+    title: String,
+    onBack: () -> Unit,
+    map: @Composable (Modifier) -> Unit,
+    controls: @Composable () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     if (isLandscape()) {
         Row(Modifier.fillMaxSize().pageBackground()) {
             map(Modifier.weight(1.5f).fillMaxHeight())
@@ -494,13 +542,13 @@ internal fun ExpandedMap(title: String, onBack: () -> Unit, map: @Composable (Mo
                     .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
                 Arrangement.SpaceBetween,
             ) {
-                BackHeader(title, onBack)
-                controls()
+                BackHeader(title, onBack, trailing)
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { controls() }
             }
         }
     } else {
         Column(Modifier.fillMaxSize().pageBackground().safeDrawingPadding()) {
-            Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp)) { BackHeader(title, onBack) }
+            Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp)) { BackHeader(title, onBack, trailing) }
             map(Modifier.fillMaxWidth().weight(1f))
             Box(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) { controls() }
         }
@@ -604,10 +652,24 @@ private fun ReplayControls(
 }
 
 @Composable
-private fun TripDetails(trip: Trip, stats: TripStats, vehicles: List<Vehicle>) {
+private fun TripDetails(
+    trip: Trip,
+    stats: TripStats,
+    vehicles: List<Vehicle>,
+    startPlace: NamedPlace?,
+    endPlace: NamedPlace?,
+    onEditPlace: (NamedPlace) -> Unit,
+) {
+    // Tapping an end of the trip names the place, or changes the one that is there.
+    @Composable
+    fun EndRow(label: String, address: String?, place: NamedPlace?, point: GeoPoint?) = ValueRow(
+        label,
+        listOfNotNull(place?.name, address).joinToString("\n").ifEmpty { "Not looked up" },
+        onClick = point?.let { { onEditPlace(place ?: newPlace(it)) } },
+    )
     Section("Details", Modifier.padding(top = 16.dp), titleOnCard = true) {
-        ValueRow("From", trip.startAddress ?: "Not looked up")
-        ValueRow("To", trip.endAddress ?: "Not looked up")
+        EndRow("From", trip.startAddress, startPlace, trip.startPoint?.geoPoint)
+        EndRow("To", trip.endAddress, endPlace, trip.endPoint?.geoPoint)
         if (trip.countries.isNotEmpty()) ValueRow("Countries", trip.countries.joinToString(", ", transform = ::formatCountry))
         val vehicle = when (val id = trip.vehicleId) {
             null -> "None"
