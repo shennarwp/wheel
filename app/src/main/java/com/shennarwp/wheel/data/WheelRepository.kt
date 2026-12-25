@@ -21,6 +21,8 @@ import com.shennarwp.wheel.core.provider.GoogleRoutesProvider
 import com.shennarwp.wheel.core.recording.CountryDetector
 import com.shennarwp.wheel.core.recording.TripEnricher
 import com.shennarwp.wheel.core.recording.TripNamer
+import com.shennarwp.wheel.core.stats.RoadMap
+import com.shennarwp.wheel.core.stats.RoadMapBuilder
 import com.shennarwp.wheel.core.storage.BackupExportResult
 import com.shennarwp.wheel.core.storage.BackupImportMode
 import com.shennarwp.wheel.core.storage.BackupImportResult
@@ -42,9 +44,14 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -56,6 +63,13 @@ data class TripLookup(val total: Int, val done: Int = 0, val changed: Int = 0, v
 
 /** Of the trips that were renamed, [unknown] ones lack an address and keep their name. */
 data class RenameResult(val named: Int, val unknown: Int)
+
+/** The roads of [done] out of [total] trips, and the points of them that a map opens on. */
+class DrivenRoads(val map: RoadMap?, val focus: List<TrackPoint>, val done: Int, val total: Int) {
+    companion object {
+        val Failed = DrivenRoads(null, emptyList(), 0, 0)
+    }
+}
 
 class WheelRepository(
     rootDir: File,
@@ -87,6 +101,8 @@ class WheelRepository(
     private var cachedSummaries: List<Trip>? = null
     private val tripCache = ConcurrentHashMap<String, Trip>()
     private val routePreviews = ConcurrentHashMap<String, List<TrackSegment>>()
+    private val drivenRoads = ConcurrentHashMap<List<Any>, DrivenRoads>()
+
     private fun notifyDataChanged() {
         cachedSummaries = null
         tripCache.clear()
@@ -130,6 +146,38 @@ class WheelRepository(
     suspend fun pointsWhereMostDriven(routes: List<List<TrackSegment>>): List<TrackPoint> = withContext(Dispatchers.Default) {
         countryDetector?.pointsWhereMostDriven(routes).orEmpty()
     }
+
+    /**
+     * The roads of [trips], first of the newest ones and then of more and more, since reading every route takes a while.
+     * The last results are kept for as long as the routes stay the same.
+     */
+    fun drivenRoads(trips: List<Trip>): Flow<DrivenRoads> = flow {
+        val key = trips.map { Triple(it.id, it.trackHash, it.stats?.distanceMeters) }
+        drivenRoads[key]?.let {
+            emit(it)
+            return@flow
+        }
+        val builder = RoadMapBuilder()
+        var next = FIRST_ROADS
+        trips.forEachIndexed { index, trip ->
+            currentCoroutineContext().ensureActive()
+            val stats = trip.stats
+            val spacing = if (stats == null || stats.pointCount == 0) 0.0 else stats.distanceMeters / stats.pointCount
+            val stride = if (spacing > 0.0) (ROAD_POINT_METERS / spacing).toInt().coerceIn(1, 10) else 1
+            builder.add(store.loadRoutePositions(trip.id, stride))
+            val done = index + 1
+            if (done < next && done < trips.size) return@forEachIndexed
+            next *= 3
+            val map = builder.build()
+            val route = map.roads.map { road -> TrackSegment(road.points.map { TrackPoint(0L, it.lat, it.lng) }) }
+            val result = DrivenRoads(map, countryDetector?.pointsWhereMostDriven(listOf(route)).orEmpty(), done, trips.size)
+            if (done == trips.size) {
+                if (drivenRoads.size >= 3) drivenRoads.clear()
+                drivenRoads[key] = result
+            }
+            emit(result)
+        }
+    }.flowOn(Dispatchers.IO)
 
     suspend fun listVehicles(): List<Vehicle> = withContext(Dispatchers.IO) { store.loadVehicles() }
 
@@ -551,6 +599,11 @@ class WheelRepository(
     }
 
     private companion object {
+        /** Trips for the first map of all roads. Each next one has three times as many. */
+        const val FIRST_ROADS = 20
+
+        /** Points of a route closer together than this add nothing to that map. */
+        const val ROAD_POINT_METERS = 25.0
         const val TAG = "WheelRepository"
         const val MAXSPEED_INDEX_URL =
             "https://github.com/shennarwp/wheel/releases/download/maxspeed-de-v1/wheel_maxspeed_de.idx.gz"

@@ -312,6 +312,7 @@ private fun TimingChoice(
             textSize = 20f,
             position = index.toFloat() / options.lastIndex.coerceAtLeast(1),
             knobSize = 102.dp,
+            knobSteps = options.lastIndex,
         )
         Caption(label, Modifier.padding(top = if (ClusterStyle.isW220) 14.dp else 6.dp))
     }

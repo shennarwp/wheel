@@ -231,8 +231,9 @@ internal fun SettingsContent(
                     Modifier.fillMaxWidth().then(if (sharesPanel) Modifier.sharedPanel(4) else Modifier),
                     horizontalArrangement = if (thresholds.size % 4 == 0) Arrangement.SpaceBetween else Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    maxItemsInEachRow = 4,
+                    maxItemsInEachRow = if (ClusterStyle.isW204) 2 else 4,
                 ) {
+                    val scaleEnd = if (thresholds.last() > 160.0) MAX_THRESHOLD else 160.0
                     thresholds.indices.forEach { index ->
                         fun neighbour(direction: Int): String? =
                             stepThreshold(thresholds, index, direction)[index].takeIf { it != thresholds[index] }?.let(::plainNumber)
@@ -243,8 +244,11 @@ internal fun SettingsContent(
                                 current = plainNumber(thresholds[index]),
                                 next = neighbour(1),
                                 onStep = { onThresholdStep(index, it) },
-                                modifier = if (sharesPanel) Modifier.weight(1f) else Modifier,
-                                position = (thresholds[index] / if (thresholds.last() > 160.0) MAX_THRESHOLD else 160.0).toFloat(),
+                                modifier = if (sharesPanel || ClusterStyle.isW204) Modifier.weight(1f) else Modifier,
+                                position = (thresholds[index] / scaleEnd).toFloat(),
+                                width = if (isNarrow()) 64.dp else 76.dp,
+                                knobSize = 124.dp,
+                                knobSteps = (scaleEnd / THRESHOLD_STEP).toInt(),
                             )
                         }
                     }

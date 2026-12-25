@@ -398,6 +398,7 @@ private fun YearReviewRow(review: YearReview, onClick: () -> Unit) = Group {
         onClick,
         divider = false,
         icon = WheelIcons.Calendar,
+        boldTitle = true,
     )
 }
 

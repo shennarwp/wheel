@@ -142,7 +142,7 @@ private class WidgetPainter(
     fun key(key: DpRect, isKnob: Boolean) = when (state.design) {
         ClusterDesign.W201 -> {
             val tone = if (state.isActive) KeyTone.Danger else KeyTone.Primary
-            inside(key) { rounded(12.dp) { drawKeyFace(tone, pressed = false) } }
+            inside(key) { rounded(12.dp) { drawKeyFace(tone) } }
             label(key, tone.content, tone.content, LargeKeyText)
         }
         ClusterDesign.W204 -> if (isKnob) knob(key) else chromeKey(key)
@@ -189,7 +189,7 @@ private class WidgetPainter(
 
     private fun sideKey(area: DpRect, shape: Shape, sign: ImageVector, visible: Dp, isLeft: Boolean) {
         inside(area) {
-            shaped(shape) { drawKeyFace(KeyTone.Neutral, pressed = false) }
+            shaped(shape) { drawKeyFace(KeyTone.Neutral) }
             (shape.createOutline(size, layoutDirection, this) as? Outline.Generic)?.let { drawPath(it.path, ChromeLine, style = Stroke(1.8.dp.toPx())) }
         }
         if (visible < 32.dp) return
@@ -211,13 +211,13 @@ private class WidgetPainter(
             }
         }
         val face = DpRect(key.left, key.top + 4.dp, key.right, key.bottom - 4.dp)
-        inside(face) { drawKeyFace(KeyTone.Neutral, pressed = false) }
+        inside(face) { drawKeyFace(KeyTone.Neutral) }
         label(face, knobColor, WheelColors.Ink, LargeKeyText)
     }
 
     private fun glassKey(key: DpRect) {
         inside(key) { rounded(18.dp) { drawRect(GlassFrame) } }
-        inside(key.inset(2.dp)) { rounded(16.dp) { drawKeyFace(KeyTone.Neutral, pressed = false) } }
+        inside(key.inset(2.dp)) { rounded(16.dp) { drawKeyFace(KeyTone.Neutral) } }
         label(key, NeedleRed, WheelColors.Ink, WheelType.BodyBold.copy(fontSize = 18.sp), 26.dp)
     }
 
@@ -225,13 +225,13 @@ private class WidgetPainter(
         val corner = minOf(15.dp, key.height / 3)
         inside(key) {
             drawKeyGap(corner)
-            rounded(corner) { drawKeyFace(KeyTone.Neutral, pressed = false, corner) }
+            rounded(corner) { drawKeyFace(KeyTone.Neutral, corner = corner) }
         }
         label(key, WheelColors.Accent, WheelColors.Ink, LargeKeyText.copy(fontSize = 20.sp))
     }
 
     private fun triangle(key: DpRect) {
-        inside(key) { drawStopTriangle(pressed = false) }
+        inside(key) { drawStopTriangle() }
         with(draw) {
             val unit = key.width.toPx() / 128f
             val dim = Color.White.copy(alpha = if (state.isSaving) 0.45f else 1f)

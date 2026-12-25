@@ -1,10 +1,12 @@
 package com.shennarwp.wheel.ui.components
 
 import android.content.res.Configuration
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,9 +56,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -299,7 +302,7 @@ fun ValueRow(label: String, divider: Boolean = true, marker: Color? = null, onCl
             .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
             .semantics(mergeDescendants = true) {}
             .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 7.dp else 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 7.dp else if (marker != null) 8.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (marker != null) {
@@ -328,11 +331,12 @@ internal fun LinkLabel(label: @Composable () -> Unit) {
 }
 
 @Composable
-private fun RowScope.TitleAndSubtitle(title: String, subtitle: String) {
+private fun RowScope.TitleAndSubtitle(title: String, subtitle: String, boldTitle: Boolean = false) {
     Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
         Text(
             title,
             style = when {
+                boldTitle -> WheelType.BodyBold.copy(fontWeight = FontWeight.Bold)
                 ClusterStyle.isW206 -> WheelType.Body.copy(fontWeight = FontWeight.Medium)
                 ClusterStyle.isModern || ClusterStyle.isW220 -> WheelType.BodyBold
                 else -> WheelType.Body
@@ -351,6 +355,7 @@ fun LinkRow(
     divider: Boolean = true,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    boldTitle: Boolean = false,
 ) {
     Row(
         modifier = Modifier
@@ -362,7 +367,7 @@ fun LinkRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null && ClusterStyle.isModern) IconSquare(icon)
-        TitleAndSubtitle(title, subtitle)
+        TitleAndSubtitle(title, subtitle, boldTitle)
         Icon(WheelIcons.Chevron, contentDescription = null, tint = WheelColors.Muted, modifier = Modifier.size(20.dp))
     }
 }
@@ -377,12 +382,13 @@ fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     divider: Boolean = true,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 62.dp)
             .bottomDivider(divider)
-            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
+            .toggleable(checked, interaction, LocalIndication.current, role = Role.Switch, onValueChange = onCheckedChange),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -395,7 +401,7 @@ fun SwitchRow(
         if (ClusterStyle.isW220) {
             TitleAndSubtitle(title, subtitle)
             Text(if (checked) "On" else "Off", color = if (checked) WheelColors.Accent else WheelColors.Muted)
-            LampSwitch(icon, checked)
+            LampSwitch(icon, checked, rememberPress(interaction))
             return@Row
         }
         val w206 = ClusterStyle.isW206

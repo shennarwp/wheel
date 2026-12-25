@@ -175,13 +175,7 @@ internal fun YearReviewContent(
             }
         },
     ) {
-        val shape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
-        val mapModifier = if (ClusterStyle.isW220) Modifier.padding(top = 14.dp).wide().framedPicture().fillMaxWidth().height(230.dp) else Modifier
-            .padding(top = 12.dp)
-            .fillMaxWidth()
-            .height(230.dp)
-            .clip(shape)
-            .border(1.dp, WheelColors.Divider, shape)
+        val mapModifier = mapFrame()
         yearRoutes?.let { RoutesMap(it.routes, mapModifier, it.focus, onClick = { mapExpanded = true }) } ?: Row(mapModifier) {}
         Row(
             Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
@@ -201,6 +195,19 @@ internal fun YearReviewContent(
             review.previousMeters?.let { ValueRow("All of ${review.year - 1}", formatDistance(it), divider = false) }
         }
     }
+}
+
+/** The size and the edge of a map within a page. */
+@Composable
+internal fun mapFrame(): Modifier {
+    if (ClusterStyle.isW220) return Modifier.padding(top = 14.dp).wide().framedPicture().fillMaxWidth().height(230.dp)
+    val shape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
+    return Modifier
+        .padding(top = 12.dp)
+        .fillMaxWidth()
+        .height(230.dp)
+        .clip(shape)
+        .border(1.dp, WheelColors.Divider, shape)
 }
 
 /** All [years] with trips, newest first. */

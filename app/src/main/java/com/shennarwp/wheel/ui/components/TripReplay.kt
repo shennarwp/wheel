@@ -1,5 +1,6 @@
 package com.shennarwp.wheel.ui.components
 
+import com.shennarwp.wheel.core.geo.Geodesic
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.Trip
 
@@ -8,6 +9,8 @@ data class ReplayPoint(
     val segmentIndex: Int,
     val replaySeconds: Double,
     val realSeconds: Double,
+    /** Distance driven up to here. */
+    val meters: Double,
 )
 
 data class ReplayFrame(
@@ -15,6 +18,7 @@ data class ReplayFrame(
     val lng: Double,
     val realSeconds: Double,
     val speedKmh: Double?,
+    val meters: Double,
 )
 
 fun buildReplayTimeline(trip: Trip): List<ReplayPoint> {
@@ -22,20 +26,25 @@ fun buildReplayTimeline(trip: Trip): List<ReplayPoint> {
     val startUtcMs = trip.startUtcMs
     var segmentIndex = 0
     var accumulatedReplay = 0.0
+    var meters = 0.0
     for (segment in trip.segments) {
         val points = segment.points
         if (points.isEmpty()) continue
         var previousReal: Double? = null
+        var previous: TrackPoint? = null
         for (point in points) {
             val real = ((point.timestampMs - startUtcMs) / 1000.0).coerceAtLeast(0.0)
             val delta = if (previousReal != null) (real - previousReal).coerceAtLeast(0.0) else 0.0
             val replay = accumulatedReplay + delta
+            previous?.let { meters += Geodesic.distanceMeters(it.geoPoint, point.geoPoint) }
+            previous = point
             timeline.add(
                 ReplayPoint(
                     point = point,
                     segmentIndex = segmentIndex,
                     replaySeconds = replay,
                     realSeconds = real,
+                    meters = meters,
                 ),
             )
             accumulatedReplay = replay
@@ -68,6 +77,7 @@ fun replayFrameAt(timeline: List<ReplayPoint>, replaySeconds: Double): ReplayFra
             lng = a.point.lng,
             realSeconds = a.realSeconds,
             speedKmh = speedKmh(a.point),
+            meters = a.meters,
         )
     }
     val fraction = ((target - a.replaySeconds) / (b.replaySeconds - a.replaySeconds)).coerceIn(0.0, 1.0)
@@ -76,6 +86,7 @@ fun replayFrameAt(timeline: List<ReplayPoint>, replaySeconds: Double): ReplayFra
         lng = a.point.lng + (b.point.lng - a.point.lng) * fraction,
         realSeconds = a.realSeconds + (b.realSeconds - a.realSeconds) * fraction,
         speedKmh = speedKmh(b.point) ?: speedKmh(a.point),
+        meters = a.meters + (b.meters - a.meters) * fraction,
     )
 }
 

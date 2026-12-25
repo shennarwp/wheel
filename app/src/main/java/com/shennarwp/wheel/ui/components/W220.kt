@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +31,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.imageResource
@@ -748,6 +749,29 @@ internal fun W220PeriodSpeedometer(
     }
 }
 
+private val RoundDial = SegmentDial(107f, 112f, 66f, 6f, 50f, needleStart = 30f, needleHalf = 2.8f)
+
+/** The compact speedometer without its hood, on a black disc that stands on a map. */
+@Composable
+internal fun W220RoundSpeedometer(speedKmh: Double, modifier: Modifier) {
+    val needle = rememberSpeedNeedle(RoundDial, speedKmh)
+    val speed = speedKmh.roundToInt().toString()
+    val face = Still {
+        val center = Offset(107f * unit, 107f * unit)
+        draw.drawCircle(Color(0xFF080808), 106f * unit, center)
+        draw.drawCircle(Color(0xFF414345), 105.5f * unit, center, style = Stroke(unit))
+        speedScale(RoundDial, emptyList(), 13, 40, 14f)
+    }
+    Instrument(214f, "Speedometer, $speed km/h", modifier, face = face) {
+        still(speed) {
+            segmentHub(RoundDial)
+            matrixDisplay(70f, 82f, 74f, 46f) { matrixText(speed, 107f, 117f, 33f, maxWidth = 66f) }
+            unitWord("km/h", 107f, 145f, 13f)
+        }
+        raisedNeedle(RoundDial, needle.value)
+    }
+}
+
 /** Average speed in cream and maximum speed in amber. It lies on a black panel, beside the figures. */
 @Composable
 internal fun W220TripSpeedDial(
@@ -991,12 +1015,22 @@ internal fun DrawScope.drawKeyGap(corner: Dp) {
     )
 }
 
-internal fun DrawScope.drawW220Key(pressed: Boolean, corner: Float) {
-    if (pressed) {
-        drawRect(Brush.verticalGradient(listOf(Color(0xFF08090A), Color(0xFF17181A))))
-        drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), endY = 7.dp.toPx()))
-        return
-    }
+/** A key that sinks as far as [press], in the amber light of the lamps. */
+private fun DrawScope.drawSunkenKey(area: Size, press: Float) {
+    if (press <= 0f) return
+    drawRect(Brush.verticalGradient(listOf(Color(0xFF08090A), Color(0xFF17181A)), endY = area.height), size = area, alpha = press)
+    val light = Brush.radialGradient(
+        0f to WheelColors.Accent.copy(alpha = 0.5f),
+        0.5f to WheelColors.Accent.copy(alpha = 0.2f),
+        1f to WheelColors.Accent.copy(alpha = 0f),
+        center = Offset(area.width / 2f, area.height),
+        radius = maxOf(area.width / 2f, area.height),
+    )
+    drawRect(light, size = area, alpha = press)
+    drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), endY = 7.dp.toPx()), size = area, alpha = press)
+}
+
+internal fun DrawScope.drawW220Key(press: Float, corner: Float) {
     drawRect(
         Brush.verticalGradient(
             0f to Color(0xFF47494B),
@@ -1014,6 +1048,7 @@ internal fun DrawScope.drawW220Key(pressed: Boolean, corner: Float) {
         CornerRadius(corner),
         style = Stroke(line),
     )
+    drawSunkenKey(size, press)
 }
 
 /** Keys side by side in the frame below a screen. */
@@ -1055,10 +1090,12 @@ internal fun FrameKeys(main: KnobAction, modifier: Modifier, left: SideAction?, 
 /** The round lamp on a key. */
 @Composable
 internal fun LampDot(lit: Boolean) {
+    val light = rememberLight(lit)
     Box(
         Modifier.size(6.dp).drawBehind {
-            if (lit) for (index in 1..5) drawCircle(WheelColors.Accent.copy(alpha = 0.13f), size.width / 2f + index * 1.4.dp.toPx())
-            drawCircle(if (lit) WheelColors.Accent else Color(0xFF5B5650))
+            val shown = light.value
+            if (shown > 0f) for (index in 1..5) drawCircle(WheelColors.Accent.copy(alpha = 0.13f * shown), size.width / 2f + index * 1.4.dp.toPx())
+            drawCircle(lerp(Color(0xFF5B5650), WheelColors.Accent, shown))
         },
     )
 }
@@ -1067,14 +1104,15 @@ internal fun LampDot(lit: Boolean) {
 @Composable
 internal fun LampKey(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit, modifier: Modifier, role: Role = Role.Tab) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val press = rememberPress(interaction)
     Column(
         modifier
             .raisedKey(15.dp)
             .clip(RaisedKeyShape)
-            .keyFace(KeyTone.Neutral, pressed)
+            .keyFace(KeyTone.Neutral, press)
             .selectable(selected, interaction, ripple(), role = role, onClick = onClick)
-            .padding(top = 6.dp, bottom = 5.dp),
+            .padding(top = 6.dp, bottom = 5.dp)
+            .sinking(press),
         Arrangement.SpaceEvenly,
         Alignment.CenterHorizontally,
     ) {
@@ -1091,16 +1129,17 @@ internal fun <T> LampSelector(options: List<Pair<T, String>>, selected: T, onSel
         options.forEach { (value, label) ->
             val isSelected = value == selected
             val interaction = remember { MutableInteractionSource() }
-            val pressed by interaction.collectIsPressedAsState()
+            val press = rememberPress(interaction)
             Column(
                 Modifier
                     .weight(1f)
                     .height(height)
                     .raisedKey(14.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .keyFace(KeyTone.Neutral, pressed)
+                    .keyFace(KeyTone.Neutral, press)
                     .selectable(isSelected, interaction, ripple(), role = Role.RadioButton) { onSelect(value) }
-                    .padding(start = 4.dp, end = 4.dp, top = 3.dp),
+                    .padding(start = 4.dp, end = 4.dp, top = 3.dp)
+                    .sinking(press),
                 Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
                 Alignment.CenterHorizontally,
             ) {
@@ -1119,15 +1158,16 @@ internal fun <T> LampSelector(options: List<Pair<T, String>>, selected: T, onSel
 
 /** The key at the end of a [SwitchRow]. */
 @Composable
-internal fun LampSwitch(icon: ImageVector, checked: Boolean) {
+internal fun LampSwitch(icon: ImageVector, checked: Boolean, press: State<Float>) {
     Column(
         Modifier
             .padding(vertical = 5.dp)
             .size(46.dp, 54.dp)
             .raisedKey(14.dp)
             .clip(RoundedCornerShape(14.dp))
-            .keyFace(KeyTone.Neutral, pressed = false)
-            .padding(top = 8.dp, bottom = 8.dp),
+            .keyFace(KeyTone.Neutral, press)
+            .padding(top = 8.dp, bottom = 8.dp)
+            .sinking(press),
         Arrangement.SpaceBetween,
         Alignment.CenterHorizontally,
     ) {
@@ -1144,7 +1184,7 @@ private val TriangleShape = GenericShape { size, _ ->
 }
 
 /** Fills an area of 128 by 98, or one of that shape. */
-internal fun DrawScope.drawStopTriangle(pressed: Boolean) {
+internal fun DrawScope.drawStopTriangle(press: Float = 0f) {
     val unit = size.width / 128f
     val face = Path().apply {
         moveTo(64f * unit, 14f * unit)
@@ -1155,11 +1195,12 @@ internal fun DrawScope.drawStopTriangle(pressed: Boolean) {
     fun outline(width: Float) = Stroke(width * unit, join = StrokeJoin.Round)
     for (index in 1..4) translate(top = 4f * unit) { drawPath(face, Color.Black.copy(alpha = 0.18f), style = outline(24f + index * 3f)) }
     drawPath(face, Color(0xFF2A0306), style = outline(25f))
-    val red = if (pressed) {
-        Brush.verticalGradient(listOf(Color(0xFF5A0810), Color(0xFF8E0E19)))
-    } else {
-        Brush.verticalGradient(0f to Color(0xFFF0444A), 0.5f to Color(0xFFC41A26), 1f to Color(0xFF8E0E19), endY = size.height)
-    }
+    val red = Brush.verticalGradient(
+        0f to lerp(Color(0xFFF0444A), Color(0xFF5A0810), press),
+        0.5f to lerp(Color(0xFFC41A26), Color(0xFF740B15), press),
+        1f to Color(0xFF8E0E19),
+        endY = size.height,
+    )
     drawPath(face, red, style = outline(21f))
     drawPath(face, red)
 }
@@ -1168,17 +1209,17 @@ internal fun DrawScope.drawStopTriangle(pressed: Boolean) {
 @Composable
 internal fun StopTriangle(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val press = rememberPress(interaction)
     Box(
         modifier
             .size(128.dp, 98.dp)
-            .drawBehind { drawStopTriangle(pressed) }
+            .drawBehind { drawStopTriangle(press.value) }
             .clip(TriangleShape)
             .clickable(interaction, ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {},
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(Modifier.offset(y = 32.dp).dimmed(!enabled), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.offset(y = 32.dp).dimmed(!enabled).sinking(press), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(20.dp).background(Color.White))
             Text(label, Modifier.padding(top = 9.dp), Color.White, style = WheelType.BodyBold.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1)
         }
@@ -1376,7 +1417,7 @@ internal fun Modifier.stepperFrame(height: Dp): Modifier = padding(horizontal = 
 internal fun Modifier.sharedPanel(count: Int): Modifier = if (ClusterStyle.isW220) stepperFrame(92.dp) else wheelPanel(count)
 
 /** An amber value above a key with two arrows: blue for less on the left, and red for more on the right. */
-internal fun InstrumentScope.arrowKeys(width: Float, height: Float, text: String, textSize: Float, canRaise: Boolean, canLower: Boolean, framed: Boolean) {
+internal fun InstrumentScope.arrowKeys(width: Float, height: Float, text: String, textSize: Float, canRaise: Boolean, canLower: Boolean, framed: Boolean, lights: ArrowLights) {
     val keyHeight = (height * 0.44f).coerceIn(26f, 46f)
     val gap = if (framed) 4f else 7f
     val glass = height - keyHeight - gap
@@ -1409,11 +1450,17 @@ internal fun InstrumentScope.arrowKeys(width: Float, height: Float, text: String
                 endY = key.height,
             ),
         )
+        // The key tips to the side that is held.
+        val half = Size(key.width / 2f, key.height)
+        clipPath(face) {
+            clipRect(right = half.width) { drawSunkenKey(half, lights.lowering) }
+            translate(left = half.width) { clipRect(right = half.width) { drawSunkenKey(half, lights.raising) } }
+        }
         drawLine(Color.Black, Offset(key.width / 2f, key.height * 0.2f), Offset(key.width / 2f, key.height * 0.8f), unit)
     }
-    fun arrow(x: Float, up: Boolean, color: Color) {
+    fun arrow(x: Float, up: Boolean, color: Color, press: Float) {
         val reach = (width * 0.1f).coerceAtMost(7f)
-        val y = glass + gap + keyHeight / 2f
+        val y = glass + gap + keyHeight / 2f + press * 1.5f
         val rise = reach * 0.78f * if (up) 1f else -1f
         val path = Path().apply {
             moveTo((x - reach) * unit, (y + rise) * unit)
@@ -1421,10 +1468,10 @@ internal fun InstrumentScope.arrowKeys(width: Float, height: Float, text: String
             lineTo(x * unit, (y - rise) * unit)
             close()
         }
-        draw.drawPath(path, color)
+        draw.drawPath(path, lerp(color, Color.White, press * 0.6f))
     }
-    arrow(width * 0.27f, up = false, Color(0xFF5AA2FF).copy(alpha = if (canLower) 1f else 0.3f))
-    arrow(width * 0.73f, up = true, Color(0xFFFF5A44).copy(alpha = if (canRaise) 1f else 0.3f))
+    arrow(width * 0.27f, up = false, Color(0xFF5AA2FF).copy(alpha = if (canLower) 1f else 0.3f), lights.lowering)
+    arrow(width * 0.73f, up = true, Color(0xFFFF5A44).copy(alpha = if (canRaise) 1f else 0.3f), lights.raising)
 }
 
 /** The height of each dial under its hood in design units. */

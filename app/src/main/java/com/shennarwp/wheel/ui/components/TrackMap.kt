@@ -80,6 +80,8 @@ import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.recording.LiveTrack
+import com.shennarwp.wheel.core.stats.Road
+import com.shennarwp.wheel.core.stats.RoadMap
 import com.shennarwp.wheel.core.stats.SpeedRun
 import com.shennarwp.wheel.core.stats.StatsCalculator
 import com.shennarwp.wheel.ui.theme.ClusterStyle
@@ -545,6 +547,92 @@ fun RoutesMap(
                 onCentre = { scope.launch { show(all) } },
                 keysModifier.align(Alignment.BottomEnd),
             )
+        }
+    }
+}
+
+private val RoadWidths = listOf(5f, 7f, 10f, 14f)
+
+/** Roads are the brighter the more often they were driven. The colours are opaque, so that no overlap shows. */
+@Composable
+private fun roadColor(level: Int): Color = lerp(WheelColors.Tile, WheelColors.Route, listOf(0.55f, 0.75f, 1f, 1f)[level])
+
+/**
+ * The [roads] of many trips. The map opens on the [focus], or on all roads without one, and stays there while more
+ * roads come in, unless it was moved. With [keysModifier], there are keys to zoom and to show all roads.
+ */
+@Composable
+fun RoadsMap(
+    roads: List<Road>,
+    focus: List<TrackPoint>,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    keysModifier: Modifier? = null,
+) {
+    if (roads.isEmpty()) {
+        Box(modifier.background(WheelColors.Tile), contentAlignment = Alignment.Center) { Caption("No GPS tracks") }
+        return
+    }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val all = remember(roads) {
+        LatLngBounds.builder().apply { roads.forEach { road -> road.points.forEach { include(LatLng(it.lat, it.lng)) } } }.build()
+    }
+    val opening = remember(roads, focus) { if (focus.isEmpty()) all else boundsOf(focus) }
+    val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(opening.center, 8f) }
+    var wasMoved by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(camera.isMoving) {
+        if (camera.isMoving && camera.cameraMoveStartedReason != CameraMoveStartedReason.DEVELOPER_ANIMATION) wasMoved = true
+    }
+    suspend fun show(bounds: LatLngBounds) = camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(bounds, 60) }
+    LaunchedEffect(opening) { if (!wasMoved) show(opening) }
+    Box(modifier.then(expandable("Map of all roads", onClick))) {
+        DarkMap(camera, Modifier.matchParentSize(), onClick = onClick) {
+            roads.forEach { road ->
+                key(road) {
+                    Polyline(
+                        points = remember { road.points.map { LatLng(it.lat, it.lng) } },
+                        color = roadColor(road.level),
+                        width = RoadWidths[road.level],
+                        jointType = JointType.ROUND,
+                        startCap = RoundCap(),
+                        endCap = RoundCap(),
+                        zIndex = road.level.toFloat(),
+                    )
+                }
+            }
+        }
+        if (keysModifier != null) {
+            MapKeys(
+                camera,
+                WheelIcons.Map,
+                "Show all roads",
+                onCentre = {
+                    wasMoved = true
+                    scope.launch { show(all) }
+                },
+                keysModifier.align(Alignment.BottomEnd),
+            )
+        }
+    }
+}
+
+/** What the lines of [RoadsMap] mean: one for every level, with the number of trips it starts at. */
+@Composable
+internal fun RoadsLegend(modifier: Modifier = Modifier) {
+    val levels = RoadMap.LEVELS
+    Column(modifier.clearAndSetSemantics { contentDescription = "Bolder roads were driven more often" }) {
+        Caption("Trips")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            levels.forEachIndexed { level, trips ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(28.dp, 10.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(28.dp, (RoadWidths[level] / 2f).dp).background(roadColor(level), CircleShape))
+                    }
+                    val isLast = level == levels.lastIndex
+                    Text(if (isLast) "$trips+" else trips.toString(), style = WheelType.Caption, color = WheelColors.Ink, maxLines = 1)
+                }
+            }
         }
     }
 }

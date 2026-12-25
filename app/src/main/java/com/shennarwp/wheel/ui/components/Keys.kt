@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -169,24 +170,24 @@ fun Modifier.well(shape: Shape = TrayShape): Modifier = if (ClusterStyle.isModer
     .border(1.dp, WheelColors.WellBorder, shape)
 
 /** Only W220 keys show the [corner], where their upper edge catches the light. */
-internal fun Modifier.keyFace(tone: KeyTone, pressed: Boolean, corner: Dp = 15.dp): Modifier =
-    drawBehind { drawKeyFace(tone, pressed, corner) }
+internal fun Modifier.keyFace(tone: KeyTone, press: State<Float>, corner: Dp = 15.dp): Modifier =
+    drawBehind { drawKeyFace(tone, press.value, corner) }
 
-internal fun DrawScope.drawKeyFace(tone: KeyTone, pressed: Boolean, corner: Dp = 15.dp) {
+/** The face of a key that stays in while [pressed]. */
+internal fun Modifier.keyFace(tone: KeyTone, pressed: Boolean): Modifier =
+    drawBehind { drawKeyFace(tone, if (pressed) 1f else 0f) }
+
+/** W206 and W220 keys go in by degrees, as far as [press]. */
+internal fun DrawScope.drawKeyFace(tone: KeyTone, press: Float = 0f, corner: Dp = 15.dp) {
     if (ClusterStyle.isW220) {
-        drawW220Key(pressed, corner.toPx())
+        drawW220Key(press, corner.toPx())
     } else if (ClusterStyle.isModern) {
         drawRect(tone.face.top)
     } else if (ClusterStyle.isW206) {
         val face = tone.face
-        drawRect(
-            if (pressed) {
-                Brush.verticalGradient(listOf(face.pressedTop, face.pressedBottom))
-            } else {
-                Brush.verticalGradient(0f to face.top, 0.42f to face.upper, 0.44f to face.lower, 1f to face.bottom)
-            },
-        )
-    } else if (pressed) {
+        drawRect(Brush.verticalGradient(0f to face.top, 0.42f to face.upper, 0.44f to face.lower, 1f to face.bottom))
+        if (press > 0f) drawRect(Brush.verticalGradient(listOf(face.pressedTop, face.pressedBottom)), alpha = press)
+    } else if (press >= 0.5f) {
         drawRect(Brush.verticalGradient(listOf(tone.face.pressedTop, tone.face.pressedBottom)))
         drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), endY = 7.dp.toPx()))
     } else {
@@ -273,13 +274,13 @@ fun Key(
     content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val press = rememberPress(interaction)
     val corner = if (shape === FrameKeyShape) 5.dp else 15.dp
     Row(
         modifier = modifier
             .then(if (ClusterStyle.isW220) Modifier.raisedKey(corner) else Modifier)
             .clip(shape)
-            .then(if (outlined) Modifier.outlinedFace(shape, pressed) else Modifier.keyFace(tone, pressed, corner))
+            .then(if (outlined) Modifier.outlinedFace(shape, press) else Modifier.keyFace(tone, press, corner))
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(),
@@ -288,7 +289,8 @@ fun Key(
                 onClick = onClick,
             )
             .semantics { if (description != null) contentDescription = description }
-            .dimmed(!enabled),
+            .dimmed(!enabled)
+            .sinking(press),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

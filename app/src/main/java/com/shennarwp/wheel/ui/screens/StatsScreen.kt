@@ -29,6 +29,7 @@ import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.stats.YearReview
+import com.shennarwp.wheel.data.DrivenRoads
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.EtaTrendChart
@@ -66,6 +67,8 @@ import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 import com.shennarwp.wheel.ui.tripStart
 import java.util.Locale
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 private enum class StatsPeriod(val label: String, val days: Long?) {
     Month("30 days", 30),
@@ -89,7 +92,7 @@ fun StatsScreen(repository: WheelRepository, onYearReview: () -> Unit, onOpenTri
     val hasReview = remember(trips, today) {
         YearReview.inSeason(today) == null && YearReview.years(trips.orEmpty()).any { it < today.year }
     }
-    StatsContent(trips, vehicles, thresholds, onYearReview.takeIf { hasReview }, onOpenTrip)
+    StatsContent(trips, vehicles, thresholds, onYearReview.takeIf { hasReview }, onOpenTrip, repository::drivenRoads)
 }
 
 @Composable
@@ -99,6 +102,7 @@ internal fun StatsContent(
     thresholds: SpeedThresholds = SpeedThresholds(),
     onYearReview: (() -> Unit)? = null,
     onOpenTrip: (String) -> Unit = {},
+    loadRoads: (List<Trip>) -> Flow<DrivenRoads> = { emptyFlow() },
 ) {
     var period by rememberSaveable { mutableStateOf(StatsPeriod.All) }
     val trips = remember(allTrips, period) {
@@ -115,6 +119,7 @@ internal fun StatsContent(
     WheelPage(
         second = {
             if (trips.isNotEmpty()) {
+                DrivenRoadsSection(trips, loadRoads)
                 Section("Weekday", Modifier.padding(top = 18.dp, bottom = 8.dp), titleOnCard = true) {
                     WeekdayChart(byWeekdayAndHour.map { it.sum() })
                 }
@@ -128,7 +133,7 @@ internal fun StatsContent(
             if (onYearReview != null) {
                 Spacer(Modifier.height(18.dp))
                 Group {
-                    LinkRow("Year in review", "View your previous years", onYearReview, divider = false, icon = WheelIcons.Calendar)
+                    LinkRow("Year in review", "View your previous years", onYearReview, divider = false, icon = WheelIcons.Calendar, boldTitle = true)
                 }
             }
         },
@@ -165,7 +170,7 @@ internal fun StatsContent(
 
 /** Whether the figures next to the dial need more than their usual share of the width. */
 @Composable
-private fun isNarrow() = hasNarrowColumns() || LocalConfiguration.current.screenWidthDp < 350
+internal fun isNarrow() = hasNarrowColumns() || LocalConfiguration.current.screenWidthDp < 350
 
 /** All trips together, as in the year in review. */
 private fun drivingTime(trips: List<Trip>) = formatDuration(trips.sumOf { it.stats?.durationSeconds ?: 0.0 })

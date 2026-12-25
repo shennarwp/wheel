@@ -374,6 +374,20 @@ class TripStore(
         return segmentsFromRows(rows)
     }
 
+    /** The stretches of a route by position alone, with only every [stride]th point. */
+    fun loadRoutePositions(id: String, stride: Int): List<List<GeoPoint>> {
+        validateTripId(id)
+        val stretches = LinkedHashMap<Int, MutableList<GeoPoint>>()
+        db.query(
+            """
+            SELECT segment_index, lat, lng FROM trip_points WHERE trip_id = ? AND point_index % ${stride.coerceAtLeast(1)} = 0
+            ORDER BY segment_index ASC, point_index ASC
+            """.trimIndent(),
+            listOf(id),
+        ).forEach { stretches.getOrPut(it.int("segment_index")) { mutableListOf() } += GeoPoint(it.double("lat"), it.double("lng")) }
+        return stretches.values.toList()
+    }
+
     fun loadVehicles(): List<Vehicle> = loadVehiclesInternal()
 
     /** Saves the vehicles. An odometer that changes here is a reading from the car, which earlier trips don't alter. */

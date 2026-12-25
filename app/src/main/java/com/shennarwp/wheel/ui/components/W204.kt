@@ -949,15 +949,18 @@ internal fun DrawScope.drawKnobCap(radius: Float, pressed: Boolean) {
     }
 }
 
+/** From one end of the scale of a rotary knob to the other, in degrees. */
+internal const val KNOB_SWEEP = 260f
+
 /** Face of a rotary knob with a dotted scale. The amber mark stands at [position], from 0 to 1. */
 internal fun InstrumentScope.rotaryKnob(size: Float, text: String, textSize: Float, position: Float) {
     val c = size / 2f
     draw.drawKnobRing(c * 0.96f * unit)
     val dots = c * 0.72f
     for (index in 0..10) {
-        draw.drawCircle(Color(0xFF8C9093), c * 0.03f * unit, polar(c, c, dots, -130f + index * 26f))
+        draw.drawCircle(Color(0xFF8C9093), c * 0.03f * unit, polar(c, c, dots, (index / 10f - 0.5f) * KNOB_SWEEP))
     }
-    tick(c, c, c * 0.78f, c * 0.12f, -130f + 260f * position.coerceIn(0f, 1f), c * 0.11f, WheelColors.Accent)
+    tick(c, c, c * 0.78f, c * 0.12f, (position.coerceIn(0f, 1f) - 0.5f) * KNOB_SWEEP, c * 0.11f, WheelColors.Accent)
     val cap = c * 0.57f
     for (blur in ShadowLayers) {
         val spread = with(draw) { blur.toPx() } / 2f

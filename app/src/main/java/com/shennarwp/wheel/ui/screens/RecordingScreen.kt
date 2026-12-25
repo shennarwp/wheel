@@ -88,7 +88,6 @@ import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LampKey
 import com.shennarwp.wheel.ui.components.LargeKeyText
-import com.shennarwp.wheel.ui.components.LimitSign
 import com.shennarwp.wheel.ui.components.LiveMap
 import com.shennarwp.wheel.ui.components.LocalBacklight
 import com.shennarwp.wheel.ui.components.LocalNeedleSweep
@@ -109,6 +108,7 @@ import com.shennarwp.wheel.ui.components.TellTaleLight
 import com.shennarwp.wheel.ui.components.TellTaleStrip
 import com.shennarwp.wheel.ui.components.W204CompactSpeedometer
 import com.shennarwp.wheel.ui.components.W206Lamp
+import com.shennarwp.wheel.ui.components.W206CompactSpeedometer
 import com.shennarwp.wheel.ui.components.W206SpeedDial
 import com.shennarwp.wheel.ui.components.W220CompactSpeedometer
 import com.shennarwp.wheel.ui.components.W220DrivePanel
@@ -540,9 +540,10 @@ private fun W206RecordingPage(
         }
     }
     val mapFigures = @Composable {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            FigureStack(tripKm, odometerKm, 26f, 17f, Modifier.width(140.dp), tripDescription(tripKm, odometerKm))
-            limitKmh?.let { LimitSign(it) }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            val isNarrow = LocalConfiguration.current.screenWidthDp.let { if (landscape) it / 2 else it } < 350
+            FigureStack(tripKm, odometerKm, 26f, 17f, Modifier.width(if (isNarrow) 84.dp else 104.dp), tripDescription(tripKm, odometerKm))
+            W206CompactSpeedometer(speedKmh, Modifier.size(if (isNarrow) 100.dp else 128.dp), showsSpeed = false, limitKmh)
             Column(
                 Modifier.semantics(mergeDescendants = true) {},
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -590,7 +591,7 @@ private fun W206RecordingPage(
                     drawContent()
                     // The figures and keys stand on the page, which clears towards the middle of the map.
                     val sky = WheelColors.Background
-                    val top = 330.dp.toPx()
+                    val top = 390.dp.toPx()
                     drawRect(
                         Brush.verticalGradient(0.5f to sky, 1f to sky.copy(alpha = 0f), endY = top),
                         size = Size(size.width, top),
@@ -604,7 +605,7 @@ private fun W206RecordingPage(
                 },
                 Modifier.navigationBarsPadding().padding(end = 20.dp, bottom = 150.dp),
                 // The logo of the map stays clear of the low beam lamp.
-                PaddingValues(top = 230.dp, bottom = if (lamps?.lowBeam?.light != null) 178.dp else 130.dp),
+                PaddingValues(top = 290.dp, bottom = if (lamps?.lowBeam?.light != null) 178.dp else 130.dp),
             )
             Column(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 8.dp), Arrangement.spacedBy(14.dp)) {
                 header()

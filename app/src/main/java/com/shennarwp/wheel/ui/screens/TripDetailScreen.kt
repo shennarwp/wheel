@@ -9,13 +9,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -70,7 +75,9 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.MapSpeedometer
 import com.shennarwp.wheel.ui.components.ReplayBar
+import com.shennarwp.wheel.ui.components.ReplayFrame
 import com.shennarwp.wheel.ui.components.ReplayRuler
 import com.shennarwp.wheel.ui.components.RouteMap
 import com.shennarwp.wheel.ui.components.RouteSpeeds
@@ -352,10 +359,7 @@ internal fun TripDetailContent(
                     if (!playing && replaySeconds >= totalReplaySeconds) replaySeconds = 0.0
                     playing = !playing
                 },
-                onSeek = {
-                    playing = false
-                    replaySeconds = it
-                },
+                onSeek = { replaySeconds = it },
                 onRate = { replayRate = it },
             )
         }
@@ -364,7 +368,7 @@ internal fun TripDetailContent(
     WheelPage(
         scrollState = scrollState,
         hero = if (hasHero) {
-            { map(Modifier.fillMaxWidth().height(HeroHeight).photoFade(), PaddingValues(top = 84.dp, bottom = 26.dp), null) }
+            { map(Modifier.fillMaxWidth().height(HeroHeight).photoFade(), PaddingValues(start = 12.dp, end = 12.dp, top = 84.dp, bottom = 26.dp), null) }
         } else {
             null
         },
@@ -451,7 +455,7 @@ internal fun TripDetailContent(
         }
         Row(
             dialPanel,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ReplayingDial(stats, { frame()?.speedKmh }, Modifier.weight(1f))
@@ -463,7 +467,14 @@ internal fun TripDetailContent(
                 ClusterDesign.W220 -> Color(0xFFEDE6DA) to WheelColors.Accent
                 ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> WheelColors.Accent to ModernColors.Second
             }
-            Column(Modifier.weight(if (ClusterStyle.isW201) 1f else 1.2f)) {
+            // Speeds of three digits stay on one line at a width of 360 dp.
+            val figuresWeight = when {
+                ClusterStyle.isW201 -> 1f
+                ClusterStyle.isW206 -> 1.35f
+                ClusterStyle.isModern -> 1.65f
+                else -> 1.2f
+            }
+            Column(Modifier.weight(figuresWeight)) {
                 ValueRow("Average", formatSpeed(stats.avgSpeedKmh), marker = averageInk)
                 ValueRow("Maximum", formatSpeed(stats.maxSpeedKmh), marker = maximumInk)
                 ValueRow("Climb", "${stats.elevationGainMeters.toInt()} m")
@@ -492,7 +503,22 @@ internal fun TripDetailContent(
             ExpandedMap(
                 title = tripTitle(trip),
                 onBack = { mapExpanded = false },
-                map = { map(it, PaddingValues(), Modifier.padding(end = 16.dp, bottom = 16.dp)) },
+                map = { modifier ->
+                    Box(modifier) {
+                        map(Modifier.matchParentSize(), PaddingValues(), Modifier.padding(end = 16.dp, bottom = 16.dp))
+                        if (totalReplaySeconds > 0.0) {
+                            ReplayingSpeedometer(
+                                frame,
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+                                    // Above the logo of the map, which has to stay visible.
+                                    .padding(start = 12.dp, bottom = 30.dp)
+                                    .size(if (isLandscape()) 116.dp else 132.dp),
+                            )
+                        }
+                    }
+                },
                 controls = {
                     if (ClusterStyle.isW220 && totalReplaySeconds > 0.0) Column(Modifier.padding(top = 10.dp).bezel()) { replayControls() } else replayControls()
                 },
@@ -556,11 +582,18 @@ internal fun TripDetailContent(
     }
 }
 
-private val HeroHeight = 250.dp
+private val HeroHeight = 300.dp
 
 @Composable
 private fun ReplayingDial(stats: TripStats, replayKmh: () -> Double?, modifier: Modifier) =
     TripSpeedDial(stats.avgSpeedKmh, stats.maxSpeedKmh, replayKmh(), modifier)
+
+/** The speed on the expanded map, which redraws alone. The needle rests until the replay starts. */
+@Composable
+private fun ReplayingSpeedometer(frame: () -> ReplayFrame?, modifier: Modifier) {
+    val now = frame()
+    MapSpeedometer(now?.speedKmh ?: 0.0, now?.meters ?: 0.0, modifier)
+}
 
 /** The time of the replay, which redraws alone. */
 @Composable

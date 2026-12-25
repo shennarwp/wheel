@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
@@ -460,6 +462,30 @@ internal fun W206SpeedDial(
     }
 }
 
+/** The small speedometer for maps. In its middle is the speed itself, or the speed limit where the speed stands above it. */
+@Composable
+internal fun W206CompactSpeedometer(speedKmh: Double, modifier: Modifier, showsSpeed: Boolean = true, limitKmh: Int? = null) {
+    val needle = rememberNeedle(w206SpeedAngle(speedKmh), -SWEEP, full = SWEEP)
+    val speed = speedKmh.roundToInt().toString()
+    val description = "Speedometer, $speed km/h" + limitKmh?.let { ". Speed limit $it km/h" }.orEmpty()
+    W206Dial(190f, description, modifier) {
+        val c = 95f
+        val radius = 86f
+        flutedFace(c, radius, needle.value)
+        still { speedScale(c, radius, emptyList()) }
+        starNeedle(c, radius, needle.value)
+        still(limitKmh, showsSpeed) {
+            for (kmh in listOf(0, 40, 80, 140, 220)) scaleNumber(kmh.toString(), c, radius - 3f, w206SpeedAngle(kmh.toDouble()), 16f)
+            if (showsSpeed) note("km/h", c, 160f)
+            if (limitKmh != null) {
+                rimPointer(c, radius + 6f, 10f, w206SpeedAngle(limitKmh.toDouble()), NeedleRed)
+                if (!showsSpeed) limitSign(c, 135f, 20f, limitKmh)
+            }
+        }
+        if (showsSpeed) label(speed, c, 141f, 34f)
+    }
+}
+
 private fun InstrumentScope.note(text: String, x: Float, baseline: Float, size: Float, color: Color, align: Float) =
     label(text, x, baseline, size, color = color, align = align, lettering = Lettering.Text)
 
@@ -478,10 +504,6 @@ private fun InstrumentScope.limitSign(x: Float, y: Float, radius: Float, limitKm
     val size = if (text.length > 2) radius * 0.72f else radius * 0.92f
     label(text, x, y + size * Lettering.Text.digitCentre, size, bold = true, color = Color.Black, lettering = Lettering.Text)
 }
-
-/** The speed limit as a road sign beside the map. */
-@Composable
-internal fun LimitSign(limitKmh: Int) = W206Dial(48f, "Speed limit $limitKmh km/h", Modifier.size(48.dp)) { limitSign(24f, 24f, 23f, limitKmh) }
 
 @Composable
 internal fun W206PeriodSpeedometer(
@@ -791,8 +813,9 @@ internal fun Modifier.glassBar(): Modifier = this
     .background(KeyLine)
 
 /** The face of a round or pill-shaped key: a white outline over the page. */
-internal fun Modifier.outlinedFace(shape: androidx.compose.ui.graphics.Shape, pressed: Boolean): Modifier = this
-    .background(if (pressed) Color(0xFF1B56A8) else Color(0xB8060E1E), shape)
+internal fun Modifier.outlinedFace(shape: androidx.compose.ui.graphics.Shape, press: State<Float>): Modifier = this
+    .background(Color(0xB8060E1E), shape)
+    .drawBehind { drawRect(Color(0xFF1B56A8), alpha = press.value) }
     .border(1.4.dp, KeyOutline, shape)
 
 /** The W206 look of a [ControlBar]: three keys in one glass bar, the main one in the middle. */
@@ -808,12 +831,12 @@ private fun GlassKeys(main: KnobAction, left: SideAction?, right: SideAction?, n
     Row(Modifier.fillMaxWidth().glassBar(), Arrangement.spacedBy(1.dp)) {
         if (left != null) GlassSideKey(left, narrow)
         val interaction = remember { MutableInteractionSource() }
-        val pressed by interaction.collectIsPressedAsState()
+        val press = rememberPress(interaction)
         Row(
             Modifier
                 .weight(1.55f)
                 .height(62.dp)
-                .keyFace(KeyTone.Neutral, pressed)
+                .keyFace(KeyTone.Neutral, press)
                 .clickable(interaction, ripple(), enabled = main.enabled, role = Role.Button, onClick = main.onClick)
                 .clearAndSetSemantics { contentDescription = main.description }
                 .dimmed(!main.enabled),
@@ -835,12 +858,12 @@ private fun GlassKeys(main: KnobAction, left: SideAction?, right: SideAction?, n
 @Composable
 private fun RowScope.GlassSideKey(action: SideAction, narrow: Boolean) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val press = rememberPress(interaction)
     Column(
         Modifier
             .weight(1f)
             .height(62.dp)
-            .keyFace(KeyTone.Neutral, pressed)
+            .keyFace(KeyTone.Neutral, press)
             .drawWithContent {
                 drawContent()
                 val line = 3.dp.toPx()
@@ -871,12 +894,18 @@ internal fun <T> StarSelector(options: List<Pair<T, String>>, selected: T, onSel
     ) {
         options.forEach { (value, label) ->
             val isSelected = value == selected
+            val light = rememberLight(isSelected)
+            val interaction = remember { MutableInteractionSource() }
+            val press = rememberPress(interaction)
             Box(
                 Modifier
                     .weight(1f)
                     .height(height)
-                    .drawBehind { if (isSelected) drawStarLine() }
-                    .selectable(isSelected, role = Role.RadioButton) { onSelect(value) }
+                    .drawBehind {
+                        drawTouchLight(Offset(size.width / 2f, size.height), size.width / 2f, press.value)
+                        drawStarLine(light.value)
+                    }
+                    .selectable(isSelected, interaction, ripple(), role = Role.RadioButton) { onSelect(value) }
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -892,14 +921,29 @@ internal fun <T> StarSelector(options: List<Pair<T, String>>, selected: T, onSel
     }
 }
 
-private fun DrawScope.drawStarLine() {
+/** Blue light around a place that is touched. */
+private fun DrawScope.drawTouchLight(center: Offset, radius: Float, press: Float) {
+    if (press <= 0f) return
+    val light = Brush.radialGradient(
+        0f to WheelColors.Accent.copy(alpha = 0.75f),
+        0.45f to WheelColors.Accent.copy(alpha = 0.32f),
+        1f to WheelColors.Accent.copy(alpha = 0f),
+        center = center,
+        radius = radius,
+    )
+    drawCircle(light, radius, center, alpha = press)
+}
+
+private fun DrawScope.drawStarLine(light: Float) {
+    if (light <= 0f) return
     val line = 3.dp.toPx()
     drawRect(
         Brush.horizontalGradient(listOf(WheelColors.Accent.copy(alpha = 0f), PaleBlue, WheelColors.Accent.copy(alpha = 0f))),
         Offset(0f, size.height - line / 2f),
         Size(size.width, line),
+        alpha = light,
     )
-    drawStar(Offset(size.width / 2f, size.height), 8.dp.toPx())
+    drawStar(Offset(size.width / 2f, size.height), 8.dp.toPx() * light)
 }
 
 /** A line that fades out towards both ends. */
@@ -918,12 +962,14 @@ internal fun dividerBrush(width: Float): Brush {
 @Composable
 internal fun BallTab(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val interaction = remember { MutableInteractionSource() }
+    val press = rememberPress(interaction)
+    val light = rememberLight(selected)
     Column(
         modifier.selectable(selected, interaction, ripple(bounded = false, radius = 40.dp), role = Role.Tab, onClick = onClick),
         Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
         Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(44.dp).drawBehind { if (selected) drawBall() }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp).drawBehind { drawBall(maxOf(light.value, press.value)) }, contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, Modifier.size(25.dp), if (selected) WheelColors.Ink else SoftInk)
         }
         Text(
@@ -935,7 +981,8 @@ internal fun BallTab(label: String, icon: ImageVector, selected: Boolean, onClic
     }
 }
 
-private fun DrawScope.drawBall() {
+private fun DrawScope.drawBall(light: Float) {
+    if (light <= 0f) return
     val radius = size.minDimension / 2f
     val glow = radius + 14.dp.toPx()
     drawCircle(
@@ -946,38 +993,40 @@ private fun DrawScope.drawBall() {
             radius = glow,
         ),
         glow,
+        alpha = light,
     )
-    val light = Offset(center.x, size.height * 0.22f)
+    val highlight = Offset(center.x, size.height * 0.22f)
     drawCircle(
         Brush.radialGradient(
             0f to Color(0xFF8CC4FF),
             0.48f to Color(0xFF2E7BDB),
             1f to Color(0xFF1653A6),
-            center = light,
+            center = highlight,
             radius = radius * 1.75f,
         ),
         radius,
+        alpha = light,
     )
-    drawCircle(Color(0xA6BEDCFF), radius, style = Stroke(1.dp.toPx()))
+    drawCircle(Color(0xA6BEDCFF), radius, alpha = light, style = Stroke(1.dp.toPx()))
 }
 
 /** A sliding switch, blue while on. */
 @Composable
 internal fun PillSwitch(checked: Boolean) {
+    val light = rememberLight(checked)
     Box(
         Modifier
             .size(62.dp, 34.dp)
-            .background(
-                Brush.verticalGradient(
-                    if (checked) listOf(Color(0xFF1653A6), Color(0xFF3B8BEE)) else listOf(Color(0xFF0A1020), Color(0xFF0A1020)),
-                ),
-                CircleShape,
-            )
+            .clip(CircleShape)
+            .drawBehind {
+                drawRect(Color(0xFF0A1020))
+                drawRect(Brush.verticalGradient(listOf(Color(0xFF1653A6), Color(0xFF3B8BEE))), alpha = light.value)
+            }
             .border(1.4.dp, if (checked) Color(0xFFA9D0FF) else Color(0xFF77859A), CircleShape)
             .padding(4.5.dp),
-        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.size(25.dp).background(Brush.verticalGradient(listOf(Color.White, Color(0xFFAEB8C5))), CircleShape))
+        Box(Modifier.offset { IntOffset((28.dp.toPx() * light.value).roundToInt(), 0) }.size(25.dp).background(Brush.verticalGradient(listOf(Color.White, Color(0xFFAEB8C5))), CircleShape))
     }
 }
 
@@ -1008,7 +1057,7 @@ private fun DrawScope.drawWheelPanel(panel: Size) {
 }
 
 /** The W206 and modern look of a [Thumbwheel]: a value between an arrow up and an arrow down, dim at the ends of the range. */
-internal fun InstrumentScope.arrowStepper(width: Float, height: Float, text: String, textSize: Float, canRaise: Boolean, canLower: Boolean, framed: Boolean) {
+internal fun InstrumentScope.arrowStepper(width: Float, height: Float, text: String, textSize: Float, canRaise: Boolean, canLower: Boolean, framed: Boolean, lights: ArrowLights) {
     val modern = ClusterStyle.isModern
     val lettering = if (modern) Lettering.Text else Lettering.Wide
     if (modern) {
@@ -1017,17 +1066,22 @@ internal fun InstrumentScope.arrowStepper(width: Float, height: Float, text: Str
         draw.drawWheelPanel(draw.size.toRect().size)
     }
     val reach = (width * 0.16f).coerceAtMost(10f)
-    fun arrow(y: Float, up: Boolean, color: Color) {
+    fun arrow(y: Float, up: Boolean, color: Color, press: Float) {
         val rise = reach * 0.4f * if (up) -1f else 1f
         val path = Path().apply {
             moveTo((width / 2f - reach) * unit, (y - rise) * unit)
             lineTo(width / 2f * unit, (y + rise) * unit)
             lineTo((width / 2f + reach) * unit, (y - rise) * unit)
         }
-        draw.drawPath(path, color, style = Stroke(2.8f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        fun line(color: Color, thickness: Float) =
+            draw.drawPath(path, color, style = Stroke(thickness * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        // While held, the arrow is brighter, with a thin glow of the same colour along it.
+        val lit = lerp(color, Color.White, 0.35f * press)
+        if (press > 0f) for (index in 1..4) line(lit.copy(alpha = 0.16f * press), 2.8f + index * 1.7f)
+        line(lit, 2.8f + 0.4f * press)
     }
-    arrow(height * 0.19f, up = true, (if (modern) WheelColors.Accent else NeedleRed).copy(alpha = if (canRaise) 1f else 0.3f))
-    arrow(height * 0.81f, up = false, WheelColors.Accent.copy(alpha = if (canLower) 1f else 0.3f))
+    arrow(height * 0.19f, up = true, (if (modern) WheelColors.Accent else NeedleRed).copy(alpha = if (canRaise) 1f else 0.3f), lights.raising)
+    arrow(height * 0.81f, up = false, WheelColors.Accent.copy(alpha = if (canLower) 1f else 0.3f), lights.lowering)
     val fitted = fitTextSize(text, textSize, width - 10f, lettering)
     label(text, width / 2f, height / 2f + fitted * lettering.digitCentre, fitted, bold = modern, lettering = lettering)
 }
