@@ -23,7 +23,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.shennarwp.wheel.MainActivity
+import com.shennarwp.wheel.WheelActivity
 import com.shennarwp.wheel.R
 import com.shennarwp.wheel.WheelApplication
 import com.shennarwp.wheel.core.filter.GateDecision
@@ -466,7 +466,7 @@ class RecordingService : Service() {
             stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val openIntent = Intent(this, MainActivity::class.java)
+        val openIntent = Intent(this, WheelActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val openPendingIntent = PendingIntent.getActivity(
             this,

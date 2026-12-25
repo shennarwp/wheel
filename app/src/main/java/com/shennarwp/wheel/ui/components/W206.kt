@@ -87,7 +87,7 @@ import kotlin.math.roundToInt
 
 // Parts that only the W206 design has: the blue horizon, fluted digital dials, wide figures and the glass key bar.
 
-private val NeedleRed = Color(0xFFFF3355)
+internal val NeedleRed = Color(0xFFFF3355)
 private val FluteRed = Color(0xFFFF4A68)
 private val FluteGrey = Color(0xFF9DB7DD)
 private val RimWhite = Color(0xFFDCE4EE)
@@ -760,6 +760,14 @@ internal fun Modifier.photoFade(): Modifier = drawWithContent {
 
 // Keys
 
+/** The silver around a glass panel. */
+internal val GlassFrame = Brush.verticalGradient(
+    0f to Color(0xFFF1F4F7),
+    0.35f to Color(0xFF8D949E),
+    0.65f to Color(0xFF5B626D),
+    1f to Color(0xFFD5DAE0),
+)
+
 private val GlassShape = RoundedCornerShape(18.dp)
 private val GlassInnerShape = RoundedCornerShape(16.dp)
 
@@ -777,14 +785,7 @@ internal fun Modifier.glassBar(): Modifier = this
         }
     }
     .clip(GlassShape)
-    .background(
-        Brush.verticalGradient(
-            0f to Color(0xFFF1F4F7),
-            0.35f to Color(0xFF8D949E),
-            0.65f to Color(0xFF5B626D),
-            1f to Color(0xFFD5DAE0),
-        ),
-    )
+    .background(GlassFrame)
     .padding(2.dp)
     .clip(GlassInnerShape)
     .background(KeyLine)

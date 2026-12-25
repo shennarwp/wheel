@@ -970,7 +970,9 @@ internal val RaisedKeyShape = RoundedCornerShape(15.dp)
 internal val FrameKeyShape = RoundedCornerShape(5.dp)
 
 /** The black gap around a raised key and the shadow below it. */
-internal fun Modifier.raisedKey(corner: Dp): Modifier = drawBehind {
+internal fun Modifier.raisedKey(corner: Dp): Modifier = drawBehind { drawKeyGap(corner) }
+
+internal fun DrawScope.drawKeyGap(corner: Dp) {
     val gap = 1.5.dp.toPx()
     for (index in 1..4) {
         val spread = gap + index * 1.1.dp.toPx()
@@ -1141,6 +1143,27 @@ private val TriangleShape = GenericShape { size, _ ->
     close()
 }
 
+/** Fills an area of 128 by 98, or one of that shape. */
+internal fun DrawScope.drawStopTriangle(pressed: Boolean) {
+    val unit = size.width / 128f
+    val face = Path().apply {
+        moveTo(64f * unit, 14f * unit)
+        lineTo(112f * unit, 84f * unit)
+        lineTo(16f * unit, 84f * unit)
+        close()
+    }
+    fun outline(width: Float) = Stroke(width * unit, join = StrokeJoin.Round)
+    for (index in 1..4) translate(top = 4f * unit) { drawPath(face, Color.Black.copy(alpha = 0.18f), style = outline(24f + index * 3f)) }
+    drawPath(face, Color(0xFF2A0306), style = outline(25f))
+    val red = if (pressed) {
+        Brush.verticalGradient(listOf(Color(0xFF5A0810), Color(0xFF8E0E19)))
+    } else {
+        Brush.verticalGradient(0f to Color(0xFFF0444A), 0.5f to Color(0xFFC41A26), 1f to Color(0xFF8E0E19), endY = size.height)
+    }
+    drawPath(face, red, style = outline(21f))
+    drawPath(face, red)
+}
+
 /** The red key that stops a trip, shaped like the one for the hazard lights. */
 @Composable
 internal fun StopTriangle(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -1149,25 +1172,7 @@ internal fun StopTriangle(label: String, enabled: Boolean, onClick: () -> Unit, 
     Box(
         modifier
             .size(128.dp, 98.dp)
-            .drawBehind {
-                val unit = size.width / 128f
-                val face = Path().apply {
-                    moveTo(64f * unit, 14f * unit)
-                    lineTo(112f * unit, 84f * unit)
-                    lineTo(16f * unit, 84f * unit)
-                    close()
-                }
-                fun outline(width: Float) = Stroke(width * unit, join = StrokeJoin.Round)
-                for (index in 1..4) translate(top = 4f * unit) { drawPath(face, Color.Black.copy(alpha = 0.18f), style = outline(24f + index * 3f)) }
-                drawPath(face, Color(0xFF2A0306), style = outline(25f))
-                val red = if (pressed) {
-                    Brush.verticalGradient(listOf(Color(0xFF5A0810), Color(0xFF8E0E19)))
-                } else {
-                    Brush.verticalGradient(0f to Color(0xFFF0444A), 0.5f to Color(0xFFC41A26), 1f to Color(0xFF8E0E19), endY = size.height)
-                }
-                drawPath(face, red, style = outline(21f))
-                drawPath(face, red)
-            }
+            .drawBehind { drawStopTriangle(pressed) }
             .clip(TriangleShape)
             .clickable(interaction, ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {},
@@ -1214,7 +1219,7 @@ internal fun Modifier.woodRail(): Modifier {
     }
 }
 
-private fun DrawScope.drawWood(wood: ImageBitmap, area: Size, rail: Boolean = false) {
+internal fun DrawScope.drawWood(wood: ImageBitmap, area: Size, rail: Boolean = false) {
     val line = 1.dp.toPx()
     val shadow = 14.dp.toPx()
     if (rail) {

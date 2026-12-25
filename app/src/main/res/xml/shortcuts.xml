@@ -8,7 +8,7 @@
         android:shortcutShortLabel="@string/shortcut_start">
         <intent
             android:action="android.intent.action.MAIN"
-            android:targetClass="com.shennarwp.wheel.MainActivity"
+            android:targetClass="com.shennarwp.wheel.WheelActivity"
             android:targetPackage="com.shennarwp.wheel">
             <extra
                 android:name="wheel.action"
@@ -24,7 +24,7 @@
         android:shortcutShortLabel="@string/shortcut_stop">
         <intent
             android:action="android.intent.action.MAIN"
-            android:targetClass="com.shennarwp.wheel.MainActivity"
+            android:targetClass="com.shennarwp.wheel.WheelActivity"
             android:targetPackage="com.shennarwp.wheel">
             <extra
                 android:name="wheel.action"

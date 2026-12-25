@@ -122,6 +122,7 @@ fun SettingsScreen(
             ClusterStyle.isSimple = on
             update { it.copy(simpleGraphics = on) }
         },
+        onIconFollowsDesign = { on -> update { it.copy(iconFollowsDesign = on) } },
         onThresholdStep = { index, direction ->
             update { it.copy(speedThresholds = SpeedThresholds(stepThreshold(it.speedThresholds.thresholdsKmh, index, direction))) }
         },
@@ -167,6 +168,7 @@ internal fun SettingsContent(
     renameMessage: String? = null,
     onRenameTrips: () -> Unit = {},
     onSimpleGraphics: (Boolean) -> Unit = {},
+    onIconFollowsDesign: (Boolean) -> Unit = {},
 ) {
     var confirmsRename by rememberSaveable { mutableStateOf(false) }
     var choosingVehicle by remember { mutableStateOf(false) }
@@ -191,6 +193,13 @@ internal fun SettingsContent(
                 Modifier.padding(top = 8.dp),
             )
             Group(Modifier.padding(top = 10.dp)) {
+                SwitchRow(
+                    title = "App icon follows design",
+                    subtitle = "Changes when you leave",
+                    icon = WheelIcons.Home,
+                    checked = settings.iconFollowsDesign,
+                    onCheckedChange = onIconFollowsDesign,
+                )
                 SwitchRow(
                     title = "Dim at night",
                     subtitle = "Recording page, after sunset",

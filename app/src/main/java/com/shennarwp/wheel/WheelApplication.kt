@@ -3,10 +3,13 @@ package com.shennarwp.wheel
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.os.PowerManager
 import android.util.Log
 import com.shennarwp.wheel.core.geo.CountryPolygons
+import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.data.AutoBackup
 import com.shennarwp.wheel.data.WheelRepository
+import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
 import com.shennarwp.wheel.triggers.AutomationEvents
 import com.shennarwp.wheel.ui.theme.ClusterStyle
@@ -15,6 +18,10 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class WheelApplication : Application() {
@@ -24,6 +31,10 @@ class WheelApplication : Application() {
 
     /** Whether a page of the app is on screen, when Android allows more than in the background. */
     val isVisible: Boolean get() = startedActivities > 0
+
+    /** Whether the user left for a page that the app opened itself, and will come back from it. */
+    @Volatile
+    var isOtherPageOpen = false
 
     lateinit var repository: WheelRepository
         private set
@@ -46,6 +57,7 @@ class WheelApplication : Application() {
 
                 override fun onActivityStopped(activity: Activity) {
                     startedActivities--
+                    if (!activity.isChangingConfigurations) appScope.launch { updateIcon() }
                 }
 
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
@@ -71,6 +83,22 @@ class WheelApplication : Application() {
             }
         }
         appScope.launch { WheelWidget.keepUpdated(this@WheelApplication) }
+        appScope.launch {
+            RecordingController.status.map { it.isRecording || it.isFinalizing }.distinctUntilChanged().drop(1).collect { updateIcon() }
+        }
+    }
+
+    /** Android closes the app when its icon changes, so this waits until the app is neither open nor in use. */
+    private suspend fun updateIcon() {
+        // The next page of the app can start a moment after the last one has stopped.
+        delay(1_000)
+        val status = RecordingController.status.value
+        val isScreenOn = getSystemService(PowerManager::class.java).isInteractive
+        if (isVisible || isOtherPageOpen || !isScreenOn || status.isRecording || status.isFinalizing) return
+        runCatching {
+            val settings = repository.loadSettings()
+            AppIcon.show(this, if (settings.iconFollowsDesign) settings.design else ClusterDesign.W201)
+        }.onFailure { Log.w(TAG, "Could not change the app icon", it) }
     }
 
     private companion object {

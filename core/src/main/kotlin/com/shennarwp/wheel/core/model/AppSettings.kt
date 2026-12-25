@@ -121,6 +121,8 @@ data class AppSettings(
     val nightDimming: Boolean = true,
     /** Draws without glow, soft shadows and moving needles. */
     val simpleGraphics: Boolean = false,
+    /** Whether the app icon on the home screen changes with the [design]. */
+    val iconFollowsDesign: Boolean = false,
     /** Whether the suggestion on Home to download speed limits was closed. */
     val speedLimitHintClosed: Boolean = false,
     val places: List<NamedPlace> = emptyList(),

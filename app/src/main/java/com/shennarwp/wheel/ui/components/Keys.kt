@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -150,7 +151,7 @@ enum class KeyTone(private val w201Face: KeyFace) {
 }
 
 private val KeyShape: Shape by ByDesign(RoundedCornerShape(9.dp), RectangleShape, RectangleShape, RaisedKeyShape, CircleShape)
-private val TrayShape: Shape by ByDesign(
+internal val TrayShape: Shape by ByDesign(
     RoundedCornerShape(13.dp),
     RoundedCornerShape(4.dp),
     RoundedCornerShape(14.dp),
@@ -168,7 +169,10 @@ fun Modifier.well(shape: Shape = TrayShape): Modifier = if (ClusterStyle.isModer
     .border(1.dp, WheelColors.WellBorder, shape)
 
 /** Only W220 keys show the [corner], where their upper edge catches the light. */
-internal fun Modifier.keyFace(tone: KeyTone, pressed: Boolean, corner: Dp = 15.dp): Modifier = drawBehind {
+internal fun Modifier.keyFace(tone: KeyTone, pressed: Boolean, corner: Dp = 15.dp): Modifier =
+    drawBehind { drawKeyFace(tone, pressed, corner) }
+
+internal fun DrawScope.drawKeyFace(tone: KeyTone, pressed: Boolean, corner: Dp = 15.dp) {
     if (ClusterStyle.isW220) {
         drawW220Key(pressed, corner.toPx())
     } else if (ClusterStyle.isModern) {

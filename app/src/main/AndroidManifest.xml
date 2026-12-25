@@ -32,12 +32,8 @@
             android:value="${MAPS_API_KEY}" />
 
         <activity
-            android:name=".MainActivity"
+            android:name=".WheelActivity"
             android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -46,10 +42,100 @@
                     android:host="record"
                     android:scheme="wheel" />
             </intent-filter>
+        </activity>
+
+        <!-- One app icon for each design, of which AppIcon enables one. The first keeps the name that
+             the app was started by before, so that it stays in its place on the home screen. -->
+        <activity-alias
+            android:name=".MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
+            android:targetActivity=".WheelActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".IconW204"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_w204"
+            android:roundIcon="@mipmap/ic_launcher_w204"
+            android:targetActivity=".WheelActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts_w204" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconW206"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_w206"
+            android:roundIcon="@mipmap/ic_launcher_w206"
+            android:targetActivity=".WheelActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts_w206" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconW220"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_w220"
+            android:roundIcon="@mipmap/ic_launcher_w220"
+            android:targetActivity=".WheelActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts_w220" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconLightBlue"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_light_blue"
+            android:roundIcon="@mipmap/ic_launcher_light_blue"
+            android:targetActivity=".WheelActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts_light_blue" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconDarkGreen"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_dark_green"
+            android:roundIcon="@mipmap/ic_launcher_dark_green"
+            android:targetActivity=".WheelActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts_dark_green" />
+        </activity-alias>
 
         <service
             android:name=".recording.RecordingService"

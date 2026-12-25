@@ -17,7 +17,22 @@ import com.shennarwp.wheel.ui.WheelApp
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelTheme
 
-class MainActivity : ComponentActivity() {
+class WheelActivity : ComponentActivity() {
+    private val app get() = application as WheelApplication
+
+    override fun onResume() {
+        super.onResume()
+        app.isOtherPageOpen = false
+    }
+
+    /** Every page of another app is opened through here, such as the file picker. */
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        app.isOtherPageOpen = true
+        @Suppress("DEPRECATION")
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val barStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -42,7 +57,7 @@ class MainActivity : ComponentActivity() {
         }
         // The recording page remembers across a rotation that it has already started.
         val initialAction = if (action == ACTION_START) ACTION_START else null
-        val repository = (application as WheelApplication).repository
+        val repository = app.repository
         setContent {
             WheelTheme {
                 SystemBarIcons(window)

@@ -72,7 +72,7 @@ import kotlin.math.sqrt
 
 // Parts that only the W204 design has: silver rings and trims, the dot matrix display and round controls.
 
-private val ChromeLine = Brush.horizontalGradient(
+internal val ChromeLine = Brush.horizontalGradient(
     0f to Color(0xFF75797C),
     0.22f to Color(0xFFE9EBEC),
     0.5f to Color(0xFFA2A6A9),
@@ -878,7 +878,7 @@ internal fun DisplayText(text: String, size: Float) = Text(text, style = display
 // Round controls
 
 /** The knurled silver ring around a knob, with the black gap inside it. */
-private fun DrawScope.drawKnobRing(radius: Float) {
+internal fun DrawScope.drawKnobRing(radius: Float) {
     for (index in 1..4) {
         drawCircle(Color.Black.copy(alpha = 0.16f), radius + index.dp.toPx() * 0.6f, center + Offset(0f, (index * 1.8f).dp.toPx()))
     }
@@ -926,7 +926,7 @@ private fun DrawScope.innerShadow(opening: Path, center: Offset, radius: Float) 
 }
 
 /** The raised cap of a knob. Held in, it is dark and shaded by the edge around it, like a pressed key. */
-private fun DrawScope.drawKnobCap(radius: Float, pressed: Boolean) {
+internal fun DrawScope.drawKnobCap(radius: Float, pressed: Boolean) {
     val top = center.y - radius
     val bottom = center.y + radius
     if (pressed) {
@@ -1024,7 +1024,7 @@ internal fun ControlBar(
 /** Slope of the upper and lower edges of the side keys. */
 private val SideKeySlope = 8.dp
 
-private val LeftKeyShape = GenericShape { size, _ ->
+internal val LeftKeyShape = GenericShape { size, _ ->
     val slope = size.height * 0.11f
     moveTo(0f, slope)
     lineTo(size.width, 0f)
@@ -1033,7 +1033,7 @@ private val LeftKeyShape = GenericShape { size, _ ->
     close()
 }
 
-private val RightKeyShape = GenericShape { size, _ ->
+internal val RightKeyShape = GenericShape { size, _ ->
     val slope = size.height * 0.11f
     moveTo(0f, 0f)
     lineTo(size.width, slope)
