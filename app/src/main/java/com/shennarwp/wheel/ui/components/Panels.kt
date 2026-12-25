@@ -30,6 +30,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -445,11 +446,15 @@ fun WheelTextField(
     modifier: Modifier = Modifier,
     placeholder: String = "",
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
     singleLine: Boolean = true,
+    showsLabel: Boolean = true,
 ) {
     Column(modifier) {
-        Caption(label)
-        Spacer(Modifier.height(6.dp))
+        if (showsLabel) {
+            Caption(label)
+            Spacer(Modifier.height(6.dp))
+        }
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
@@ -457,6 +462,7 @@ fun WheelTextField(
             textStyle = WheelType.Body.copy(color = WheelColors.Ink),
             cursorBrush = SolidColor(WheelColors.Accent),
             keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
             decorationBox = { field ->
                 Box(

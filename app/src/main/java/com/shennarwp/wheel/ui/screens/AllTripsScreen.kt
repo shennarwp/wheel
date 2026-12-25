@@ -1,5 +1,6 @@
 package com.shennarwp.wheel.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -22,6 +23,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,17 +38,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.search.TripMatch
+import com.shennarwp.wheel.core.search.TripSearch
 import com.shennarwp.wheel.core.stats.YearReview
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
@@ -66,6 +75,7 @@ import com.shennarwp.wheel.ui.components.SmallKeyText
 import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.WheelSheet
+import com.shennarwp.wheel.ui.components.WheelTextField
 import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.rowBackground
@@ -87,7 +97,9 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AllTripsScreen(
@@ -143,6 +155,8 @@ fun AllTripsScreen(
         onRestore = onRestore.takeIf { canRestore },
         reviewYear = YearReview.inSeason(today).takeIf { onYearReview != null },
         onYearReview = { onYearReview?.invoke(it) },
+        vehicles = vehicles,
+        loadPlaces = { runCatching { repository.placesOfTrips() }.getOrDefault(emptyMap()) },
     )
     editing?.let { trip ->
         EditTripSheet(
@@ -174,14 +188,21 @@ internal fun AllTripsContent(
     onRestore: (() -> Unit)? = null,
     reviewYear: Int? = null,
     onYearReview: (Int) -> Unit = {},
+    vehicles: List<Vehicle> = emptyList(),
+    loadPlaces: suspend () -> Map<String, List<String>> = { emptyMap() },
 ) {
     var deleting by remember { mutableStateOf<Trip?>(null) }
-    val review = remember(trips, reviewYear) {
-        reviewYear?.let { YearReview.of(it, trips.orEmpty()) }?.takeIf { it.trips.isNotEmpty() }
-    }
-    val months = remember(trips) { trips.orEmpty().groupBy(::tripMonth) }
     val scope = rememberCoroutineScope()
     val grid = rememberLazyGridState()
+    // Null while the search is closed.
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    var takesFocus by remember { mutableStateOf(false) }
+    val matches = rememberMatches(query, trips, vehicles, loadPlaces, onNewMatches = { grid.requestScrollToItem(0) })
+    val review = remember(trips, reviewYear, query == null) {
+        reviewYear?.takeIf { query == null }?.let { YearReview.of(it, trips.orEmpty()) }?.takeIf { it.trips.isNotEmpty() }
+    }
+    val months = remember(trips, matches) { (matches?.trips?.map { it.trip } ?: trips.orEmpty()).groupBy(::tripMonth) }
+    val reasons = remember(matches) { matches?.trips.orEmpty().associate { it.trip.id to it.reason } }
     var choosingMonth by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -193,9 +214,19 @@ internal fun AllTripsContent(
             .padding(horizontal = 20.dp),
     ) {
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
+            query?.let { text ->
+                SearchBar(text, { query = it }, onClose = { query = null }, takesFocus, onFocused = { takesFocus = false }, grid.isScrollInProgress)
+                return@Box
+            }
             val actions = @Composable {
-                if (onRestore != null || months.size > 1) {
+                if (onRestore != null || !trips.isNullOrEmpty()) {
                     IconKeyTray {
+                        if (!trips.isNullOrEmpty()) {
+                            IconKey(WheelIcons.Search, "Search trips", {
+                                takesFocus = true
+                                query = ""
+                            })
+                        }
                         if (months.size > 1) IconKey(WheelIcons.Calendar, "Go to month", { choosingMonth = true })
                         if (onRestore != null) IconKey(WheelIcons.Undo, "Restore trips", onRestore)
                     }
@@ -205,6 +236,7 @@ internal fun AllTripsContent(
         }
         error?.let { Caption(it, Modifier.padding(vertical = 6.dp), WheelColors.RedInk) }
         if (trips != null && trips.isEmpty()) Caption("No trips yet.", Modifier.padding(top = 12.dp))
+        if (matches != null && matches.isReady && matches.trips.isEmpty() && !trips.isNullOrEmpty()) Caption("No trips match this search.", Modifier.padding(top = 12.dp))
         // The list of the W220 is on a screen, which this row is not a part of.
         val reviewInList = review != null && !ClusterStyle.isW220
         if (review != null && !reviewInList) YearReviewRow(review) { onYearReview(review.year) }
@@ -244,6 +276,7 @@ internal fun AllTripsContent(
                                 modifier = rowModifier,
                                 divider = index / columns < monthTrips.lastIndex / columns,
                                 isFirst = index == 0 && month == months.keys.first(),
+                                note = reasons[trip.id],
                             )
                         }
                     }
@@ -280,6 +313,75 @@ internal fun AllTripsContent(
             },
             onDismiss = { deleting = null },
         )
+    }
+}
+
+/** Until it [isReady], a search that was open before has no [trips] yet. */
+private class Matches(val trips: List<TripMatch>, val isReady: Boolean = true)
+
+/** The trips that [query] finds, or null if it is empty. */
+@Composable
+private fun rememberMatches(
+    query: String?,
+    trips: List<Trip>?,
+    vehicles: List<Vehicle>,
+    loadPlaces: suspend () -> Map<String, List<String>>,
+    onNewMatches: () -> Unit,
+): Matches? {
+    val isOpen = query != null
+    val search by produceState<TripSearch?>(null, trips, vehicles, isOpen) {
+        value = if (!isOpen || trips == null) null else withContext(Dispatchers.Default) { TripSearch(trips, vehicles, loadPlaces(), titleOf = ::tripTitle) }
+    }
+    val text = query.orEmpty().trim()
+    // Coming back from a trip, the list waits for its matches instead of showing all trips. It keeps its place then.
+    var found by remember { mutableStateOf(if (text.isEmpty()) null else Matches(emptyList(), isReady = false)) }
+    var foundText by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(search, text) {
+        val current = search
+        found = when {
+            text.isEmpty() -> null
+            current == null -> return@LaunchedEffect
+            else -> Matches(withContext(Dispatchers.Default) { current.find(text) })
+        }
+        if (foundText != text) {
+            foundText = text
+            onNewMatches()
+        }
+    }
+    return if (text.isEmpty()) null else found
+}
+
+/** Takes the place of the title while searching. */
+@Composable
+private fun SearchBar(
+    text: String,
+    onText: (String) -> Unit,
+    onClose: () -> Unit,
+    takesFocus: Boolean,
+    onFocused: () -> Unit,
+    isScrolling: Boolean,
+) {
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    BackHandler(onBack = onClose)
+    LaunchedEffect(Unit) {
+        if (takesFocus) focus.requestFocus()
+        onFocused()
+    }
+    // The keyboard would cover the trips.
+    LaunchedEffect(isScrolling) { if (isScrolling) focusManager.clearFocus() }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        WheelTextField(
+            "Search trips",
+            text,
+            onText,
+            Modifier.weight(1f).focusRequester(focus),
+            placeholder = "Place, note, car or date",
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+            showsLabel = false,
+        )
+        IconKeyTray { IconKey(WheelIcons.Close, "Close search", onClose) }
     }
 }
 

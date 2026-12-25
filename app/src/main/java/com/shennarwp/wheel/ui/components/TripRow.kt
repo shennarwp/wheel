@@ -94,7 +94,7 @@ private fun Modifier.highlighted(tripId: String): Modifier {
 /** Trips are cards of their own in the modern designs. */
 private val TripShape = RoundedCornerShape(18.dp)
 
-/** A trip in a list. In the W220 design, the first row carries the cursor of a menu. */
+/** A trip in a list, with a [note] below its date. In the W220 design, the first row carries the cursor of a menu. */
 @Composable
 fun TripRow(
     trip: Trip,
@@ -105,6 +105,7 @@ fun TripRow(
     divider: Boolean = true,
     background: Color? = null,
     isFirst: Boolean = false,
+    note: String? = null,
 ) {
     val route by produceState(trip.segments, trip) {
         value = trip.segments.ifEmpty { runCatching { loadRoute(trip.id) }.getOrDefault(emptyList()) }
@@ -116,9 +117,10 @@ fun TripRow(
             Alignment.CenterVertically,
         ) {
             RouteThumbnail(route)
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(vertical = if (note != null && !ClusterStyle.isW220) 7.dp else 0.dp)) {
                 Text(tripTitle(trip), style = WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Caption(date)
+                if (note != null) RowNote(note)
             }
             DistanceDrums(trip.stats?.distanceMeters ?: 0.0, digits = 4, size = DrumSize.Small)
             if (!hasNarrowColumns()) Icon(WheelIcons.Chevron, contentDescription = null, Modifier.size(18.dp), WheelColors.Muted)
@@ -146,9 +148,10 @@ fun TripRow(
         ) {
             MenuCursor(isFirst)
             RouteThumbnail(route)
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(vertical = if (note != null && !ClusterStyle.isW220) 7.dp else 0.dp)) {
                 Text(tripTitle(trip), style = WheelType.BodyBold.onSurface(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Caption(date, color = if (isFirst) Color(0xFFDDEBF2) else ScreenColors.Muted)
+                if (note != null) RowNote(note, if (isFirst) Color.White else ScreenColors.Ink)
             }
             Text(formatDistance(trip.stats?.distanceMeters ?: 0.0), style = WheelType.BodyBold.onSurface(), maxLines = 1)
         }
@@ -172,13 +175,18 @@ fun TripRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RouteThumbnail(route)
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(vertical = if (note != null && !ClusterStyle.isW220) 7.dp else 0.dp)) {
             Text(tripTitle(trip), style = WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Caption(date)
+            if (note != null) RowNote(note)
         }
         DistanceDrums(trip.stats?.distanceMeters ?: 0.0, digits = 4, size = DrumSize.Small)
     }
 }
+
+@Composable
+private fun RowNote(text: String, color: Color = WheelColors.Ink) =
+    Text(text, style = WheelType.Caption, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 /** The background of a list whose rows can be swiped, and of the rows, so that they match. */
 @Composable

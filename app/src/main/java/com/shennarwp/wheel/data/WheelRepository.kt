@@ -12,6 +12,7 @@ import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.model.at
 import com.shennarwp.wheel.core.overspeed.LiveSpeedLimit
 import com.shennarwp.wheel.core.overspeed.OverspeedAnalyzer
 import com.shennarwp.wheel.core.overspeed.RoadSpeedIndex
@@ -241,6 +242,13 @@ class WheelRepository(
     }
 
     suspend fun deletePlace(id: String) = changePlaces { places -> places.filterNot { it.id == id } }
+
+    /** The names of the user's own places that trips start or end at, by the id of the trip. */
+    suspend fun placesOfTrips(): Map<String, List<String>> = withContext(Dispatchers.IO) {
+        val places = loadSettings().places
+        if (places.isEmpty()) return@withContext emptyMap()
+        store.loadTripEnds().mapValues { (_, ends) -> ends.toList().mapNotNull { places.at(it)?.name }.distinct() }
+    }
 
     /** Trips that are named after their route follow the change. Names that the user typed stay. */
     private suspend fun changePlaces(change: (List<NamedPlace>) -> List<NamedPlace>) = withContext(settingsDispatcher) {
