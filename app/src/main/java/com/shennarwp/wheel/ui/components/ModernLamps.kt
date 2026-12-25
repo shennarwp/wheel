@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -23,7 +24,7 @@ internal fun ModernLamps(
     raised: Boolean = false,
 ) {
     val labels = remember { TellTaleLabels() }
-    Row(Modifier.fillMaxWidth(), arrangement) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), arrangement) {
         tellTales.forEachIndexed { index, tellTale ->
             val (ink, spot) = when (tellTale.light ?: return@forEachIndexed) {
                 TellTaleLight.Red -> ModernColors.RedLamp

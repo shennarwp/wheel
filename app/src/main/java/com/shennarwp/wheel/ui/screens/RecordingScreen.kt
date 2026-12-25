@@ -142,6 +142,8 @@ import kotlinx.coroutines.withContext
 
 private const val GPS_TIMEOUT_MS = 10_000L
 private const val NEW_RECORDING_MS = 3_000L
+private const val LAMPS_OUT_MS = 250L
+private const val LAMPS_LIT_MS = 1_200L
 
 /** How much light the page loses at night. It can only get darker than the phone's own brightness, never brighter. */
 private val nightShade get() = if (ClusterStyle.isLight) 0.6f else 0.4f
@@ -222,6 +224,33 @@ private fun rememberSpeedLimit(repository: WheelRepository, status: RecordingSta
         }
     }
     return limit
+}
+
+/** The lamps are all out for a moment and then all lit, as when the key is turned in a car. */
+private enum class LampCheck { Out, Lit }
+
+/** The phase of the lamp check after a recording starts while this page is open, otherwise null. A rotation doesn't repeat it. */
+@Composable
+private fun rememberLampCheck(startedAtUtcMs: Long?): LampCheck? {
+    var checkedFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    var isLit by remember(startedAtUtcMs) { mutableStateOf(false) }
+    // Known at once, so that the lamps don't flash up before the check.
+    val isNew = remember(startedAtUtcMs) {
+        startedAtUtcMs != null && System.currentTimeMillis() - startedAtUtcMs < NEW_RECORDING_MS && ValueAnimator.areAnimatorsEnabled()
+    }
+    LaunchedEffect(startedAtUtcMs) {
+        if (isNew && startedAtUtcMs != checkedFor) {
+            delay(LAMPS_OUT_MS)
+            isLit = true
+            delay(LAMPS_LIT_MS)
+        }
+        checkedFor = startedAtUtcMs
+    }
+    return when {
+        !isNew || startedAtUtcMs == checkedFor -> null
+        isLit -> LampCheck.Lit
+        else -> LampCheck.Out
+    }
 }
 
 /** What the vehicle and settings contribute to the dials. */
@@ -326,6 +355,7 @@ internal fun RecordingContent(
     CompositionLocalProvider(
         LocalBacklight provides backlight,
         LocalIsDark provides isDark,
+        LocalLampCheck provides rememberLampCheck(status.startedAtUtcMs),
         LocalNeedleSweep provides rememberNeedleSweep(status.startedAtUtcMs),
     ) {
         Box(
@@ -754,6 +784,8 @@ private fun triggerTellTale(source: TriggerSource?): Pair<String, ImageVector> {
 /** Whether the sun is down, for the low beam lamp. */
 private val LocalIsDark = compositionLocalOf { false }
 
+private val LocalLampCheck = compositionLocalOf<LampCheck?> { null }
+
 private fun recordingLabel(status: RecordingStatus) = if (status.isFinalizing) "Saving" else "Recording"
 
 private fun gpsLabel(hasGps: Boolean) = if (hasGps) "GPS" else "No GPS"
@@ -768,19 +800,26 @@ internal fun statusTellTales(status: RecordingStatus, hasGps: Boolean): StatusTe
         ClusterStyle.isW220 -> WheelIcons.LowBeamWide
         else -> WheelIcons.LowBeamLamp
     }
+    val check = LocalLampCheck.current
+    // In the check, each lamp shows the colour of its warning.
+    fun light(usual: TellTaleLight?, warning: TellTaleLight) = when (check) {
+        LampCheck.Out -> null
+        LampCheck.Lit -> warning
+        null -> usual
+    }
     val gpsLight = when {
         !hasGps -> TellTaleLight.Amber
         w201 -> TellTaleLight.Green
         else -> TellTaleLight.Neutral
     }
     return StatusTellTales(
-        recording = TellTale(recordingLabel(status), WheelIcons.RecordLamp, TellTaleLight.Red),
-        gps = TellTale(gpsLabel(hasGps), WheelIcons.Gps, gpsLight),
-        start = TellTale(start, icon, TellTaleLight.Neutral),
+        recording = TellTale(recordingLabel(status), WheelIcons.RecordLamp, light(TellTaleLight.Red, TellTaleLight.Red)),
+        gps = TellTale(gpsLabel(hasGps), WheelIcons.Gps, light(gpsLight, TellTaleLight.Amber)),
+        start = TellTale(start, icon, light(TellTaleLight.Neutral, TellTaleLight.Neutral)),
         lowBeam = TellTale(
             "Low beam",
             lowBeamIcon,
-            TellTaleLight.Green.takeIf { isDark },
+            light(TellTaleLight.Green.takeIf { isDark }, TellTaleLight.Green),
             if (isDark) "On" else "Off",
         ),
     )
