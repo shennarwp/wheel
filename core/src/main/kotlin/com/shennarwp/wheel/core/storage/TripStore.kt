@@ -517,9 +517,9 @@ class TripStore(
         // Photos live outside the database, so they only change once its transaction has succeeded.
         return when (mode) {
             BackupImportMode.MERGE -> {
-                val existingIds = loadVehicles().map { it.id }.toSet()
                 importBackupMerge(importedTrips, importedVehicles, importedSettings).also {
-                    writeImportedPhotos(photos - existingIds)
+                    // A vehicle that is already here keeps its own photo, but gets one if it has none.
+                    writeImportedPhotos(photos.filterKeys { vehiclePhoto(it) == null })
                 }
             }
 

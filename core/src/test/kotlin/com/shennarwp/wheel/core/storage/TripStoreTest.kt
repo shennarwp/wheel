@@ -457,6 +457,24 @@ class TripStoreTest {
     }
 
     @Test
+    fun mergeOnlyFillsInMissingVehiclePhotos() {
+        val source = newStore("photo-merge-source")
+        val vehicles = listOf(Vehicle(id = "bare"), Vehicle(id = "pictured"))
+        source.saveVehicles(vehicles)
+        vehicles.forEach { source.saveVehiclePhoto(it.id, byteArrayOf(1, 2, 3)) }
+        val zip = File(temp.root, "photos-merge.zip")
+        source.exportBackup(zip)
+
+        val target = newStore("photo-merge-target")
+        target.saveVehicles(vehicles)
+        target.saveVehiclePhoto("pictured", byteArrayOf(9))
+        target.importBackup(zip, BackupImportMode.MERGE)
+
+        assertEquals(listOf<Byte>(1, 2, 3), target.vehiclePhoto("bare")?.readBytes()?.toList())
+        assertEquals(listOf<Byte>(9), target.vehiclePhoto("pictured")?.readBytes()?.toList())
+    }
+
+    @Test
     fun vehiclePhotoRejectsUnsafeIds() {
         val store = newStore("photo-unsafe")
         assertFailsWith<WheelFormatException> { store.saveVehiclePhoto("../settings", byteArrayOf(1)) }
