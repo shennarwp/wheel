@@ -9,7 +9,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
@@ -42,8 +44,10 @@ import com.shennarwp.wheel.ui.components.ChromeLine
 import com.shennarwp.wheel.ui.components.GlassFrame
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.LargeKeyText
+import com.shennarwp.wheel.ui.components.LeftKeyShape
 import com.shennarwp.wheel.ui.components.ModernKeyText
 import com.shennarwp.wheel.ui.components.NeedleRed
+import com.shennarwp.wheel.ui.components.RightKeyShape
 import com.shennarwp.wheel.ui.components.drawKeyFace
 import com.shennarwp.wheel.ui.components.drawKeyGap
 import com.shennarwp.wheel.ui.components.drawKnobCap
@@ -153,6 +157,16 @@ private class WidgetPainter(
     private val knobColor get() = if (state.isActive) WheelColors.Red else WheelColors.Accent
 
     private fun knob(key: DpRect) {
+        // The keys beside the knob are only there for the look, as on the home page.
+        val right = with(draw) { size.width.toDp() } - Margin
+        val side = key.left - Margin
+        if (side >= 14.dp) {
+            val height = key.height * 0.71f
+            val top = key.top + (key.height - height) / 2
+            val middle = key.left + key.width / 2
+            sideKey(DpRect(Margin, top, middle, top + height), LeftKeyShape, WheelIcons.PreviousTrack, side, isLeft = true)
+            sideKey(DpRect(middle, top, right, top + height), RightKeyShape, WheelIcons.NextTrack, side, isLeft = false)
+        }
         inside(key) {
             val radius = size.minDimension / 2f
             drawKnobRing(radius)
@@ -170,6 +184,19 @@ private class WidgetPainter(
             val y = (key.top + key.height / 2).toPx() - height / 2f
             icon(if (state.isActive) WheelIcons.Stop else WheelIcons.Play, knobColor.copy(alpha = dim), x - sign / 2f, y, sign)
             if (fits) show(name, WheelColors.Ink.copy(alpha = dim), x - name.size.width / 2f, y + sign + gap)
+        }
+    }
+
+    private fun sideKey(area: DpRect, shape: Shape, sign: ImageVector, visible: Dp, isLeft: Boolean) {
+        inside(area) {
+            shaped(shape) { drawKeyFace(KeyTone.Neutral, pressed = false) }
+            (shape.createOutline(size, layoutDirection, this) as? Outline.Generic)?.let { drawPath(it.path, ChromeLine, style = Stroke(1.8.dp.toPx())) }
+        }
+        if (visible < 32.dp) return
+        with(draw) {
+            val side = minOf(26.dp, visible * 0.6f)
+            val x = if (isLeft) area.left + (visible - side) / 2 else area.right - (visible + side) / 2
+            icon(sign, WheelColors.Ink, x.toPx(), (area.top + (area.height - side) / 2).toPx(), side.toPx())
         }
     }
 
@@ -250,6 +277,15 @@ private class WidgetPainter(
 }
 
 private fun DpRect.inset(by: Dp) = DpRect(left + by, top + by, right - by, bottom - by)
+
+private fun DrawScope.shaped(shape: Shape, block: DrawScope.() -> Unit) {
+    val path = when (val outline = shape.createOutline(size, layoutDirection, this)) {
+        is Outline.Generic -> outline.path
+        is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+        is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+    }
+    clipPath(path) { block() }
+}
 
 private fun DrawScope.rounded(corner: Dp, block: DrawScope.() -> Unit) {
     val path = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(corner.toPx()))) }
