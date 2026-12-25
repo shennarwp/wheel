@@ -1024,7 +1024,7 @@ internal fun ControlBar(
 /** Slope of the upper and lower edges of the side keys. */
 private val SideKeySlope = 8.dp
 
-internal val LeftKeyShape = GenericShape { size, _ ->
+private val LeftKeyShape = GenericShape { size, _ ->
     val slope = size.height * 0.11f
     moveTo(0f, slope)
     lineTo(size.width, 0f)
@@ -1033,7 +1033,7 @@ internal val LeftKeyShape = GenericShape { size, _ ->
     close()
 }
 
-internal val RightKeyShape = GenericShape { size, _ ->
+private val RightKeyShape = GenericShape { size, _ ->
     val slope = size.height * 0.11f
     moveTo(0f, 0f)
     lineTo(size.width, slope)

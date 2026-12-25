@@ -1219,7 +1219,7 @@ internal fun Modifier.woodRail(): Modifier {
     }
 }
 
-internal fun DrawScope.drawWood(wood: ImageBitmap, area: Size, rail: Boolean = false) {
+private fun DrawScope.drawWood(wood: ImageBitmap, area: Size, rail: Boolean = false) {
     val line = 1.dp.toPx()
     val shadow = 14.dp.toPx()
     if (rail) {

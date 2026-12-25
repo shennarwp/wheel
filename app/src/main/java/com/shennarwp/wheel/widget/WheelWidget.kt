@@ -21,7 +21,6 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
@@ -36,10 +35,6 @@ import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.ui.theme.ClusterStyle
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -51,23 +46,16 @@ import kotlinx.coroutines.flow.first
 internal data class WidgetState(
     val isRecording: Boolean = false,
     val isSaving: Boolean = false,
-    val startedAtUtcMs: Long? = null,
     val design: ClusterDesign = ClusterDesign.W201,
 ) {
     /** Whether the key is the one that stops a trip. */
     val isActive: Boolean get() = isRecording || isSaving
-
-    /** The time when the trip started, while it is recorded. */
-    val since: String?
-        get() = startedAtUtcMs?.takeIf { isRecording }?.let { TimeFormat.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())) }
 }
-
-private val TimeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
 /** Changes with the design, and when a recording starts, stops or is saved, but not with every GPS fix. */
 private val widgetStates: Flow<WidgetState> =
     combine(RecordingController.status, ClusterStyle.designs.filterNotNull()) { status, design ->
-        WidgetState(status.isRecording, status.isFinalizing, status.startedAtUtcMs, design)
+        WidgetState(status.isRecording, status.isFinalizing, design)
     }.distinctUntilChanged()
 
 class WheelWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -106,16 +94,17 @@ internal fun WheelWidgetContent(state: WidgetState) {
     val context = LocalContext.current
     val size = LocalSize.current
     val picture = remember(state, size) { widgetPicture(context, state, size) }
-    val key = widgetLayout(state, size).key
+    val key = widgetKey(state, size)
     val (label, action) = when {
         state.isSaving -> "Saving trip" to GlanceModifier
         state.isRecording -> "Stop trip" to GlanceModifier.clickable(actionRunCallback<WidgetStopCallback>())
         else -> "Start trip" to GlanceModifier.clickable(actionRunCallback<WidgetStartCallback>())
     }
-    Box(GlanceModifier.fillMaxSize().appWidgetBackground()) {
+    // Without a background of its own, only the key shows on the home screen.
+    Box(GlanceModifier.fillMaxSize()) {
         Image(
             ImageProvider(picture),
-            contentDescription = state.since?.let { "Wheel, recording since $it" } ?: "Wheel",
+            contentDescription = null,
             modifier = GlanceModifier.fillMaxSize(),
             contentScale = ContentScale.FillBounds,
         )
