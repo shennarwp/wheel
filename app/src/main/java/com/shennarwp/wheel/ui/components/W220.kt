@@ -7,7 +7,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -585,10 +584,6 @@ private val DriveDial = SegmentDial(195f, 262f, 142f, 8f, 104.4f, needleStart = 
 /** The height of the speedometer below its hood in design units, without the gauges. */
 internal const val SPEEDOMETER_UNITS = 386f
 
-/** The middle of the lamps in the free corners below the ends of the scale. */
-internal const val SPEEDOMETER_LAMPS_X = 142f
-internal const val SPEEDOMETER_LAMPS_Y = 340f
-
 /** The space that the two gauges need below the speedometer. */
 private const val GAUGE_UNITS = 250f
 
@@ -878,7 +873,12 @@ internal fun Modifier.bezel(): Modifier = drawBehind {
     drawFrame(Offset.Zero, size, bezelFace(0f, size.height), Color(0xFF414345))
 }.padding(BezelPadding)
 
-/** A flat black panel with a fine edge, for lamps and gauges. */
+/** The black panel behind lamps. */
+internal fun Modifier.lampPanel(): Modifier = drawBehind {
+    drawFrame(Offset.Zero, size, Brush.verticalGradient(listOf(Color(0xFF040404), Color(0xFF101011))), Color(0xFF38393A))
+}
+
+/** A flat black panel with a fine edge, for gauges. */
 internal fun Modifier.blackPanel(): Modifier = drawBehind {
     drawFrame(Offset.Zero, size, SolidColor(Color(0xFF080808)), Color(0xFF38393A))
 }
@@ -1422,39 +1422,34 @@ internal fun InstrumentScope.arrowKeys(width: Float, height: Float, text: String
     arrow(width * 0.73f, up = true, Color(0xFFFF5A44).copy(alpha = if (canRaise) 1f else 0.3f))
 }
 
-/** A dial with a lamp on each side. [x] and [y] are how far the middle of their symbols lies from the middle and the top, in design units. */
-@Composable
-internal fun WithHoodLamps(units: Float, x: Float, y: Float, lamps: List<HoodLamp>, modifier: Modifier, dial: @Composable (Modifier) -> Unit) {
-    BoxWithConstraints(modifier) {
-        dial(Modifier.matchParentSize())
-        val unit = minOf(maxWidth / HOOD_WIDTH, maxHeight / units)
-        // As in HoodPanel, a dial in a higher free-standing hood stands a little lower.
-        val drop = if (isLandscape()) (maxHeight - unit * units) * 0.4f else 0.dp
-        lamps.forEachIndexed { index, lamp ->
-            val middle = maxWidth / 2 + unit * (if (index == 0) -x else x)
-            Box(Modifier.offset(middle - LampWidth / 2, drop + unit * y - 12.dp).width(LampWidth), contentAlignment = Alignment.TopCenter) {
-                CornerLamp(lamp)
-            }
-        }
-    }
-}
-
-private val LampWidth = 90.dp
-
-internal class HoodLamp(val label: String, val icon: ImageVector, val color: Color)
-
-/** The height of each dial under its hood in design units, and of the middle of the lamps beside it. */
+/** The height of each dial under its hood in design units. */
 internal const val DRIVE_UNITS = SPEEDOMETER_UNITS + GAUGE_UNITS
 internal const val COMPACT_UNITS = 196f
 
+/** The lamps in the free corners below the ends of the scale. */
+internal fun driveLamps(lamps: StatusTellTales) = listOf(
+    DialLamp(lamps.recording, 53f, 361f, 27f),
+    DialLamp(lamps.start, 103f, 361f, 27f),
+    DialLamp(lamps.lowBeam, 287f, 361f, 27f),
+    DialLamp(lamps.gps, 337f, 361f, 27f),
+)
+
+/** The lamps on both sides of the low speedometer. */
+internal fun compactLamps(lamps: StatusTellTales) = listOf(
+    DialLamp(lamps.recording, 44f, 117f, 27f),
+    DialLamp(lamps.start, 44f, 163f, 27f, labelAbove = true),
+    DialLamp(lamps.gps, 346f, 117f, 27f),
+    DialLamp(lamps.lowBeam, 346f, 163f, 27f, labelAbove = true),
+)
+
+/** A dial of [units] under its hood, with [lamps] beside it. */
 @Composable
-private fun CornerLamp(lamp: HoodLamp) {
-    Column(
-        Modifier.semantics(mergeDescendants = true) {},
-        Arrangement.spacedBy(4.dp),
-        Alignment.CenterHorizontally,
-    ) {
-        Icon(lamp.icon, contentDescription = null, Modifier.size(24.dp), lamp.color)
-        Text(lamp.label, style = WheelType.Lamp.copy(fontWeight = FontWeight.Medium), color = lamp.color, maxLines = 1)
+internal fun WithHoodLamps(units: Float, lamps: List<DialLamp>, modifier: Modifier, dial: @Composable () -> Unit) {
+    // As in HoodPanel, a dial in a higher free-standing hood stands a little lower.
+    val drop = if (isLandscape()) 0.4f else 0f
+    val place = { size: Size ->
+        val unit = minOf(size.width / HOOD_WIDTH, size.height / units)
+        DialPlace(unit, Offset((size.width - HOOD_WIDTH * unit) / 2, (size.height - units * unit) * drop))
     }
+    WithLamps(lamps, place, modifier, smallestSymbol = 23.dp, smallestKey = 34.dp, dial = dial)
 }

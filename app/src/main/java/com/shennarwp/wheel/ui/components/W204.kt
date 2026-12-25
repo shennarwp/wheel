@@ -559,7 +559,6 @@ internal fun W204Speedometer(
     tripMeters: Double,
     odometerKm: Double?,
     thresholdsKmh: List<Double>,
-    note: String?,
     limitKmh: Int?,
     description: String,
     modifier: Modifier,
@@ -574,23 +573,12 @@ internal fun W204Speedometer(
     val speed = speedKmh.roundToInt().toString()
     W204Dial(374f, description, modifier, face) {
         displayNeedle(187f, needle.value)
-        still(trip, speed, odometerKm?.toLong(), note) {
+        still(trip, speed, odometerKm?.toLong()) {
             display(187f) {
                 displayText(trip, 187f, 123f, 19f)
                 displayText(speed, 187f, 197.4f, 76f)
                 displayRule(187f, 211.9f)
                 if (odometerKm != null) displayText("${odometerKm.toLong()} km", 187f, 230.6f, 17f)
-                if (note != null) {
-                    val top = if (odometerKm != null) 236f else 226f
-                    val half = 6f + note.length * 3.8f
-                    displayText(note, 187f, top + 15f, 15f)
-                    draw.drawRect(
-                        DisplayInk,
-                        Offset((187f - half) * unit, top * unit),
-                        Size(half * 2 * unit, 19f * unit),
-                        style = Stroke(1.1f * unit),
-                    )
-                }
             }
         }
     }
@@ -866,7 +854,7 @@ internal fun OdometerReadout(km: Long, loggedMeters: Double, trips: String, modi
     }
 }
 
-/** A black field on the live map that holds a lamp or a value. */
+/** A black field on the live map that holds a value. */
 @Composable
 internal fun MapField(content: @Composable () -> Unit) {
     Column(

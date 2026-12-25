@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -682,14 +683,37 @@ private fun LinedUnit(unit: String, color: Color, solidFrom: Float, style: TextS
     }
 }
 
-/** The speed at the top of the recording page, between [left] and [right]. */
+/**
+ * The speed at the top of the recording page with the lamps around it. In a [compact] header all are beside the speed.
+ * The low beam has its place near the dial otherwise.
+ */
 @Composable
-internal fun SpeedHeader(speedKmh: Double, left: @Composable () -> Unit, right: @Composable () -> Unit, compact: Boolean = false) {
+internal fun SpeedHeader(speedKmh: Double, lamps: StatusTellTales?, compact: Boolean, back: @Composable () -> Unit) {
+    val labels = remember { TellTaleLabels() }
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { left() }
-            WideFigure(speedKmh.roundToInt().toString(), if (compact) 50f else 66f, Modifier.clearAndSetSemantics {})
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { right() }
+        Box(Modifier.fillMaxWidth()) {
+            // The recording lamp lies closely above the figures.
+            val top = if (compact) 0.dp else 21.dp
+            WideFigure(
+                speedKmh.roundToInt().toString(),
+                if (compact) 50f else 54f,
+                Modifier.align(Alignment.Center).padding(top = top).clearAndSetSemantics {},
+            )
+            if (lamps == null) {
+                Box(Modifier.align(Alignment.CenterStart)) { back() }
+            } else {
+                val shown = if (compact) {
+                    listOf(lamps.recording to -124, lamps.gps to -82, lamps.start to 82, lamps.lowBeam to 124)
+                } else {
+                    listOf(lamps.gps to -96, lamps.start to 96)
+                }
+                shown.forEachIndexed { index, (lamp, x) ->
+                    W206Lamp(lamp, index, labels, Modifier.align(Alignment.Center).padding(top = top).offset(x = x.dp).size(42.dp, 44.dp))
+                }
+                if (!compact) {
+                    W206Lamp(lamps.recording, shown.size, labels, Modifier.align(Alignment.TopCenter).size(48.dp, 30.dp), size = 25.dp)
+                }
+            }
         }
         LinedUnit("km/h", PaleBlue, 0.6f, TextStyle(fontFamily = FigureFont, fontSize = 14.sp, lineHeight = 16.sp, color = WheelColors.Ink))
     }

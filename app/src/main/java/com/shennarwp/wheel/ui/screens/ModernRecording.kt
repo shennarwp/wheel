@@ -26,13 +26,12 @@ import androidx.compose.ui.unit.sp
 import com.shennarwp.wheel.recording.RecordingStatus
 import com.shennarwp.wheel.ui.components.BackKey
 import com.shennarwp.wheel.ui.components.Caption
-import com.shennarwp.wheel.ui.components.Chip
-import com.shennarwp.wheel.ui.components.ChipRow
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LiveMap
 import com.shennarwp.wheel.ui.components.ModernCompactSpeedometer
 import com.shennarwp.wheel.ui.components.ModernKeyText
+import com.shennarwp.wheel.ui.components.ModernLamps
 import com.shennarwp.wheel.ui.components.ModernLimitSign
 import com.shennarwp.wheel.ui.components.ModernSpeedometer
 import com.shennarwp.wheel.ui.components.RingCard
@@ -45,7 +44,6 @@ import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.raised
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
-import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -71,9 +69,16 @@ internal fun ModernRecordingPage(
     onBack: () -> Unit,
 ) {
     val speedKmh = if (hasGps) status.liveSpeedKmh else 0.0
+    val landscape = isLandscape()
     val header = @Composable {
         Column {
-            if (status.isRecording) StatusChips(status, hasGps) else BackKey(onBack)
+            if (status.isRecording) {
+                with(statusTellTales(status, hasGps)) {
+                    ModernLamps(listOf(recording, gps, start, lowBeam), raised = showsMap && !landscape)
+                }
+            } else {
+                BackKey(onBack)
+            }
             message?.let { Caption(it, Modifier.padding(top = 8.dp), WheelColors.RedInk) }
         }
     }
@@ -81,7 +86,7 @@ internal fun ModernRecordingPage(
     val footer = @Composable { ModernFooter(status, showsMap, onToggleMap, onStart, onStop) }
 
     Box(Modifier.fillMaxSize().pageBackground()) {
-        if (isLandscape()) {
+        if (landscape) {
             Row(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 if (showsMap) {
                     LiveMap(status.liveTrack, Modifier.weight(1f).fillMaxHeight(), Modifier.padding(end = 16.dp, bottom = 40.dp))
@@ -122,7 +127,7 @@ internal fun ModernRecordingPage(
                 ) {
                     header()
                     // On low screens, the dial leaves room for the figures below it.
-                    val largest = (LocalConfiguration.current.screenHeightDp.dp - 420.dp).coerceIn(200.dp, 380.dp)
+                    val largest = (LocalConfiguration.current.screenHeightDp.dp - 428.dp).coerceIn(200.dp, 380.dp)
                     Box(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
                         dial(Modifier.widthIn(max = largest).fillMaxWidth())
                     }
@@ -132,22 +137,6 @@ internal fun ModernRecordingPage(
             }
         }
     }
-}
-
-@Composable
-private fun StatusChips(status: RecordingStatus, hasGps: Boolean) {
-    val (trigger, icon) = triggerLabel(status.triggerSource)
-    ChipRow(
-        listOf(
-            Chip(recordingLabel(status), null, WheelColors.Accent, ModernColors.Tonal),
-            if (hasGps) {
-                Chip(gpsLabel(true), WheelIcons.Gps, WheelColors.Green, WheelColors.GreenDim)
-            } else {
-                Chip(gpsLabel(false), WheelIcons.Gps, WheelColors.Warning, WheelColors.WarningDim)
-            },
-            Chip(trigger, icon, WheelColors.Ink, WheelColors.Track),
-        ),
-    )
 }
 
 /** The distances, the GPS accuracy and the time below the large dial. */
@@ -212,7 +201,7 @@ private fun ModernFooter(status: RecordingStatus, showsMap: Boolean, onToggleMap
             return@Row
         }
         LabelKey(
-            if (hasNarrowColumns()) { if (showsMap) "Dials" else "Map" } else if (showsMap) "Show dials" else "Show map",
+            if (hasNarrowColumns() || LocalConfiguration.current.screenWidthDp < 350) { if (showsMap) "Dials" else "Map" } else if (showsMap) "Show dials" else "Show map",
             onToggleMap,
             Modifier.weight(1f),
             if (showsMap) WheelIcons.Dial else WheelIcons.Map,

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -34,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -54,7 +56,6 @@ import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,16 +81,12 @@ import com.shennarwp.wheel.ui.components.DrumSize
 import com.shennarwp.wheel.ui.components.ElapsedDial
 import com.shennarwp.wheel.ui.components.ElevationDial
 import com.shennarwp.wheel.ui.components.FigureStack
-import com.shennarwp.wheel.ui.components.HoodLamp
 import com.shennarwp.wheel.ui.components.Key
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
-import com.shennarwp.wheel.ui.components.Lamp
 import com.shennarwp.wheel.ui.components.LampKey
-import com.shennarwp.wheel.ui.components.LampStrip
-import com.shennarwp.wheel.ui.components.LampTone
 import com.shennarwp.wheel.ui.components.LargeKeyText
 import com.shennarwp.wheel.ui.components.LimitSign
 import com.shennarwp.wheel.ui.components.LiveMap
@@ -98,8 +95,6 @@ import com.shennarwp.wheel.ui.components.LocalNeedleSweep
 import com.shennarwp.wheel.ui.components.MapBar
 import com.shennarwp.wheel.ui.components.MapField
 import com.shennarwp.wheel.ui.components.NEEDLE_SWEEP_MS
-import com.shennarwp.wheel.ui.components.SPEEDOMETER_LAMPS_X
-import com.shennarwp.wheel.ui.components.SPEEDOMETER_LAMPS_Y
 import com.shennarwp.wheel.ui.components.SPEEDOMETER_UNITS
 import com.shennarwp.wheel.ui.components.SideAction
 import com.shennarwp.wheel.ui.components.SmallKeyText
@@ -107,14 +102,23 @@ import com.shennarwp.wheel.ui.components.SpeedHeader
 import com.shennarwp.wheel.ui.components.Speedometer
 import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.components.StopTriangle
+import com.shennarwp.wheel.ui.components.StatusTellTales
+import com.shennarwp.wheel.ui.components.TellTale
+import com.shennarwp.wheel.ui.components.TellTaleLabels
+import com.shennarwp.wheel.ui.components.TellTaleLight
+import com.shennarwp.wheel.ui.components.TellTaleStrip
 import com.shennarwp.wheel.ui.components.W204CompactSpeedometer
+import com.shennarwp.wheel.ui.components.W206Lamp
 import com.shennarwp.wheel.ui.components.W206SpeedDial
 import com.shennarwp.wheel.ui.components.W220CompactSpeedometer
 import com.shennarwp.wheel.ui.components.W220DrivePanel
 import com.shennarwp.wheel.ui.components.W220Gauges
 import com.shennarwp.wheel.ui.components.W220Speedometer
 import com.shennarwp.wheel.ui.components.WideFigure
+import com.shennarwp.wheel.ui.components.WithDialLamps
 import com.shennarwp.wheel.ui.components.WithHoodLamps
+import com.shennarwp.wheel.ui.components.compactLamps
+import com.shennarwp.wheel.ui.components.driveLamps
 import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.horizon
@@ -123,6 +127,8 @@ import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.woodConsole
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
+import com.shennarwp.wheel.ui.components.elevationLamps
+import com.shennarwp.wheel.ui.components.speedometerLamps
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
@@ -157,17 +163,16 @@ internal fun rememberElapsedSeconds(status: RecordingStatus): Long {
 
 /** Whether the sun is down where the phone is, checked every minute. Without a known position it counts as day. */
 @Composable
-private fun rememberIsNight(enabled: Boolean, status: RecordingStatus): Boolean {
+private fun rememberIsNight(status: RecordingStatus): Boolean {
     val context = LocalContext.current
     val livePosition by rememberUpdatedState(status.liveTrack.latest?.geoPoint)
-    val isNight by produceState(false, enabled) {
-        while (enabled) {
+    val isNight by produceState(false) {
+        while (true) {
             val position = livePosition ?: lastKnownPosition(context)
             if (position != null) value = Sun.isDown(System.currentTimeMillis(), position)
             // Before the first fix there may be no position yet.
             delay(if (position == null) 5_000L else 60_000L)
         }
-        value = false
     }
     return isNight
 }
@@ -286,6 +291,8 @@ fun RecordingScreen(
         }
     }
 
+    // The low beam lamp shows it without the dimming as well.
+    val isDark = rememberIsNight(status)
     RecordingContent(
         status = status,
         setup = setup,
@@ -297,7 +304,8 @@ fun RecordingScreen(
         onStart = { requestStart(TriggerSource.MANUAL) },
         onStop = { RecordingController.stop(context) },
         onBack = onClosed,
-        isNight = rememberIsNight(setup.nightDimming, status),
+        isNight = isDark && setup.nightDimming,
+        isDark = isDark,
         limitKmh = rememberSpeedLimit(repository, status),
     )
 }
@@ -311,11 +319,13 @@ internal fun RecordingContent(
     onStop: () -> Unit,
     onBack: () -> Unit,
     isNight: Boolean = false,
+    isDark: Boolean = isNight,
     limitKmh: Int? = null,
 ) {
     val backlight by animateFloatAsState(if (isNight) 1f else 0f, tween(800))
     CompositionLocalProvider(
         LocalBacklight provides backlight,
+        LocalIsDark provides isDark,
         LocalNeedleSweep provides rememberNeedleSweep(status.startedAtUtcMs),
     ) {
         Box(
@@ -395,7 +405,7 @@ private fun RecordingPage(
                     Box(Modifier.padding(horizontal = 20.dp)) {
                         when {
                             !status.isRecording -> BackKey(onBack)
-                            !(w204 && mapVisible) -> StatusLamps(status, hasGps)
+                            !w204 -> StatusLamps(status, hasGps)
                         }
                     }
                     message?.let { Caption(it, Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), WheelColors.RedInk) }
@@ -439,11 +449,11 @@ private fun RecordingPage(
                 ) {
                     if (w204) {
                         message?.let { Caption(it, Modifier.padding(bottom = 12.dp), WheelColors.RedInk) }
-                        // The lamps sit in the corners beside the top of the dial.
+                        // The lamps are on the dials.
                         Box {
                             val dial = Modifier.edgeToEdge(12.dp).fillMaxWidth().padding(top = 26.dp)
                             MainSpeedometer(status, setup, hasGps, distance, limitKmh, dial)
-                            if (status.isRecording) StatusLamps(status, hasGps) else BackKey(onBack)
+                            if (!status.isRecording) BackKey(onBack)
                         }
                     } else {
                         if (status.isRecording) StatusLamps(status, hasGps) else BackKey(onBack)
@@ -478,16 +488,10 @@ private fun W206RecordingPage(
     val speedKmh = if (hasGps) status.liveSpeedKmh else 0.0
     val odometerKm = setup.odometerKm?.plus(distance / 1_000.0)?.toLong()?.toString()
     val tripKm = String.format(Locale.ROOT, "%.1f", distance / 1_000.0)
+    val lamps = statusTellTales(status, hasGps).takeIf { status.isRecording }
     val header = @Composable {
         Column {
-            SpeedHeader(
-                speedKmh,
-                left = { if (status.isRecording) W206Lamp(recordingLabel(status), WheelIcons.Record, WheelColors.Red) else BackKey(onBack) },
-                right = {
-                    if (status.isRecording) W206Lamp(gpsLabel(hasGps), WheelIcons.Gps, if (hasGps) WheelColors.Green else WheelColors.Warning)
-                },
-                compact = landscape,
-            )
+            SpeedHeader(speedKmh, lamps, compact = landscape) { BackKey(onBack) }
             message?.let { Caption(it, Modifier.padding(top = 8.dp), WheelColors.RedInk) }
         }
     }
@@ -501,8 +505,7 @@ private fun W206RecordingPage(
             Column(Modifier.weight(1.3f), horizontalAlignment = Alignment.CenterHorizontally) {
                 FigureStack(tripKm, odometerKm, 34f, 22f, Modifier.fillMaxWidth(), tripDescription(tripKm, odometerKm))
                 val elevation = status.elevationMeters?.takeIf { hasGps }?.let { "Elevation ${it.roundToInt()} m" }
-                val start = startedBy(status.triggerSource).takeIf { status.isRecording }
-                listOfNotNull(start, elevation).forEach { Caption(it, Modifier.padding(top = 2.dp), WheelColors.WheelInk) }
+                elevation?.let { Caption(it, Modifier.padding(top = 2.dp), WheelColors.WheelInk) }
             }
         }
     }
@@ -520,6 +523,12 @@ private fun W206RecordingPage(
         }
     }
     val footer = @Composable { Footer(status, showsMap, onToggleMap, onStart, onStop) }
+    val lowBeamLabel = remember { TellTaleLabels() }
+    val lowBeam = @Composable { modifier: Modifier ->
+        if (lamps?.lowBeam?.light != null) {
+            W206Lamp(lamps.lowBeam, 0, lowBeamLabel, modifier.size(48.dp, 44.dp), size = 30.dp, labelAbove = true)
+        }
+    }
 
     Box(Modifier.fillMaxSize().pageBackground()) {
         if (landscape) {
@@ -564,13 +573,17 @@ private fun W206RecordingPage(
                     )
                 },
                 Modifier.navigationBarsPadding().padding(end = 20.dp, bottom = 150.dp),
-                PaddingValues(top = 230.dp, bottom = 130.dp),
+                // The logo of the map stays clear of the low beam lamp.
+                PaddingValues(top = 230.dp, bottom = if (lamps?.lowBeam?.light != null) 178.dp else 130.dp),
             )
             Column(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 8.dp), Arrangement.spacedBy(14.dp)) {
                 header()
                 mapFigures()
             }
-            Box(Modifier.align(Alignment.BottomCenter)) { footer() }
+            Column(Modifier.align(Alignment.BottomCenter)) {
+                lowBeam(Modifier.padding(start = 10.dp))
+                footer()
+            }
         } else {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) { header() }
@@ -584,6 +597,8 @@ private fun W206RecordingPage(
                     val sky = minOf(190.dp, largest / 2 + 14.dp)
                     Box(Modifier.fillMaxWidth().horizon(above = sky), contentAlignment = Alignment.Center) {
                         dial(Modifier.widthIn(max = largest).fillMaxWidth())
+                        // In the free corner below the dial.
+                        lowBeam(Modifier.align(Alignment.BottomStart).offset((-10).dp, 7.dp))
                     }
                     figures(Modifier.padding(top = 14.dp))
                 }
@@ -610,7 +625,7 @@ private fun W220RecordingPage(
     onBack: () -> Unit,
 ) {
     val landscape = isLandscape()
-    val elevation = status.elevationMeters?.takeIf { hasGps }?.let { "elevation ${it.roundToInt()} m" }
+    val elevation = status.elevationMeters?.takeIf { hasGps }?.let { "Elevation ${it.roundToInt()} m" }
     val figures = DriveFigures(
         speedKmh = if (hasGps) status.liveSpeedKmh else 0.0,
         tripMeters = distance,
@@ -620,23 +635,17 @@ private fun W220RecordingPage(
         accuracyMeters = status.accuracyMeters?.takeIf { hasGps },
         elapsedSeconds = elapsed,
         elapsedText = formatDuration(elapsed.toDouble()),
-        note = listOfNotNull(startedBy(status.triggerSource), elevation).joinToString(", ").takeIf { status.isRecording },
+        note = elevation.takeIf { status.isRecording },
     )
-    val lamps = if (status.isRecording) {
-        listOf(
-            HoodLamp(recordingLabel(status), WheelIcons.Record, WheelColors.Red),
-            HoodLamp(gpsLabel(hasGps), WheelIcons.Gps, if (hasGps) WheelColors.Green else WheelColors.Warning),
-        )
-    } else {
-        emptyList()
-    }
+    val lamps = if (status.isRecording) statusTellTales(status, hasGps) else null
+    val besideDial = lamps?.let(::driveLamps).orEmpty()
     val map = @Composable { modifier: Modifier ->
         LiveMap(status.liveTrack, modifier.bezel()) {
             MapBar(formatDistance(distance), figures.elapsedText)
         }
     }
     val compactDial = @Composable { modifier: Modifier ->
-        WithHoodLamps(COMPACT_UNITS, 153f, 120f, lamps, modifier) { W220CompactSpeedometer(figures, it) }
+        WithHoodLamps(COMPACT_UNITS, lamps?.let(::compactLamps).orEmpty(), modifier) { W220CompactSpeedometer(figures, Modifier) }
     }
     val error = @Composable { if (message != null) Caption(message, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), WheelColors.RedInk) }
     val keys = @Composable { W220RecordingKeys(status, showsMap, onToggleMap, onStart, onStop) }
@@ -648,7 +657,7 @@ private fun W220RecordingPage(
                 Arrangement.spacedBy(20.dp),
             ) {
                 val left = Modifier.weight(1f).fillMaxHeight()
-                if (showsMap) map(left) else WithHoodLamps(SPEEDOMETER_UNITS, SPEEDOMETER_LAMPS_X, SPEEDOMETER_LAMPS_Y, lamps, left) { W220Speedometer(figures, it) }
+                if (showsMap) map(left) else WithHoodLamps(SPEEDOMETER_UNITS, besideDial, left) { W220Speedometer(figures, Modifier) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     if (!status.isRecording) Box(Modifier.padding(bottom = 10.dp)) { BackKey(onBack) }
                     error()
@@ -666,7 +675,7 @@ private fun W220RecordingPage(
                     compactDial(Modifier.fillMaxWidth().aspectRatio(390f / COMPACT_UNITS))
                 } else {
                     val dials = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)
-                    WithHoodLamps(DRIVE_UNITS, SPEEDOMETER_LAMPS_X, SPEEDOMETER_LAMPS_Y, lamps, dials) { W220DrivePanel(figures, it) }
+                    WithHoodLamps(DRIVE_UNITS, besideDial, dials) { W220DrivePanel(figures, Modifier) }
                 }
                 Box(Modifier.fillMaxWidth().woodConsole().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 15.dp, bottom = 16.dp)) { keys() }
             }
@@ -692,30 +701,8 @@ private fun W220RecordingKeys(status: RecordingStatus, showsMap: Boolean, onTogg
     }
 }
 
-@Composable
-private fun W206Lamp(label: String, icon: ImageVector, color: Color) {
-    Column(
-        Modifier.semantics(mergeDescendants = true) {},
-        Arrangement.spacedBy(3.dp),
-        Alignment.CenterHorizontally,
-    ) {
-        Icon(icon, contentDescription = null, Modifier.size(26.dp), color)
-        Text(label, style = WheelType.Caption.copy(fontWeight = FontWeight.Medium), color = color, maxLines = 1)
-    }
-}
-
 private fun tripDescription(tripKm: String, odometerKm: String?) =
     listOfNotNull("Trip $tripKm km", odometerKm?.let { "odometer $it km" }).joinToString(", ")
-
-private fun startedBy(source: TriggerSource?) = when (source) {
-    TriggerSource.CAR_BLUETOOTH -> "Started by Bluetooth"
-    TriggerSource.ANDROID_AUTO -> "Started by Android Auto"
-    TriggerSource.QUICK_SETTINGS_TILE -> "Started from the tile"
-    TriggerSource.APP_SHORTCUT -> "Started from the shortcut"
-    TriggerSource.WIDGET -> "Started from the widget"
-    TriggerSource.AUTOMATION_INTENT -> "Started by automation"
-    else -> "Started manually"
-}
 
 @Composable
 private fun MainSpeedometer(
@@ -726,18 +713,25 @@ private fun MainSpeedometer(
     limitKmh: Int?,
     modifier: Modifier = Modifier,
 ) {
-    Speedometer(
-        speedKmh = if (hasGps) status.liveSpeedKmh else 0.0,
-        tripMeters = distance,
-        odometerKm = setup.odometerKm?.plus(distance / 1_000.0),
-        thresholdsKmh = setup.thresholds.thresholdsKmh,
-        modifier = modifier,
-        note = triggerLabel(status.triggerSource).first.takeIf { status.isRecording },
-        limitKmh = limitKmh,
-    )
+    val dial = @Composable { dialModifier: Modifier ->
+        Speedometer(
+            speedKmh = if (hasGps) status.liveSpeedKmh else 0.0,
+            tripMeters = distance,
+            odometerKm = setup.odometerKm?.plus(distance / 1_000.0),
+            thresholdsKmh = setup.thresholds.thresholdsKmh,
+            modifier = dialModifier,
+            limitKmh = limitKmh,
+        )
+    }
+    if (ClusterStyle.isW204 && status.isRecording) {
+        val lamps = statusTellTales(status, hasGps)
+        WithDialLamps(374f, speedometerLamps(lamps.recording, lamps.start), modifier) { dial(Modifier) }
+    } else {
+        dial(modifier)
+    }
 }
 
-internal fun triggerLabel(source: TriggerSource?): Pair<String, ImageVector> = when (source) {
+private fun triggerLabel(source: TriggerSource?): Pair<String, ImageVector> = when (source) {
     TriggerSource.CAR_BLUETOOTH -> "Bluetooth" to WheelIcons.Bluetooth
     TriggerSource.ANDROID_AUTO -> "Android Auto" to WheelIcons.Navigation
     TriggerSource.QUICK_SETTINGS_TILE -> "Tile" to WheelIcons.Settings
@@ -747,37 +741,54 @@ internal fun triggerLabel(source: TriggerSource?): Pair<String, ImageVector> = w
     else -> "Manual" to WheelIcons.Play
 }
 
-internal fun recordingLabel(status: RecordingStatus) = if (status.isFinalizing) "Saving" else "Recording"
-
-internal fun gpsLabel(hasGps: Boolean) = if (hasGps) "GPS" else "No GPS"
-
-@Composable
-private fun StatusLamps(status: RecordingStatus, hasGps: Boolean) {
-    if (ClusterStyle.isW204) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            CornerLamp(recordingLabel(status), WheelIcons.Record, WheelColors.Red)
-            CornerLamp(gpsLabel(hasGps), WheelIcons.Gps, if (hasGps) WheelColors.Green else WheelColors.Warning)
-        }
-        return
-    }
-    LampStrip {
-        Lamp(recordingLabel(status), null, LampTone.Red, 1.25f)
-        Lamp(gpsLabel(hasGps), WheelIcons.Gps, if (hasGps) LampTone.Green else LampTone.Amber, 1f)
-        val (label, icon) = triggerLabel(status.triggerSource)
-        Lamp(label, icon, LampTone.Off, 1.25f)
+private fun triggerTellTale(source: TriggerSource?): Pair<String, ImageVector> {
+    val (label, icon) = triggerLabel(source)
+    return when (source) {
+        TriggerSource.CAR_BLUETOOTH, TriggerSource.ANDROID_AUTO -> "Started by $label" to icon
+        TriggerSource.QUICK_SETTINGS_TILE, TriggerSource.APP_SHORTCUT, TriggerSource.WIDGET, TriggerSource.AUTOMATION_INTENT ->
+            "Started by ${label.lowercase()}" to icon
+        else -> "Started manually" to WheelIcons.Key
     }
 }
 
+/** Whether the sun is down, for the low beam lamp. */
+private val LocalIsDark = compositionLocalOf { false }
+
+private fun recordingLabel(status: RecordingStatus) = if (status.isFinalizing) "Saving" else "Recording"
+
+private fun gpsLabel(hasGps: Boolean) = if (hasGps) "GPS" else "No GPS"
+
 @Composable
-private fun CornerLamp(label: String, icon: ImageVector, color: Color) {
-    Column(
-        Modifier.semantics(mergeDescendants = true) {},
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Icon(icon, contentDescription = null, Modifier.size(26.dp), color)
-        Text(label, style = SmallKeyText, color = color)
+internal fun statusTellTales(status: RecordingStatus, hasGps: Boolean): StatusTellTales {
+    val (start, icon) = triggerTellTale(status.triggerSource)
+    val isDark = LocalIsDark.current
+    val w201 = ClusterStyle.isW201
+    val lowBeamIcon = when {
+        w201 -> WheelIcons.LowBeam
+        ClusterStyle.isW220 -> WheelIcons.LowBeamWide
+        else -> WheelIcons.LowBeamLamp
     }
+    val gpsLight = when {
+        !hasGps -> TellTaleLight.Amber
+        w201 -> TellTaleLight.Green
+        else -> TellTaleLight.Neutral
+    }
+    return StatusTellTales(
+        recording = TellTale(recordingLabel(status), WheelIcons.RecordLamp, TellTaleLight.Red),
+        gps = TellTale(gpsLabel(hasGps), WheelIcons.Gps, gpsLight),
+        start = TellTale(start, icon, TellTaleLight.Neutral),
+        lowBeam = TellTale(
+            "Low beam",
+            lowBeamIcon,
+            TellTaleLight.Green.takeIf { isDark },
+            if (isDark) "On" else "Off",
+        ),
+    )
+}
+
+@Composable
+private fun StatusLamps(status: RecordingStatus, hasGps: Boolean) = with(statusTellTales(status, hasGps)) {
+    TellTaleStrip(listOf(recording, gps, start, lowBeam))
 }
 
 /** What the W204 design shows over the map: a small speedometer, and the lamps and the time beside it. */
@@ -790,12 +801,11 @@ private fun MapInstruments(status: RecordingStatus, hasGps: Boolean, distance: D
             Modifier.weight(1f, fill = false).widthIn(max = 212.dp),
             limitKmh,
         )
-        Column(Modifier.padding(start = 16.dp, top = 6.dp).width(112.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MapField { CornerLamp(gpsLabel(hasGps), WheelIcons.Gps, if (hasGps) WheelColors.Green else WheelColors.Warning) }
-            MapField {
-                Text(recordingLabel(status), style = SmallKeyText, color = WheelColors.Red)
-                DisplayText(formatDuration(elapsed.toDouble()), 26f)
-            }
+        Column(Modifier.padding(start = 16.dp, top = 6.dp).width(112.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            val lamps = statusTellTales(status, hasGps)
+            TellTaleStrip(listOf(lamps.recording, lamps.gps))
+            TellTaleStrip(listOf(lamps.start, lamps.lowBeam))
+            MapField { DisplayText(formatDuration(elapsed.toDouble()), 26f) }
         }
     }
 }
@@ -814,7 +824,12 @@ private fun SmallDials(
     val elevation = status.elevationMeters.takeIf { hasGps }
     Row(modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            ElevationDial(elevation, accuracy, dialSize())
+            if (ClusterStyle.isW204 && status.isRecording) {
+                val lamps = statusTellTales(status, hasGps)
+                WithDialLamps(166f, elevationLamps(lamps.lowBeam, lamps.gps), dialSize()) { ElevationDial(elevation, accuracy) }
+            } else {
+                ElevationDial(elevation, accuracy, dialSize())
+            }
             DialCaption(
                 when {
                     !status.isRecording -> "–"

@@ -5,14 +5,11 @@ import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -30,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -50,23 +46,23 @@ import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
 import com.shennarwp.wheel.triggers.RecordingAutomation
 import com.shennarwp.wheel.ui.components.Caption
-import com.shennarwp.wheel.ui.components.CardShape
 import com.shennarwp.wheel.ui.components.ConfirmDialog
 import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
-import com.shennarwp.wheel.ui.components.LampStrip
-import com.shennarwp.wheel.ui.components.LampTone
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.LocalSharedWheelPanel
+import com.shennarwp.wheel.ui.components.ModernLamps
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
-import com.shennarwp.wheel.ui.components.StackedLamp
 import com.shennarwp.wheel.ui.components.SwitchKey
 import com.shennarwp.wheel.ui.components.SwitchRow
+import com.shennarwp.wheel.ui.components.TellTale
+import com.shennarwp.wheel.ui.components.TellTaleLight
+import com.shennarwp.wheel.ui.components.TellTaleStrip
 import com.shennarwp.wheel.ui.components.ThresholdBar
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
@@ -507,41 +503,26 @@ private fun PermissionLamps() {
 @Composable
 internal fun PermissionStrip(missing: List<PermissionLamp>, onRequest: (PermissionLamp) -> Unit) {
     val help = if (missing.isEmpty()) "All permissions granted" else "${missing.first().help} Tap the amber lamp."
+    val tellTales = PermissionLamp.entries.map { lamp ->
+        if (lamp in missing) {
+            TellTale(lamp.label, lamp.icon, TellTaleLight.Amber, "Missing") { onRequest(lamp) }
+        } else {
+            TellTale(lamp.label, lamp.icon, TellTaleLight.Green, "Granted")
+        }
+    }
     if (ClusterStyle.isModern) {
-        val allGranted = missing.isEmpty()
-        Column(
-            Modifier
-                .padding(top = 6.dp)
-                .fillMaxWidth()
-                .then(if (allGranted) Modifier.background(WheelColors.GreenDim, CardShape) else Modifier.card())
-                .padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 10.dp),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { PermissionLamps(missing, onRequest) }
+        Column(Modifier.padding(top = 6.dp).fillMaxWidth().card().padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 10.dp)) {
+            ModernLamps(tellTales, Arrangement.SpaceAround)
             Text(
                 help,
-                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp),
+                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp),
                 style = WheelType.Caption,
+                color = WheelColors.Ink,
                 textAlign = TextAlign.Center,
             )
         }
         return
     }
-    LampStrip(Modifier.padding(top = 6.dp)) { PermissionLamps(missing, onRequest) }
+    TellTaleStrip(tellTales, Modifier.padding(top = 6.dp))
     Caption(help, Modifier.padding(top = 8.dp), if (missing.isEmpty()) WheelColors.Muted else WheelColors.Ink)
-}
-
-@Composable
-private fun RowScope.PermissionLamps(missing: List<PermissionLamp>, onRequest: (PermissionLamp) -> Unit) {
-    PermissionLamp.entries.forEach { lamp ->
-        val isMissing = lamp in missing
-        StackedLamp(
-            label = lamp.label,
-            icon = lamp.icon,
-            tone = if (isMissing) LampTone.Amber else LampTone.Green,
-            onClick = if (isMissing) ({ onRequest(lamp) }) else null,
-            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {
-                stateDescription = if (isMissing) "Missing" else "Granted"
-            },
-        )
-    }
 }

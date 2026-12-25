@@ -30,9 +30,7 @@ object WheelColors {
     val Tile by ByDesign(Color(0xFF17191B), Color(0xFF0A0B0C), Color(0xFF06112A), Color(0xFF2C3030), Color(0xFFF2EFE7), Color(0xFF23292A))
     val Well by ByDesign(Color(0xFF030404), Color(0xFF050506), Color(0xFF03060C), Color(0xFF080808), Color(0xFFEDF1F8), Color(0xFF1F2425))
     val WellBorder by ByDesign(Color(0xFF6A6F72), Color(0xFF5A5F63), Color(0xFF4A566A), Color(0xFF56585A), Color(0xFFB4BFD3), Color(0xFF4A5355))
-    val Strip by ByDesign(Color(0xFF050606), Color(0xFF070809), Color(0xFF03060C), Color(0xFF080808), Color(0xFFFFFEFB), Color(0xFF16191A))
     val Divider by ByDesign(Color(0xFF2A2D2F), Color(0xFF35383B), Color(0xFF2A3B57), Color(0xFF343536), Color(0xFFE3E7EF), Color(0xFF2B3031))
-    val Lamp by ByDesign(Color(0xFF191B1D), Color.Transparent, Color.Transparent, Color.Transparent, Color(0xFFDCE5F2), Color(0xFF2C3233))
     val Track by ByDesign(Color(0xFF1B1E20), Color(0xFF2C3033), Color(0xFF1B2C4A), Color(0xFF3A3C3E), Color(0xFFDCE5F2), Color(0xFF2C3233))
     val Hub = Color(0xFF2B2E30)
     val HubBorder = Color(0xFF3E4244)
@@ -43,7 +41,6 @@ object WheelColors {
     val Placeholder by ByDesign(Color(0xFF7D8280), Color(0xFF7D8280), Color(0xFF7D8280), Color(0xFF85817A), Color(0xFF6A748C), Color(0xFF8D9491))
 
     val Accent by ByDesign(Color(0xFFFF9F1C), Color(0xFFFF8A1E), Color(0xFF4C9DFF), Color(0xFFFF9417), Color(0xFF0B57F5), Color(0xFF96CF86))
-    val WarningDim by ByDesign(Color(0xFF2A1E0B), Color.Transparent, Color.Transparent, Color.Transparent, Color(0xFFFFE9C2), Color(0xFF3A2D14))
     /** Something is missing or needs attention. */
     val Warning by ByDesign(Color(0xFFFF9F1C), Color(0xFFFF8A1E), Color(0xFFFFB340), Color(0xFFFFAE4A), Color(0xFF8A4B00), Color(0xFFFFC266))
 
@@ -53,7 +50,6 @@ object WheelColors {
     val Green by ByDesign(Color(0xFF7FD08A), Color(0xFF6FD08A), Color(0xFF4BE05A), Color(0xFF5FD16F), Color(0xFF146C2E), Color(0xFF96CF86))
     val GreenDim by ByDesign(Color(0xFF10231A), Color.Transparent, Color.Transparent, Color.Transparent, Color(0xFFDDF3E0), Color(0xFF1F2E22))
     val Red by ByDesign(Color(0xFFFF6B52), Color(0xFFFF5A4A), Color(0xFFFF6079), Color(0xFFFF4136), Color(0xFFC5221F), Color(0xFFFF8A80))
-    val RedDim by ByDesign(Color(0xFF2B100B), Color.Transparent, Color.Transparent, Color.Transparent, Color(0xFFFBE2E0), Color(0xFF3B1F1D))
     val RedInk by ByDesign(Color(0xFFFF7A63), Color(0xFFFF5A4A), Color(0xFFFF6079), Color(0xFFFF7A6E), Color(0xFFC5221F), Color(0xFFFF8A80))
     val RedZone = Color(0xFFE5482F)
     val Yellow by ByDesign(Color(0xFFF2C62E), Color(0xFFFF8A1E), Color(0xFFFF3355), Color(0xFFFF9417), Color(0xFF0B57F5), Color(0xFF96CF86))
@@ -75,6 +71,15 @@ internal object ModernColors {
     val Second by byPalette(0xFF86AFFB, 0xFF64935A)
     val Bar by byPalette(0xFF86AFFB, 0xFF4B7343)
     val OnDanger by byPalette(0xFFFFFFFF, 0xFF2D0A07)
+
+    /** The symbol of each lamp and the spot behind it. */
+    val RedLamp by lamp(0xFFB3141F, 0xFFFFDAD6, 0xFFFFB4AB, 0xFF541B1A)
+    val YellowLamp by lamp(0xFF664900, 0xFFFFE59A, 0xFFFFD95C, 0xFF4B3B00)
+    val GreenLamp by lamp(0xFF146C2E, 0xFFDDF3E0, 0xFF9BDD8C, 0xFF1F3F25)
+    val PlainLamp by lamp(0xFF0B1530, 0xFFDCE5F2, 0xFFF2F2EA, 0xFF2F3637)
+
+    private fun lamp(blueInk: Long, blueSpot: Long, greenInk: Long, greenSpot: Long) =
+        (Color(blueInk) to Color(blueSpot)).let { ByDesign(it, it, it, it, it, Color(greenInk) to Color(greenSpot)) }
 
     private val blueScale = colors(0xFFB4CEFD, 0xFF86AFFB, 0xFF5A90F9, 0xFF3372F7, 0xFF0B57F5)
     private val greenScale = colors(0xFF36532F, 0xFF4B7343, 0xFF64935A, 0xFF7EB470, 0xFFA5DE94)

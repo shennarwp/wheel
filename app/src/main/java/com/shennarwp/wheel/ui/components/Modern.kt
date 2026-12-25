@@ -55,7 +55,6 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -261,40 +260,6 @@ internal fun PillTab(label: String, icon: ImageVector, selected: Boolean, onClic
             color = ink,
             maxLines = 1,
         )
-    }
-}
-
-/** What a [ChipRow] shows. A null icon stands for the round light of a recording. */
-internal class Chip(val label: String, val icon: ImageVector?, val ink: Color, val background: Color)
-
-@Composable
-internal fun ChipRow(chips: List<Chip>) {
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        // On narrow pages, the words alone say enough.
-        val letters = chips.sumOf { it.label.length } * LocalDensity.current.fontScale
-        val withIcons = maxWidth >= 155.dp + 8.5.dp * letters
-        val tight = maxWidth < 98.dp + 8.5.dp * letters
-        Row(horizontalArrangement = Arrangement.spacedBy(if (withIcons) 8.dp else 5.dp)) {
-            chips.forEach { chip ->
-                Row(
-                    Modifier.height(36.dp).background(chip.background, CircleShape).padding(horizontal = if (tight) 8.dp else 11.5.dp),
-                    Arrangement.spacedBy(6.dp),
-                    Alignment.CenterVertically,
-                ) {
-                    if (chip.icon == null) {
-                        Box(Modifier.size(if (withIcons) 12.dp else 9.dp).background(chip.ink, CircleShape))
-                    } else if (withIcons) {
-                        Icon(chip.icon, contentDescription = null, Modifier.size(18.dp), chip.ink)
-                    }
-                    Text(
-                        chip.label,
-                        style = WheelType.RowBold.copy(fontSize = if (tight) 13.sp else 15.sp),
-                        color = chip.ink,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
     }
 }
 

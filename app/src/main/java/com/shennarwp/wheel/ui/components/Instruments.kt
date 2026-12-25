@@ -569,7 +569,7 @@ private fun InstrumentScope.speedometerFace(thresholdsKmh: List<Double>, odomete
 }
 
 /**
- * The main speedometer. [note] appears only on the W204 display. The yellow marks show the speed thresholds from
+ * The main speedometer. The yellow marks show the speed thresholds from
  * Settings, the red one [limitKmh], the limit of the current road.
  */
 @Composable
@@ -579,7 +579,6 @@ fun Speedometer(
     odometerKm: Double?,
     thresholdsKmh: List<Double>,
     modifier: Modifier = Modifier,
-    note: String? = null,
     limitKmh: Int? = null,
 ) {
     val needle = rememberNeedle(speedAngle(speedKmh), SPEED_REST, full = speedAngle(220.0))
@@ -592,7 +591,7 @@ fun Speedometer(
         if (limitKmh != null) append(". Speed limit $limitKmh km/h")
     }
     if (ClusterStyle.isW204) {
-        W204Speedometer(speedKmh, tripMeters, odometerKm, thresholdsKmh, note, limitKmh, description, modifier)
+        W204Speedometer(speedKmh, tripMeters, odometerKm, thresholdsKmh, limitKmh, description, modifier)
         return
     }
     val face = Still(thresholdsKmh, odometerKm?.toLong(), limitKmh) {

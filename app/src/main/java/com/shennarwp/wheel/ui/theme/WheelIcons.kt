@@ -29,6 +29,7 @@ object WheelIcons {
     val Faster = line("M4 6l7 6-7 6zM13 6l7 6-7 6z")
     val Gps = line("M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 3v4M12 17v4M3 12h4M17 12h4")
     val Home = line("M4 11l8-7 8 7v9h-5v-6H9v6H4z")
+    val Key = line("M6.500 6.800a5.200 5.200 0 1 0 0 10.400 5.200 5.200 0 0 0 0-10.400zM11.700 12H23v4.600M18.300 12v3.600")
     val List = line("M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1")
     val Map = line("M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14")
     val Minus = line("M5 12h14")
@@ -38,7 +39,6 @@ object WheelIcons {
     val Pin = line("M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11zM12 7.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z")
     val Place = line("M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11zM12 8v3l2 1")
     val Plus = line("M12 5v14M5 12h14")
-    val Record = line("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM12 11.5v1M11.5 12h1")
     val Settings = line("M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4")
     val Share = line("M12 15V4M8 8l4-4 4 4M5 13v7h14v-7")
     val Slower = line("M11 6l-7 6 7 6zM20 6l-7 6 7 6z")
@@ -56,10 +56,50 @@ object WheelIcons {
     val PlayOutlined = outlined("M5 3L21.500 12L5 21z", "M9 9L14.500 12L9 15z")
     val StopOutlined = outlined("M5.500 2.500h13a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3v-13a3 3 0 0 1 3-3z", "M8 8h8v8H8z")
 
-    private fun line(data: String): ImageVector = builder().addPath(
-        pathData = addPathNodes(data),
+    /** A ring around a full dot. */
+    val RecordLamp = builder().addPath(
+        pathData = addPathNodes("M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17z"),
         stroke = SolidColor(Color.Black),
         strokeLineWidth = 1.9f,
+    ).addPath(
+        pathData = addPathNodes("M12 7.800a4.200 4.200 0 1 0 0 8.400 4.200 4.200 0 0 0 0-8.400z"),
+        fill = SolidColor(Color.Black),
+    ).build()
+
+    val LowBeam = ImageVector.Builder(
+        defaultWidth = 34.dp,
+        defaultHeight = 25.4.dp,
+        viewportWidth = 362f,
+        viewportHeight = 270f,
+    ).addGroup(translationX = -44f, translationY = -82f).addPath(
+        pathData = addPathNodes(
+            "M247 117C325 120 382 160 382 203C382 243 310 285 218 292C188 235 188 165 247 117Z" +
+                "M65 171L182 135M65 211L172 178M65 251L167 219M65 291L170 258M65 330L182 294",
+        ),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 22f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round,
+    ).clearGroup().build()
+
+    /** With straight beams of equal length, for lamps that are lit symbols. */
+    val LowBeamLamp = line(
+        "M13 5.500C18.500 5.500 22.500 8.300 22.500 12S18.500 18.500 13 18.500C11.700 14.500 11.700 9.500 13 5.500z" +
+            "M1.800 7.300L9.300 6M1.800 10.100L8.900 8.900M1.800 12.900L8.700 11.800M1.800 15.700L8.900 14.700M1.800 18.500L9.300 17.600",
+        width = 1.5f,
+    )
+
+    /** The low beam lamp of the W220 design, with four broader rays. */
+    val LowBeamWide = line(
+        "M13 5.500C18.500 5.500 22.500 8.300 22.500 12S18.500 18.500 13 18.500C11.700 14.500 11.700 9.500 13 5.500z" +
+            "M2 7.600L9.300 6.300M2 10.700L8.900 9.600M2 13.800L8.800 12.800M2 16.900L8.900 16",
+        width = 1.7f,
+    )
+
+    private fun line(data: String, width: Float = 1.9f): ImageVector = builder().addPath(
+        pathData = addPathNodes(data),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = width,
         strokeLineCap = StrokeCap.Round,
         strokeLineJoin = StrokeJoin.Round,
     ).build()
