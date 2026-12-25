@@ -55,7 +55,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -123,7 +125,7 @@ internal fun Modifier.overMargins(margin: Dp = 20.dp): Modifier = layout { measu
 internal fun Modifier.raised(distance: Dp) = layout { measurable, constraints ->
     val content = measurable.measure(constraints)
     val shift = distance.roundToPx()
-    layout(content.width, content.height - shift) { content.place(0, -shift) }
+    layout(content.width, (content.height - shift).coerceAtLeast(0)) { content.place(0, -shift) }
 }
 
 /**
@@ -555,6 +557,27 @@ fun ConfirmDialog(
                 LabelKey(confirmLabel, onConfirm, Modifier.weight(1f), icon, tone)
             }
         }
+    }
+}
+
+/** Says what just happened, with a key to take it back. */
+@Composable
+internal fun NoticeBar(text: String, action: String, icon: ImageVector, onAction: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(if (ClusterStyle.isModern) 28.dp else 18.dp)
+    val border = if (ClusterStyle.isModern) WheelColors.PanelBorder else WheelColors.WellBorder
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(WheelColors.Panel)
+            .border(1.dp, border, shape)
+            .padding(start = 18.dp, end = 10.dp)
+            .padding(vertical = if (isLandscape()) 2.dp else 8.dp),
+        Arrangement.spacedBy(12.dp),
+        Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = WheelType.BodyBold)
+        SmallKey(action, onAction, icon = icon)
     }
 }
 

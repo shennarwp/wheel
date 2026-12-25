@@ -522,7 +522,11 @@ class TripStoreTest {
         assertOdometers(store, 100.0, 500.0, null)
         store.saveTrip(store.loadTrip("1")!!.copy(vehicleId = "a"))
         assertOdometers(store, 110.0, 500.0, null)
-        store.deleteTrip("1")
+        val change = store.deleteTrip("1")!!
+        assertOdometers(store, 110.0, 500.0, null)
+        assertNull(store.deleteTrip("1"))
+        assertEquals(listOf("1"), store.undoChange(change))
+        assertEquals("a", store.loadTrip("1")!!.vehicleId)
         assertOdometers(store, 110.0, 500.0, null)
     }
 

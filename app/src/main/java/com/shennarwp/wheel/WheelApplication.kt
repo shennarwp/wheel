@@ -8,6 +8,7 @@ import android.util.Log
 import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.data.AutoBackup
+import com.shennarwp.wheel.data.MonthlySummary
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
@@ -82,6 +83,7 @@ class WheelApplication : Application() {
                     }
             }
         }
+        appScope.launch { MonthlySummary.schedule(this@WheelApplication) }
         appScope.launch { WheelWidget.keepUpdated(this@WheelApplication) }
         appScope.launch {
             RecordingController.status.map { it.isRecording || it.isFinalizing }.distinctUntilChanged().drop(1).collect { updateIcon() }

@@ -1,5 +1,6 @@
 package com.shennarwp.wheel.ui
 
+import android.util.Log
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
@@ -29,11 +30,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
@@ -44,12 +50,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.shennarwp.wheel.WheelActivity
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LocalPageGlow
 import com.shennarwp.wheel.ui.components.LocalTripHighlight
+import com.shennarwp.wheel.ui.components.NoticeBar
 import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.TabKey
 import com.shennarwp.wheel.ui.components.TripHighlight
@@ -78,6 +86,8 @@ import com.shennarwp.wheel.ui.screens.YearReviewScreen
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 object Routes {
     const val DASHBOARD = "dashboard"
@@ -139,6 +149,8 @@ private fun NavBackStackEntry.argument(name: String): String? = arguments?.getSt
 /** Where a page keeps the trip that was opened from it. */
 private const val OPENED_TRIP = "openedTrip"
 
+private const val NOTICE_MILLIS = 8_000L
+
 /** Highlights the trip that was open above the page of this [entry]. */
 @Composable
 private fun WithTripHighlight(entry: NavBackStackEntry, content: @Composable () -> Unit) {
@@ -167,6 +179,28 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
     val showTabs = bottomDestinations.any { it.route == currentRoute }
     val landscape = isLandscape()
 
+    if (initialAction == WheelActivity.ACTION_TRIPS) {
+        var isDone by rememberSaveable { mutableStateOf(false) }
+        // There is nowhere to go until the first page is there.
+        val isReady = currentRoute != null
+        LaunchedEffect(isReady) {
+            if (!isReady || isDone) return@LaunchedEffect
+            isDone = true
+            navController.openTab(Routes.ALL_TRIPS)
+        }
+    }
+
+    val scope = rememberCoroutineScope()
+    var deletion by rememberSaveable { mutableStateOf<Long?>(null) }
+    fun undoDeletion(change: Long) {
+        deletion = null
+        scope.launch {
+            runCatching { repository.undoTripChange(change).first() }
+                .onSuccess { navController.currentBackStackEntry?.savedStateHandle?.set(OPENED_TRIP, it) }
+                .onFailure { Log.w("WheelApp", "Could not bring the trip back", it) }
+        }
+    }
+
     CompositionLocalProvider(LocalPageGlow provides (showTabs || currentRoute == Routes.RECORD)) {
         Row(
             Modifier
@@ -182,8 +216,17 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                 contentColor = WheelColors.Ink,
                 contentWindowInsets = WindowInsets(0),
                 bottomBar = {
-                    if (showTabs && !landscape) {
-                        BottomBar(currentRoute, onSelect = { navController.openTab(it) })
+                    val hasTabs = showTabs && !landscape
+                    Column {
+                        deletion?.let { change ->
+                            DeletionNotice(
+                                change,
+                                onUndo = { undoDeletion(change) },
+                                onTimeout = { deletion = null },
+                                modifier = if (hasTabs) Modifier else Modifier.navigationBarsPadding(),
+                            )
+                        }
+                        if (hasTabs) BottomBar(currentRoute, onSelect = { navController.openTab(it) })
                     }
                 },
             ) { padding ->
@@ -207,6 +250,8 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                                 onOpenRecording = { navController.navigate(Routes.record()) { launchSingleTop = true } },
                                 onSpeedLimits = { navController.navigate(Routes.SETTINGS_GPS) },
                                 onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                                // Small phones have no room for both.
+                                showsHints = deletion == null,
                             )
                         }
                     }
@@ -237,6 +282,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                                 repository = repository,
                                 vehicleId = null,
                                 onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                                onDeleted = { deletion = it },
                                 onRestore = { navController.navigate(Routes.RESTORE) },
                                 onBack = null,
                                 onYearReview = { navController.navigate(Routes.yearReview(it)) },
@@ -249,6 +295,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                                 repository = repository,
                                 vehicleId = entry.argument("vehicleId"),
                                 onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                                onDeleted = { deletion = it },
                                 onRestore = { navController.navigate(Routes.RESTORE) },
                                 onBack = { navController.popBackStack() },
                             )
@@ -271,6 +318,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                         TripDetailScreen(
                             repository = repository,
                             tripId = entry.argument("tripId").orEmpty(),
+                            onDeleted = { deletion = it },
                             onBack = { navController.popBackStack() },
                         )
                     }
@@ -345,6 +393,20 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
             }
         }
     }
+}
+
+/** Offers to take back the deletion of a trip for a few seconds. After that, it is still under "Restore trips". */
+@Composable
+private fun DeletionNotice(change: Long, onUndo: () -> Unit, onTimeout: () -> Unit, modifier: Modifier) {
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(change) {
+        delay(
+            accessibility?.calculateRecommendedTimeoutMillis(NOTICE_MILLIS, containsIcons = true, containsText = true, containsControls = true)
+                ?: NOTICE_MILLIS,
+        )
+        onTimeout()
+    }
+    NoticeBar("Trip deleted", "Undo", WheelIcons.Undo, onUndo, modifier.padding(horizontal = 20.dp, vertical = if (isLandscape()) 3.dp else 8.dp))
 }
 
 @Composable

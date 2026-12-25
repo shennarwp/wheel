@@ -72,6 +72,10 @@ fun formatMoment(utcMs: Long, today: LocalDate = LocalDate.now()): String {
     return DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH).format(time)
 }
 
+/** "14:32" on the phone's own clock. */
+fun formatTime(utcMs: Long): String =
+    DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH).format(Instant.ofEpochMilli(utcMs).atZone(ZoneId.systemDefault()))
+
 fun tripMonth(trip: Trip): YearMonth = YearMonth.from(tripStart(trip))
 
 fun formatMonth(month: YearMonth, today: LocalDate = LocalDate.now()): String =

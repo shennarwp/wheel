@@ -55,8 +55,8 @@ class WheelActivity : ComponentActivity() {
         if (action == ACTION_STOP && !isRestored) {
             RecordingController.stop(this)
         }
-        // The recording page remembers across a rotation that it has already started.
-        val initialAction = if (action == ACTION_START) ACTION_START else null
+        // The pages remember across a rotation that this was already done.
+        val initialAction = action.takeIf { it == ACTION_START || it == ACTION_TRIPS }
         val repository = app.repository
         setContent {
             WheelTheme {
@@ -73,5 +73,8 @@ class WheelActivity : ComponentActivity() {
         const val EXTRA_ACTION = "wheel.action"
         const val ACTION_START = "start"
         const val ACTION_STOP = "stop"
+
+        /** Opens the list of all trips. */
+        const val ACTION_TRIPS = "trips"
     }
 }

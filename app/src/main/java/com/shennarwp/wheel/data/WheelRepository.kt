@@ -196,9 +196,9 @@ class WheelRepository(
         store.undoChange(changeId).also { notifyDataChanged() }
     }
 
-    suspend fun deleteTrip(tripId: String) = withContext(Dispatchers.IO) {
-        store.deleteTrip(tripId)
-        notifyDataChanged()
+    /** Returns the change to undo, or null if there was no such trip. */
+    suspend fun deleteTrip(tripId: String): Long? = withContext(Dispatchers.IO) {
+        store.deleteTrip(tripId).also { notifyDataChanged() }
     }
 
     suspend fun saveVehicles(vehicles: List<Vehicle>) = withContext(Dispatchers.IO) {

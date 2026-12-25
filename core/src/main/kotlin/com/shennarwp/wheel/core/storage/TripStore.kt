@@ -333,13 +333,14 @@ class TripStore(
         }
     }
 
-    /** Deletes a trip. [undoChange] can bring it back for 30 days. */
-    fun deleteTrip(id: String) {
+    /** Deletes a trip. [undoChange] can bring it back for 30 days. Returns the id of the change, or null without such a trip. */
+    fun deleteTrip(id: String): Long? {
         validateTripId(id)
-        db.transaction {
-            if (tripExists(id)) keepForUndo(TripChangeKind.DELETE, listOf(id), emptyList())
+        return db.transaction {
+            val change = if (tripExists(id)) keepForUndo(TripChangeKind.DELETE, listOf(id), emptyList()) else null
             deleteTripInternal(id)
             writeManifestInternal()
+            change
         }
     }
 

@@ -123,6 +123,8 @@ data class AppSettings(
     val simpleGraphics: Boolean = false,
     /** Whether the app icon on the home screen changes with the [design]. */
     val iconFollowsDesign: Boolean = false,
+    /** Whether a notification sums up each month. */
+    val monthlySummary: Boolean = true,
     /** Whether the suggestion on Home to download speed limits was closed. */
     val speedLimitHintClosed: Boolean = false,
     val places: List<NamedPlace> = emptyList(),

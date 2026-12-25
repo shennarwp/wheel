@@ -105,6 +105,7 @@ fun DashboardScreen(
     onOpenRecording: () -> Unit,
     onSpeedLimits: () -> Unit,
     onOpenTrip: (String) -> Unit,
+    showsHints: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val status by RecordingController.status.collectAsStateWithLifecycle()
@@ -122,7 +123,7 @@ fun DashboardScreen(
         onStartTrip,
         onOpenRecording,
         onOpenTrip,
-        limitHint = if (suggestsLimits) {
+        limitHint = if (suggestsLimits && showsHints) {
             LimitHint(onSpeedLimits) { scope.launch { repository.closeSpeedLimitHint() } }
         } else {
             null

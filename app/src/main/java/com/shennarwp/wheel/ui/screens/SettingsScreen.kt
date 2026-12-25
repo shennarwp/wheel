@@ -123,6 +123,7 @@ fun SettingsScreen(
             update { it.copy(simpleGraphics = on) }
         },
         onIconFollowsDesign = { on -> update { it.copy(iconFollowsDesign = on) } },
+        onMonthlySummary = { on -> update { it.copy(monthlySummary = on) } },
         onThresholdStep = { index, direction ->
             update { it.copy(speedThresholds = SpeedThresholds(stepThreshold(it.speedThresholds.thresholdsKmh, index, direction))) }
         },
@@ -169,6 +170,7 @@ internal fun SettingsContent(
     onRenameTrips: () -> Unit = {},
     onSimpleGraphics: (Boolean) -> Unit = {},
     onIconFollowsDesign: (Boolean) -> Unit = {},
+    onMonthlySummary: (Boolean) -> Unit = {},
 ) {
     var confirmsRename by rememberSaveable { mutableStateOf(false) }
     var choosingVehicle by remember { mutableStateOf(false) }
@@ -264,6 +266,13 @@ internal fun SettingsContent(
                 )
                 val sensitivity = if (settings.gpsFilter.sensitivity == GpsSensitivity.STRICT) "Strict" else "Normal"
                 LinkRow("GPS and maps", "$sensitivity sensitivity", onGps, icon = WheelIcons.Gps)
+                SwitchRow(
+                    title = "Monthly summary",
+                    subtitle = "Notification on the 1st",
+                    icon = WheelIcons.Calendar,
+                    checked = settings.monthlySummary,
+                    onCheckedChange = onMonthlySummary,
+                )
                 val backupSummary = if (backupFailed) "Automatic backup failed" else "ZIP, GPX or Fuelio"
                 LinkRow("Backup and import", backupSummary, onBackup, divider = false, icon = WheelIcons.Upload)
             }

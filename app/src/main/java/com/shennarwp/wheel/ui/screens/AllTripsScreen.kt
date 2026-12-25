@@ -106,6 +106,7 @@ fun AllTripsScreen(
     repository: WheelRepository,
     vehicleId: String?,
     onOpenTrip: (String) -> Unit,
+    onDeleted: (Long) -> Unit,
     onRestore: () -> Unit,
     onBack: (() -> Unit)?,
     onYearReview: ((Int) -> Unit)? = null,
@@ -147,7 +148,10 @@ fun AllTripsScreen(
         onDelete = { trip ->
             scope.launch {
                 runCatching { repository.deleteTrip(trip.id) }
-                    .onSuccess { trips = trips?.filterNot { it.id == trip.id } }
+                    .onSuccess { change ->
+                        trips = trips?.filterNot { it.id == trip.id }
+                        change?.let(onDeleted)
+                    }
                     .onFailure { error = "Could not delete the trip: ${it.message}" }
             }
         },

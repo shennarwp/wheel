@@ -119,10 +119,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** [onDeleted] gets the change that brings the trip back. */
 @Composable
 fun TripDetailScreen(
     repository: WheelRepository,
     tripId: String,
+    onDeleted: (Long) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -236,7 +238,10 @@ fun TripDetailScreen(
         onDelete = {
             scope.launch {
                 runCatching { repository.deleteTrip(shownId) }
-                    .onSuccess { onBack() }
+                    .onSuccess {
+                        it?.let(onDeleted)
+                        onBack()
+                    }
                     .onFailure { message = "Could not delete the trip: ${it.message}" }
             }
         },

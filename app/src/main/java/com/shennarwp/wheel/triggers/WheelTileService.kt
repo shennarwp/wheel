@@ -1,14 +1,42 @@
 package com.shennarwp.wheel.triggers
 
+import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.recording.RecordingController
+import com.shennarwp.wheel.recording.RecordingStatus
+import com.shennarwp.wheel.ui.formatTime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.launch
 
 class WheelTileService : TileService() {
+    private val scope: CoroutineScope = MainScope()
+    private var updates: Job? = null
+
     override fun onStartListening() {
         super.onStartListening()
-        updateTile()
+        updates?.cancel()
+        // A trip starts and ends a moment after the tap, while the tile is still on screen.
+        updates = scope.launch {
+            RecordingController.status
+                .distinctUntilChangedBy { Triple(it.isRecording, it.isFinalizing, it.startedAtUtcMs) }
+                .collect(::updateTile)
+        }
+    }
+
+    override fun onStopListening() {
+        updates?.cancel()
+        super.onStopListening()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
     }
 
     override fun onClick() {
@@ -18,14 +46,19 @@ class WheelTileService : TileService() {
         } else {
             RecordingController.start(this, TriggerSource.QUICK_SETTINGS_TILE)
         }
-        updateTile()
     }
 
-    private fun updateTile() {
+    private fun updateTile(status: RecordingStatus) {
         val tile = qsTile ?: return
-        val recording = RecordingController.status.value.isRecording
-        tile.state = if (recording) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = if (recording) "Stop Wheel" else "Record Wheel"
+        tile.state = if (status.isRecording) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.label = if (status.isRecording) "Stop Wheel" else "Record Wheel"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = when {
+                status.isFinalizing -> "Saving trip"
+                status.isRecording -> status.startedAtUtcMs?.let { "Since ${formatTime(it)}" }
+                else -> null
+            }
+        }
         tile.updateTile()
     }
 }
