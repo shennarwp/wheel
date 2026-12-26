@@ -39,6 +39,8 @@ data class DriveFigures(
     /** The longest part of the trip without a stop. */
     val longestDriveMeters: Double = 0.0,
     val longestDriveSeconds: Double = 0.0,
+    /** The part of the duration in which the car stood still. Null for trips saved before Wheel had it. */
+    val standingSeconds: Double? = null,
 )
 
 @Serializable

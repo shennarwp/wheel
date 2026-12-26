@@ -23,6 +23,9 @@ data class RoadMap(val roads: List<Road>, val meters: Double, val tripCount: Int
     }
 }
 
+/** What a trip added to the roads driven before it. */
+data class NewRoads(val meters: Double, val lines: List<List<GeoPoint>>)
+
 /**
  * Lays the routes of trips over each other. A road is drawn along the first trip that used it. Later trips that stay
  * close to it only count for it, since GPS never takes quite the same line twice.
@@ -69,6 +72,19 @@ class RoadMapBuilder {
             addLines(points, isNew, own, before)
         }
         trip++
+    }
+
+    /** Adds a trip like [add], and returns the roads that none of the trips before it used. */
+    fun addNew(route: List<List<GeoPoint>>): NewRoads {
+        val metersBefore = meters
+        val linesBefore = lines.size
+        add(route)
+        return NewRoads(meters - metersBefore, lines.drop(linesBefore).map { simplify(it.points) })
+    }
+
+    /** Makes roads known that an earlier [addNew] returned. They are not part of what [build] returns. */
+    fun addKnown(known: List<List<GeoPoint>>) {
+        for (point in known.flatMap(::evenSteps)) cells.putIfAbsent(key(point), Cell(point.lat, point.lng, 0))
     }
 
     fun build(): RoadMap = RoadMap(lines.flatMap(::roadsOf), meters, trip)

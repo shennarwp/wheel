@@ -32,6 +32,7 @@ import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.stats.YearReview
 import com.shennarwp.wheel.data.DrivenRoads
+import com.shennarwp.wheel.data.NewRoadFigures
 import com.shennarwp.wheel.data.TripLookup
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.Caption
@@ -92,12 +93,27 @@ fun StatsScreen(repository: WheelRepository, onYearReview: () -> Unit, onOpenTri
         value = runCatching { repository.loadSettings().speedThresholds }.getOrDefault(SpeedThresholds())
     }
     val reading by repository.driveFigures.collectAsStateWithLifecycle()
-    LaunchedEffect(repository, dataVersion) { repository.addDriveFigures() }
+    LaunchedEffect(repository, dataVersion) { repository.workOutFigures() }
+    val readingRoads by repository.roadFigures.collectAsStateWithLifecycle()
+    val newRoads by produceState(NewRoadFigures(), repository, dataVersion) {
+        value = runCatching { repository.newRoads() }.getOrDefault(NewRoadFigures())
+    }
     val today = rememberToday()
     val hasReview = remember(trips, today) {
         YearReview.inSeason(today) == null && YearReview.years(trips.orEmpty()).any { it < today.year }
     }
-    StatsContent(trips, vehicles, thresholds, onYearReview.takeIf { hasReview }, onOpenTrip, repository::drivenRoads, repository::loadRoutePreview, reading)
+    StatsContent(
+        trips,
+        vehicles,
+        thresholds,
+        onYearReview.takeIf { hasReview },
+        onOpenTrip,
+        repository::drivenRoads,
+        repository::loadRoutePreview,
+        reading,
+        newRoads,
+        readingRoads,
+    )
 }
 
 @Composable
@@ -110,6 +126,8 @@ internal fun StatsContent(
     loadRoads: (List<Trip>) -> Flow<DrivenRoads> = { emptyFlow() },
     loadRoute: suspend (String) -> List<TrackSegment> = { emptyList() },
     reading: TripLookup? = null,
+    newRoads: NewRoadFigures = NewRoadFigures(),
+    readingRoads: TripLookup? = null,
 ) {
     var period by rememberSaveable { mutableStateOf(StatsPeriod.All) }
     val trips = remember(allTrips, period) {
@@ -126,13 +144,15 @@ internal fun StatsContent(
     WheelPage(
         second = {
             if (trips.isNotEmpty()) {
-                DrivenRoadsSection(trips, loadRoads)
+                DrivenRoadsSection(trips, newRoads.recent, loadRoads)
+                NewRoads(allTrips.orEmpty(), trips, newRoads.metersByTrip, readingRoads)
                 Section("Weekday", Modifier.padding(top = 18.dp, bottom = 8.dp), titleOnCard = true) {
                     WeekdayChart(byWeekdayAndHour.map { it.sum() })
                 }
                 Section("Weekday and hour", Modifier.padding(top = 18.dp, bottom = 10.dp), titleOnCard = true) {
                     WeekdayHourGrid(byWeekdayAndHour)
                 }
+                StandingStill(trips, reading)
                 NightDriving(trips, reading)
                 Records(trips, loadRoute, onOpenTrip)
                 VehicleTotals(trips, vehicles)

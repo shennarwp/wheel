@@ -46,6 +46,8 @@ object WheelColors {
 
     /** Routes on maps, and lines in charts. */
     val Route by ByDesign(Color(0xFFFF9F1C), Color(0xFFFF8A1E), Color(0xFF8CC2FF), Color(0xFFEA4A3C), Color(0xFF0B57F5), Color(0xFF96CF86))
+    /** Roads on a map that were driven for the first time, next to those in [Route]. */
+    val NewRoute by ByDesign(Color(0xFF6CCBFF), Color(0xFF6CCBFF), Color(0xFFFFB340), Color(0xFF7FD0EE), Color(0xFFD9480F), Color(0xFFFFC266))
     val OnAccent by ByDesign(Color(0xFF171003), Color(0xFF171003), Color.White, Color(0xFF171003), Color.White)
     val Green by ByDesign(Color(0xFF7FD08A), Color(0xFF6FD08A), Color(0xFF4BE05A), Color(0xFF5FD16F), Color(0xFF146C2E), Color(0xFF96CF86))
     val GreenDim by ByDesign(Color(0xFF10231A), Color.Transparent, Color.Transparent, Color.Transparent, Color(0xFFDDF3E0), Color(0xFF1F2E22))

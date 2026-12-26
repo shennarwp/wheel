@@ -16,6 +16,8 @@ fun formatDistance(meters: Double): String = when {
     else -> String.format(Locale.ROOT, "%.0f m", meters)
 }
 
+fun formatShare(part: Double, all: Double): String = String.format(Locale.ROOT, "%.0f%%", if (all > 0.0) part / all * 100 else 0.0)
+
 fun formatSpeed(kmh: Double): String = String.format(Locale.ROOT, "%.0f km/h", kmh)
 
 fun formatDuration(seconds: Double): String {

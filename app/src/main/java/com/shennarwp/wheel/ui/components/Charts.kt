@@ -396,11 +396,13 @@ fun WeekdayChart(tripsByWeekday: List<Int>, modifier: Modifier = Modifier) {
 
 private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
+/** The distance of twelve months, from January or from [firstMonth] on. */
 @Composable
-fun MonthChart(metersByMonth: List<Double>, modifier: Modifier = Modifier) {
+fun MonthChart(metersByMonth: List<Double>, modifier: Modifier = Modifier, firstMonth: Int = 1, title: String = "Distance by month") {
+    val months = months.drop(firstMonth - 1) + months.take(firstMonth - 1)
     val km = metersByMonth.map { it / 1_000.0 }
     val busiest = km.indices.maxByOrNull { km[it] }?.takeIf { km[it] > 0.0 }
-    val description = "Distance by month." + busiest?.let { " ${months[it]} leads with ${km[it].roundToInt()} km" }.orEmpty()
+    val description = "$title." + busiest?.let { " ${months[it]} leads with ${km[it].roundToInt()} km" }.orEmpty()
     Instrument(350f, description, modifier.fillMaxWidth(), aspectRatio = 350f / 150f) {
         val step = niceStep(km.max().coerceAtLeast(4.0), 3)
         val top = ceil(km.max().coerceAtLeast(4.0) / step) * step

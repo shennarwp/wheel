@@ -13,6 +13,7 @@ import com.shennarwp.wheel.core.model.TripOverspeed
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.stats.DriveCalculator
+import com.shennarwp.wheel.core.stats.RoadMapBuilder
 import com.shennarwp.wheel.core.stats.StatsCalculator
 import java.io.BufferedOutputStream
 import java.io.File
@@ -349,19 +350,28 @@ class TripStore(
         }
     }
 
-    /** Adds the [TripStats.drive] figures to a trip that was saved without them. Returns whether it has them now. */
+    /** Works out the [TripStats.drive] figures of a trip that was saved without some of them. Returns whether it has them now. */
     fun addDriveFigures(id: String): Boolean {
         validateTripId(id)
         return db.transaction {
             val stats = db.query("SELECT stats_json FROM trips WHERE id = ?", listOf(id)).firstOrNull()?.str("stats_json")
                 ?.let { wheelJson.decodeFromString(TripStats.serializer(), it) }
                 ?: return@transaction false
-            if (stats.drive != null) return@transaction true
+            if (stats.drive?.standingSeconds != null) return@transaction true
             val segments = db.query(
-                "SELECT segment_index, timestamp_ms, lat, lng FROM trip_points WHERE trip_id = ? ORDER BY segment_index ASC, point_index ASC",
+                "SELECT segment_index, timestamp_ms, lat, lng, speed_mps FROM trip_points WHERE trip_id = ? ORDER BY segment_index ASC, point_index ASC",
                 listOf(id),
             ).groupBy { it.int("segment_index") }.values.map { rows ->
-                TrackSegment(rows.map { TrackPoint(it.long("timestamp_ms"), it.double("lat"), it.double("lng")) })
+                TrackSegment(
+                    rows.map {
+                        TrackPoint(
+                            it.long("timestamp_ms"),
+                            it.double("lat"),
+                            it.double("lng"),
+                            speedMetersPerSecond = it.doubleOrNull("speed_mps")?.toFloat(),
+                        )
+                    },
+                )
             }
             if (segments.isEmpty()) return@transaction false
             db.prepare("UPDATE trips SET stats_json = ? WHERE id = ?").use { st ->
@@ -412,6 +422,60 @@ class TripStore(
             listOf(id),
         )
         return segmentsFromRows(rows)
+    }
+
+    /**
+     * Works out which roads each trip was the first to use, from the first trip that is new or has changed since the last
+     * time. A trip depends on all earlier ones, but of those only the roads they added are read. Returns whether anything
+     * changed.
+     */
+    fun updateNewRoads(onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): Boolean {
+        val trips = listTripSummaries().sortedWith(compareBy({ it.startUtcMs }, { it.id }))
+        // Changes with the trip and with each one before it.
+        val versions = trips.runningFold(NEW_ROADS_VERSION) { version, trip ->
+            "${trip.id}|${trip.startUtcMs}|${trip.stats?.pointCount}|${trip.stats?.distanceMeters}|${trip.trackHash}"
+                .fold(version) { hash, char -> hash * 1_099_511_628_211L + char.code }
+        }.drop(1)
+        val stored = db.query("SELECT trip_id, version FROM new_roads").associate { it.requiredStr("trip_id") to it.long("version") }
+        val gone = stored.keys - trips.map { it.id }.toSet()
+        db.transaction {
+            db.prepare("DELETE FROM new_roads WHERE trip_id = ?").use { st ->
+                gone.forEach {
+                    st.bind(1, it)
+                    st.executeUpdate()
+                }
+            }
+        }
+        val first = trips.indices.firstOrNull { stored[trips[it].id] != versions[it] } ?: return false
+        val roads = RoadMapBuilder()
+        for (index in 0 until first) roads.addKnown(loadNewRoads(trips[index].id))
+        for (index in first..trips.lastIndex) {
+            onProgress(index - first, trips.size - first)
+            val added = roads.addNew(loadRoutePositions(trips[index]))
+            db.prepare("INSERT OR REPLACE INTO new_roads(trip_id, version, meters, lines) VALUES (?, ?, ?, ?)").use { st ->
+                st.bind(1, trips[index].id)
+                st.bind(2, versions[index])
+                st.bind(3, added.meters)
+                st.bind(4, LineCodec.encode(added.lines))
+                st.executeInsert()
+            }
+        }
+        return true
+    }
+
+    /** How far each trip went on roads that no earlier trip used, by the id of the trip, as of the last [updateNewRoads]. */
+    fun newRoadMeters(): Map<String, Double> =
+        db.query("SELECT trip_id, meters FROM new_roads").associate { it.requiredStr("trip_id") to it.double("meters") }
+
+    /** The roads that no trip before this one used, as of the last [updateNewRoads]. */
+    fun loadNewRoads(id: String): List<List<GeoPoint>> =
+        db.query("SELECT lines FROM new_roads WHERE trip_id = ?", listOf(id)).firstOrNull()?.requiredStr("lines")?.let(LineCodec::decode).orEmpty()
+
+    /** The stretches of a route by position alone, with points about [ROAD_POINT_METERS] apart if there are that many. */
+    fun loadRoutePositions(trip: Trip): List<List<GeoPoint>> {
+        val stats = trip.stats
+        val spacing = if (stats == null || stats.pointCount == 0) 0.0 else stats.distanceMeters / stats.pointCount
+        return loadRoutePositions(trip.id, if (spacing > 0.0) (ROAD_POINT_METERS / spacing).toInt().coerceIn(1, 10) else 1)
     }
 
     /** The stretches of a route by position alone, with only every [stride]th point. */
@@ -1132,6 +1196,17 @@ class TripStore(
             )
             """.trimIndent(),
         )
+        // Worked out from the routes, and so not part of a backup.
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS new_roads (
+                trip_id TEXT PRIMARY KEY NOT NULL,
+                version INTEGER NOT NULL,
+                meters REAL NOT NULL,
+                lines TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
         db.execute("CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         db.execute(
@@ -1260,6 +1335,11 @@ class TripStore(
     private fun isSafeId(id: String): Boolean = id.length <= 128 && SAFE_ID_PATTERN.matches(id)
 
     private companion object {
+        /** Points of a route closer together than this add nothing to a map of roads. */
+        const val ROAD_POINT_METERS = 25.0
+
+        /** Another number makes all new roads be worked out again, after a change to how that is done. */
+        const val NEW_ROADS_VERSION = 1L
         const val LEGACY_MIGRATION_KEY = "legacy_files_migrated"
         const val MANIFEST_KEY = "manifest"
         const val CHANGE_KEPT_MS = 30L * 24 * 60 * 60 * 1_000

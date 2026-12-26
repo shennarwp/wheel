@@ -42,10 +42,10 @@ import com.shennarwp.wheel.ui.formatCountry
 import com.shennarwp.wheel.ui.formatDay
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
+import com.shennarwp.wheel.ui.formatShare
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelType
-import java.util.Locale
 
 /** What was driven between sunset and sunrise. [reading] is the progress while older trips are being worked out. */
 @Composable
@@ -54,16 +54,38 @@ internal fun NightDriving(trips: List<Trip>, reading: TripLookup?) {
     if (known.isEmpty() && reading == null) return
     Section("Night driving", Modifier.padding(top = 18.dp), titleOnCard = true) {
         if (reading != null) {
-            Caption("Reading trip ${minOf(reading.done + 1, reading.total)} of ${reading.total}", Modifier.padding(vertical = 8.dp))
+            Reading(reading)
             return@Section
         }
         val meters = known.sumOf { it.drive?.nightMeters ?: 0.0 }
         val all = known.sumOf { it.distanceMeters }
-        ValueRow("Share of all km", String.format(Locale.ROOT, "%.0f%%", if (all > 0.0) meters / all * 100 else 0.0))
+        ValueRow("Share of all km", formatShare(meters, all))
         ValueRow("After sunset", formatDistance(meters))
         ValueRow("Time", formatDuration(known.sumOf { it.drive?.nightSeconds ?: 0.0 }), divider = false)
     }
 }
+
+/** How long the car stood at lights, in queues and on breaks during trips. */
+@Composable
+internal fun StandingStill(trips: List<Trip>, reading: TripLookup?) {
+    val known = trips.mapNotNull { it.stats }.filter { it.drive?.standingSeconds != null }
+    if (known.isEmpty() && reading == null) return
+    Section("Standing still", Modifier.padding(top = 18.dp), titleOnCard = true) {
+        if (reading != null) {
+            Reading(reading)
+            return@Section
+        }
+        val standing = known.sumOf { it.drive?.standingSeconds ?: 0.0 }
+        val all = known.sumOf { it.durationSeconds }
+        ValueRow("Share of trip time", formatShare(standing, all))
+        ValueRow("Standing", formatDuration(standing))
+        ValueRow("Moving", formatDuration(all - standing), divider = false)
+    }
+}
+
+@Composable
+internal fun Reading(progress: TripLookup) =
+    Caption("Reading trip ${minOf(progress.done + 1, progress.total)} of ${progress.total}", Modifier.padding(vertical = 8.dp))
 
 private enum class Record { Day, Week }
 

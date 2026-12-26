@@ -32,7 +32,7 @@ class SidecarCodecTest {
             ),
             pointCount = 121,
             segmentCount = 2,
-            drive = DriveFigures(1.0, 2.0, 3.0, 4.0),
+            drive = DriveFigures(1.0, 2.0, 3.0, 4.0, 5.0),
         )
         val trip = Trip(
             id = "trip-abc",

@@ -16,6 +16,12 @@ object DriveCalculator {
     /** Without any points in between, a car that got no faster than on foot has stood somewhere. */
     private const val WALKING_METERS_PER_SECOND = 1.4
 
+    /** A car slower than this stands. GPS rarely says exactly zero. */
+    private const val STANDING_METERS_PER_SECOND = 0.8
+
+    /** Positions closer together than this are too uncertain to tell a speed from. */
+    private const val SPEED_SECONDS = 5.0
+
     /** The sun moves a quarter of a degree in this time. */
     private const val SUN_STEP_MS = 60_000L
 
@@ -27,6 +33,7 @@ object DriveCalculator {
             nightSeconds = night.seconds,
             longestDriveMeters = drive.meters,
             longestDriveSeconds = drive.seconds,
+            standingSeconds = segments.sumOf(::standingSeconds),
         )
     }
 
@@ -52,6 +59,22 @@ object DriveCalculator {
             }
         }
         return Stretch(meters, seconds)
+    }
+
+    private fun standingSeconds(segment: TrackSegment): Double {
+        val points = segment.points
+        var seconds = 0.0
+        // The latest point that is at least SPEED_SECONDS before the current one.
+        var earlier = 0
+        for (index in 1..points.lastIndex) {
+            val point = points[index]
+            val duration = PointMath.deltaSeconds(points[index - 1], point)
+            if (duration <= 0.0) continue
+            while (earlier + 1 < index && PointMath.deltaSeconds(points[earlier + 1], point) >= SPEED_SECONDS) earlier++
+            val speed = point.speedMetersPerSecond?.toDouble()?.takeIf { it >= 0.0 } ?: PointMath.impliedSpeedMps(points[earlier], point)
+            if (speed < STANDING_METERS_PER_SECOND) seconds += duration
+        }
+        return seconds
     }
 
     /** The longest time between two stops. Lights, queues and gaps in the route on the way don't end it. */

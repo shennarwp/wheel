@@ -1,6 +1,7 @@
 package com.shennarwp.wheel.core.storage
 
 import com.shennarwp.wheel.core.TestTracks.point
+import com.shennarwp.wheel.core.geo.Geodesic
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GeoPoint
@@ -10,21 +11,22 @@ import com.shennarwp.wheel.core.model.NamedPlace
 import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
-import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TriggerSource
+import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.recording.TripEditor
-import org.junit.Rule
-import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class TripStoreTest {
     @get:Rule
@@ -790,5 +792,53 @@ class TripStoreTest {
         assertEquals(false, store.addDriveFigures("missing"))
         store.saveTrip(Trip(id = "empty", startUtcMs = 0L, stats = complete.copy(drive = null)))
         assertEquals(false, store.addDriveFigures("empty"))
+    }
+
+    @Test
+    fun keepsNewRoadsUpToDate() {
+        val store = newStore("new-roads")
+        /** A straight road north from [from] km to [to] km, with a point every 20 m. */
+        fun trip(id: String, day: Int, from: Int, to: Int): Trip {
+            val start = day * 86_400_000L
+            val points = (from * 50..to * 50).mapIndexed { index, step -> TrackPoint(start + index * 1_000L, 50.0 + step * 20 / 111_195.0, 8.0) }
+            return Trip(id = id, startUtcMs = start, segments = listOf(TrackSegment(points)))
+        }
+        fun km() = store.newRoadMeters().mapValues { (it.value / 1_000).roundToInt() }
+        store.saveTrip(trip("b", 2, 0, 10))
+        store.saveTrip(trip("d", 4, 5, 12))
+        assertTrue(store.updateNewRoads())
+        assertEquals(mapOf("b" to 10, "d" to 2), km())
+        assertEquals(false, store.updateNewRoads())
+        assertEquals(2_000.0, store.loadNewRoads("d").single().let { Geodesic.distanceMeters(it.first(), it.last()) }, 60.0)
+
+        // A later trip needs only itself. An earlier one changes those after it.
+        val steps = mutableListOf<Pair<Int, Int>>()
+        store.saveTrip(trip("e", 5, 8, 15))
+        assertTrue(store.updateNewRoads { done, total -> steps += done to total })
+        assertEquals(listOf(0 to 1), steps)
+        assertEquals(mapOf("b" to 10, "d" to 2, "e" to 3), km())
+        store.saveTrip(trip("c", 3, 10, 11))
+        assertTrue(store.updateNewRoads())
+        assertEquals(mapOf("b" to 10, "c" to 1, "d" to 1, "e" to 3), km())
+        store.deleteTrip("b")
+        assertTrue(store.updateNewRoads())
+        assertEquals(mapOf("c" to 1, "d" to 6, "e" to 3), km())
+        // Neither a star nor a new title does.
+        store.setStarred("c", true)
+        store.renameTrips(mapOf("d" to "Home"))
+        assertEquals(false, store.updateNewRoads())
+        store.deleteTrip("e")
+        store.updateNewRoads()
+        assertEquals(setOf("c", "d"), km().keys)
+        assertEquals(emptyList(), store.loadNewRoads("e"))
+    }
+
+    @Test
+    fun keepsLinesAsText() {
+        val lines = listOf(listOf(GeoPoint(-33.86785, 151.20732), GeoPoint(-33.86, 151.3)), listOf(GeoPoint(50.0, -8.00001), GeoPoint(50.00001, 8.0), GeoPoint(0.0, 0.0)))
+        val decoded = LineCodec.decode(LineCodec.encode(lines))
+        lines.flatten().zip(decoded.flatten()).forEach { (a, b) -> assertTrue(Geodesic.distanceMeters(a, b) < 1.0) }
+        assertEquals(lines.map { it.size }, decoded.map { it.size })
+        assertEquals(emptyList(), LineCodec.decode(LineCodec.encode(emptyList())))
     }
 }

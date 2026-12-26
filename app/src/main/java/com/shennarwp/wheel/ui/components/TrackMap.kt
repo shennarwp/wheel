@@ -552,13 +552,14 @@ fun RoutesMap(
 }
 
 private val RoadWidths = listOf(5f, 7f, 10f, 14f)
+private const val NEW_ROAD_WIDTH = 9f
 
 /** Roads are the brighter the more often they were driven. The colours are opaque, so that no overlap shows. */
 @Composable
 private fun roadColor(level: Int): Color = lerp(WheelColors.Tile, WheelColors.Route, listOf(0.55f, 0.75f, 1f, 1f)[level])
 
 /**
- * The [roads] of many trips. The map opens on the [focus], or on all roads without one, and stays there while more
+ * The [roads] of many trips, with the [newRoads] in another colour. The map opens on the [focus], or on all roads without one, and stays there while more
  * roads come in, unless it was moved. With [keysModifier], there are keys to zoom and to show all roads.
  */
 @Composable
@@ -566,6 +567,7 @@ fun RoadsMap(
     roads: List<Road>,
     focus: List<TrackPoint>,
     modifier: Modifier = Modifier,
+    newRoads: List<List<GeoPoint>> = emptyList(),
     onClick: (() -> Unit)? = null,
     keysModifier: Modifier? = null,
 ) {
@@ -601,6 +603,19 @@ fun RoadsMap(
                     )
                 }
             }
+            newRoads.forEach { road ->
+                key(road) {
+                    Polyline(
+                        points = remember { road.map { LatLng(it.lat, it.lng) } },
+                        color = WheelColors.NewRoute,
+                        width = NEW_ROAD_WIDTH,
+                        jointType = JointType.ROUND,
+                        startCap = RoundCap(),
+                        endCap = RoundCap(),
+                        zIndex = RoadWidths.size.toFloat(),
+                    )
+                }
+            }
         }
         if (keysModifier != null) {
             MapKeys(
@@ -614,6 +629,15 @@ fun RoadsMap(
                 keysModifier.align(Alignment.BottomEnd),
             )
         }
+    }
+}
+
+/** What the roads in another colour on [RoadsMap] mean. */
+@Composable
+internal fun NewRoadsLegend(modifier: Modifier = Modifier) {
+    Row(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Box(Modifier.size(28.dp, (NEW_ROAD_WIDTH / 2f).dp).background(WheelColors.NewRoute, CircleShape))
+        Caption("New in the last 30 days")
     }
 }
 

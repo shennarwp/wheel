@@ -117,6 +117,7 @@ import com.shennarwp.wheel.ui.formatCountry
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatGpxFileName
+import com.shennarwp.wheel.ui.formatShare
 import com.shennarwp.wheel.ui.formatSignedDuration
 import com.shennarwp.wheel.ui.formatSpeed
 import com.shennarwp.wheel.ui.formatTripDate
@@ -160,6 +161,10 @@ fun TripDetailScreen(
             val index = trips.indexOfFirst { it.id == shownId }
             if (index < 0) Neighbours(null, null) else Neighbours(trips.getOrNull(index - 1), trips.getOrNull(index + 1))
         }.getOrDefault(Neighbours(null, null))
+    }
+    LaunchedEffect(repository, dataVersion) { repository.workOutFigures() }
+    val newRoadMeters by produceState<Double?>(null, repository, shownId, dataVersion) {
+        value = runCatching { repository.newRoadMeters(shownId) }.getOrNull()
     }
     val places by produceState(emptyList<NamedPlace>(), repository, dataVersion) {
         value = runCatching { repository.loadSettings().places }.getOrDefault(emptyList())
@@ -262,6 +267,7 @@ fun TripDetailScreen(
         onBack = onBack,
         isLookingUp = shownId in lookingUp,
         places = places,
+        newRoadMeters = newRoadMeters,
         onStar = { isStarred ->
             scope.launch {
                 runCatching { repository.setStarred(shownId, isStarred) }.onFailure { message = "Could not change the star: ${it.message}" }
@@ -300,6 +306,7 @@ internal fun TripDetailContent(
     onUndo: (() -> Unit)? = null,
     isLookingUp: Boolean = false,
     places: List<NamedPlace> = emptyList(),
+    newRoadMeters: Double? = null,
     onSavePlace: (NamedPlace) -> Unit = {},
     onDeletePlace: (NamedPlace) -> Unit = {},
     onStar: (Boolean) -> Unit = {},
@@ -396,7 +403,13 @@ internal fun TripDetailContent(
             Section("Time by speed, km/h", Modifier.padding(top = 16.dp), titleOnCard = true) {
                 SpeedBuckets(stats.timeInSpeedBuckets, Modifier.padding(top = 4.dp))
             }
-            TripDetails(trip, stats, vehicles, startPlace, endPlace, isLookingUp, onEditPlace = { editingPlace = it })
+            stats.drive?.standingSeconds?.let { standing ->
+                Section("Moving and standing", Modifier.padding(top = 16.dp), titleOnCard = true) {
+                    ValueRow("Moving", formatDuration(stats.durationSeconds - standing))
+                    ValueRow("Standing still", "${formatDuration(standing)} (${formatShare(standing, stats.durationSeconds)})", divider = false)
+                }
+            }
+            TripDetails(trip, stats, vehicles, startPlace, endPlace, isLookingUp, newRoadMeters, onEditPlace = { editingPlace = it })
             OverspeedDetails(trip)
         },
         header = {
@@ -757,6 +770,7 @@ private fun TripDetails(
     startPlace: NamedPlace?,
     endPlace: NamedPlace?,
     isLookingUp: Boolean,
+    newRoadMeters: Double?,
     onEditPlace: (NamedPlace) -> Unit,
 ) {
     // Tapping an end of the trip names the place, or changes the one that is there.
@@ -770,6 +784,11 @@ private fun TripDetails(
         EndRow("From", trip.startAddress, startPlace, trip.startPoint?.geoPoint)
         EndRow("To", trip.endAddress, endPlace, trip.endPoint?.geoPoint)
         if (trip.countries.isNotEmpty()) ValueRow("Countries", trip.countries.joinToString(", ", transform = ::formatCountry))
+        if (newRoadMeters != null) {
+            // Less than this is a parking space or the other side of a road.
+            val isAny = newRoadMeters >= 100.0
+            ValueRow("New roads", if (isAny) "${formatDistance(newRoadMeters)} (${formatShare(newRoadMeters, stats.distanceMeters)})" else "None")
+        }
         val vehicle = when (val id = trip.vehicleId) {
             null -> "None"
             else -> vehicles.firstOrNull { it.id == id }?.let(::formatVehicleName) ?: "Deleted vehicle"

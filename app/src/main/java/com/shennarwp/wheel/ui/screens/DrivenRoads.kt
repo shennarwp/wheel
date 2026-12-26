@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -17,23 +18,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.data.DrivenRoads
+import com.shennarwp.wheel.data.TripLookup
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.FullScreenDialog
 import com.shennarwp.wheel.ui.components.LabeledFigure
+import com.shennarwp.wheel.ui.components.MonthChart
+import com.shennarwp.wheel.ui.components.NewRoadsLegend
 import com.shennarwp.wheel.ui.components.RoadsLegend
 import com.shennarwp.wheel.ui.components.RoadsMap
+import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
+import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.formatDistance
+import com.shennarwp.wheel.ui.formatShare
+import java.time.YearMonth
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 
 private const val TITLE = "Where you’ve driven"
 
-/** All roads of [trips] on one map. Neither they nor the map are loaded before they are scrolled into view. */
+/** All roads of [trips] on one map, with the [newRoads] in another colour. Neither they nor the map are loaded before they are scrolled into view. */
 @Composable
-internal fun DrivenRoadsSection(trips: List<Trip>, load: (List<Trip>) -> Flow<DrivenRoads>) {
+internal fun DrivenRoadsSection(trips: List<Trip>, newRoads: List<List<GeoPoint>>, load: (List<Trip>) -> Flow<DrivenRoads>) {
     var wasSeen by rememberSaveable { mutableStateOf(false) }
     var isExpanded by rememberSaveable { mutableStateOf(false) }
     val driven by produceState<DrivenRoads?>(null, trips, wasSeen) {
@@ -52,6 +61,7 @@ internal fun DrivenRoadsSection(trips: List<Trip>, load: (List<Trip>) -> Flow<Dr
                     LabeledFigure("Different roads", formatDistance(roads.meters), Modifier.weight(1f))
                     RoadsLegend()
                 }
+                if (newRoads.isNotEmpty()) NewRoadsLegend()
                 if (shown.done < shown.total) Caption("Adding trip ${shown.done + 1} of ${shown.total}")
             }
         }
@@ -62,7 +72,7 @@ internal fun DrivenRoadsSection(trips: List<Trip>, load: (List<Trip>) -> Flow<Dr
             ExpandedMap(
                 title = TITLE,
                 onBack = { isExpanded = false },
-                map = { RoadsMap(roads.roads, driven?.focus.orEmpty(), it, keysModifier = Modifier.padding(end = 16.dp, bottom = 16.dp)) },
+                map = { RoadsMap(roads.roads, driven?.focus.orEmpty(), it, newRoads, keysModifier = Modifier.padding(end = 16.dp, bottom = 16.dp)) },
                 controls = { Box(Modifier.padding(top = 12.dp)) { figures() } },
             )
         }
@@ -71,8 +81,32 @@ internal fun DrivenRoadsSection(trips: List<Trip>, load: (List<Trip>) -> Flow<Dr
         SectionTitle(TITLE, Modifier.padding(top = 18.dp))
         val frame = mapFrame()
         Box(Modifier.onGloballyPositioned { if (!wasSeen && it.boundsInWindow().height > 0f) wasSeen = true }) {
-            if (roads == null) Box(frame) else RoadsMap(roads.roads, driven?.focus.orEmpty(), frame, onClick = { isExpanded = true })
+            if (roads == null) Box(frame) else RoadsMap(roads.roads, driven?.focus.orEmpty(), frame, newRoads, onClick = { isExpanded = true })
         }
         Box(Modifier.padding(top = 12.dp)) { figures() }
+    }
+}
+
+/** How much of [trips] was on roads that no trip before used, and how much that was in each of the last twelve months. */
+@Composable
+internal fun NewRoads(allTrips: List<Trip>, trips: List<Trip>, metersByTrip: Map<String, Double>, reading: TripLookup?) {
+    val known = trips.filter { it.id in metersByTrip }
+    if (known.isEmpty() && reading == null) return
+    val today = rememberToday()
+    Section("New roads", Modifier.padding(top = 18.dp), titleOnCard = true) {
+        if (reading != null) {
+            Reading(reading)
+            return@Section
+        }
+        val meters = known.sumOf { metersByTrip.getValue(it.id) }
+        ValueRow("On new roads", formatDistance(meters))
+        ValueRow("Share of all km", formatShare(meters, known.sumOf { it.stats?.distanceMeters ?: 0.0 }), divider = false)
+        val first = YearMonth.from(today).minusMonths(11)
+        val byMonth = remember(allTrips, metersByTrip, first) {
+            val months = allTrips.groupBy({ YearMonth.from(it.localDate) }, { metersByTrip[it.id] ?: 0.0 })
+            List(12) { months[first.plusMonths(it.toLong())]?.sum() ?: 0.0 }
+        }
+        Caption("New km by month, last 12 months", Modifier.padding(top = 10.dp, bottom = 4.dp))
+        MonthChart(byMonth, firstMonth = first.monthValue, title = "New roads by month")
     }
 }

@@ -71,6 +71,9 @@ class DrivenRoads(val map: RoadMap?, val focus: List<TrackPoint>, val done: Int,
     }
 }
 
+/** Meters on roads that no earlier trip used, by the id of the trip, and those roads of the last 30 days. */
+data class NewRoadFigures(val metersByTrip: Map<String, Double> = emptyMap(), val recent: List<List<GeoPoint>> = emptyList())
+
 /** Where the car has stood [sinceUtcMs]. The [place] is one of the user's own or a street, if it is known. */
 data class ParkedCar(val point: GeoPoint, val sinceUtcMs: Long, val place: String?)
 
@@ -96,12 +99,16 @@ class WheelRepository(
 
     /** The lookup that is running or ran last since the app started. */
     val tripLookup: StateFlow<TripLookup?> = _tripLookup.asStateFlow()
-    private val driveFiguresMutex = Mutex()
+    private val figuresMutex = Mutex()
     private val withoutDriveFigures = mutableSetOf<String>()
     private val _driveFigures = MutableStateFlow<TripLookup?>(null)
 
-    /** The progress of [addDriveFigures], or null while it is not running. */
+    /** The progress of [workOutFigures] with what only needs the trip itself, or null. */
     val driveFigures: StateFlow<TripLookup?> = _driveFigures.asStateFlow()
+    private val _roadFigures = MutableStateFlow<TripLookup?>(null)
+
+    /** The progress of [workOutFigures] with new roads, or null. */
+    val roadFigures: StateFlow<TripLookup?> = _roadFigures.asStateFlow()
     private val _lookingUp = MutableStateFlow(emptySet<String>())
 
     /** The ids of recorded trips whose details are being looked up. */
@@ -170,10 +177,7 @@ class WheelRepository(
         var next = FIRST_ROADS
         trips.forEachIndexed { index, trip ->
             currentCoroutineContext().ensureActive()
-            val stats = trip.stats
-            val spacing = if (stats == null || stats.pointCount == 0) 0.0 else stats.distanceMeters / stats.pointCount
-            val stride = if (spacing > 0.0) (ROAD_POINT_METERS / spacing).toInt().coerceIn(1, 10) else 1
-            builder.add(store.loadRoutePositions(trip.id, stride))
+            builder.add(store.loadRoutePositions(trip))
             val done = index + 1
             if (done < next && done < trips.size) return@forEachIndexed
             next *= 3
@@ -306,32 +310,55 @@ class WheelRepository(
         notifyDataChanged()
     }
 
-    /** Works out the figures for night driving and records of trips that were saved without them. Goes on when the calling screen closes. */
-    fun addDriveFigures() {
+    /**
+     * Works out what trips from before Wheel had these figures lack: night driving, records and time standing still. Then
+     * the new roads of each trip, also after earlier trips have changed. Goes on when the calling screen closes.
+     */
+    fun workOutFigures() {
         lookupScope.launch {
-            driveFiguresMutex.withLock {
-                val ids = listTripSummaries()
-                    .filter { trip -> trip.stats?.let { it.drive == null && it.pointCount > 0 } == true && trip.id !in withoutDriveFigures }
-                    .map { it.id }
-                if (ids.isEmpty()) return@withLock
-                var added = 0
-                try {
-                    ids.forEachIndexed { index, id ->
-                        _driveFigures.value = TripLookup(total = ids.size, done = index)
-                        val isAdded = runCatching { store.addDriveFigures(id) }
-                            .onFailure { Log.w(TAG, "Could not work out the figures of a trip", it) }
-                            .getOrDefault(false)
-                        // Never tried again, or this would go on forever.
-                        if (isAdded) added++ else withoutDriveFigures += id
-                        tripCache.remove(id)
-                    }
-                    if (added > 0) notifyDataChanged()
-                } finally {
-                    _driveFigures.value = null
-                }
+            figuresMutex.withLock {
+                addDriveFigures()
+                runCatching {
+                    if (store.updateNewRoads { done, total -> _roadFigures.value = TripLookup(total, done) }) notifyDataChanged()
+                }.onFailure { Log.w(TAG, "Could not work out the new roads", it) }
+                _roadFigures.value = null
             }
         }
     }
+
+    private suspend fun addDriveFigures() {
+        val ids = listTripSummaries()
+            .filter { trip -> trip.stats?.let { it.drive?.standingSeconds == null && it.pointCount > 0 } == true && trip.id !in withoutDriveFigures }
+            .map { it.id }
+        if (ids.isEmpty()) return
+        var added = 0
+        try {
+            ids.forEachIndexed { index, id ->
+                _driveFigures.value = TripLookup(total = ids.size, done = index)
+                val isAdded = runCatching { store.addDriveFigures(id) }
+                    .onFailure { Log.w(TAG, "Could not work out the figures of a trip", it) }
+                    .getOrDefault(false)
+                // Never tried again, or this would go on forever.
+                if (isAdded) added++ else withoutDriveFigures += id
+                tripCache.remove(id)
+            }
+            if (added > 0) notifyDataChanged()
+        } finally {
+            _driveFigures.value = null
+        }
+    }
+
+    /** What [workOutFigures] has found out about new roads so far. */
+    suspend fun newRoads(): NewRoadFigures = withContext(Dispatchers.IO) {
+        val since = System.currentTimeMillis() - RECENT_MS
+        NewRoadFigures(
+            metersByTrip = store.newRoadMeters(),
+            recent = listTripSummaries().filter { it.startUtcMs >= since }.flatMap { store.loadNewRoads(it.id) },
+        )
+    }
+
+    /** How far a trip went on roads that no earlier trip used, or null if that isn't worked out yet. */
+    suspend fun newRoadMeters(tripId: String): Double? = withContext(Dispatchers.IO) { store.newRoadMeters()[tripId] }
 
     suspend fun savePlace(place: NamedPlace) = changePlaces { places ->
         if (places.any { it.id == place.id }) places.map { if (it.id == place.id) place else it } else places + place
@@ -650,8 +677,8 @@ class WheelRepository(
         /** Trips for the first map of all roads. Each next one has three times as many. */
         const val FIRST_ROADS = 20
 
-        /** Points of a route closer together than this add nothing to that map. */
-        const val ROAD_POINT_METERS = 25.0
+        /** For so long, the map of all roads shows a road as new. */
+        const val RECENT_MS = 30L * 24 * 60 * 60 * 1_000
         const val TAG = "WheelRepository"
         const val MAXSPEED_INDEX_URL =
             "https://github.com/shennarwp/wheel/releases/download/maxspeed-de-v1/wheel_maxspeed_de.idx.gz"

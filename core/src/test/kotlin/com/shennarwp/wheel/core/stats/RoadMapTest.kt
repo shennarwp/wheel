@@ -87,4 +87,19 @@ class RoadMapTest {
         assertEquals(18_600.0, map.meters, 1_200.0)
         assertTrue(map.roads.size < 20)
     }
+
+    @Test
+    fun tellsWhatATripAdded() {
+        val roads = RoadMapBuilder()
+        val first = roads.addNew(drive(0 to 0, 6_000 to 0))
+        assertEquals(6_000.0, first.meters, 300.0)
+        assertEquals(0.0, roads.addNew(drive(6_000 to 0, 0 to 0)).meters, 60.0)
+        val turn = drive(0 to 0, 3_000 to 0, 3_000 to 2_000)
+        val added = roads.addNew(turn)
+        assertEquals(2_000.0, added.meters, 150.0)
+        assertTrue(added.lines.flatten().all { it.lat > 50.0 - 0.0005 })
+        // The same from the lines alone, even over a straight road that needs only its two ends.
+        val later = RoadMapBuilder().apply { addKnown(listOf(listOf(at(0.0, 0.0), at(6_000.0, 0.0)))) }
+        assertEquals(added.meters, later.addNew(turn).meters, 60.0)
+    }
 }

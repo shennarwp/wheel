@@ -100,4 +100,28 @@ class DriveCalculatorTest {
         assertEquals(0.0, compute().longestDriveSeconds)
         assertEquals(0.0, DriveCalculator.compute(emptyList()).longestDriveSeconds)
     }
+
+    @Test
+    fun countsTheTimeStandingStill() {
+        startAt("2026-06-21T10:00:00Z")
+        drive(10)
+        stand(2)
+        drive(5)
+        stand(1)
+        points.replaceAll { it.copy(speedMetersPerSecond = 15f) }
+        assertEquals(0.0, compute().standingSeconds)
+        // The first two minutes after ten of driving, with the small speeds that GPS reports while standing.
+        for (index in 121..144) points[index] = points[index].copy(speedMetersPerSecond = 0.3f)
+        assertEquals(120.0, compute().standingSeconds!!, 0.1)
+    }
+
+    @Test
+    fun tellsStandingFromPositionsAlone() {
+        var x = 0.0
+        val track = List(300) { second ->
+            if (second !in 100 until 200) x += 12.0
+            point(1_800_000_000.0 + second, x + second % 2)
+        }
+        assertEquals(100.0, DriveCalculator.compute(listOf(TrackSegment(track))).standingSeconds!!, 8.0)
+    }
 }
