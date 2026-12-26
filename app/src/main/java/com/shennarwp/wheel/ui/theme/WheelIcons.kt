@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 object WheelIcons {
+    private const val STAR = "M12 3.200l2.700 5.500 6 .9-4.350 4.250 1 6L12 17l-5.350 2.850 1-6L3.300 9.600l6-.9z"
+
     val Back = line("M20 12H4M11 5l-7 7 7 7")
     val Battery = line("M4 8h16v11H4zM7 8V5h3v3M14 8V5h3v3M7 13h3M14 13h3M15.5 11.5v3")
     val Bell = line("M6 17V11a6 6 0 0 1 12 0v6zM4 17h16M10.5 20h3")
@@ -43,6 +45,7 @@ object WheelIcons {
     val Settings = line("M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4")
     val Share = line("M12 15V4M8 8l4-4 4 4M5 13v7h14v-7")
     val Slower = line("M11 6l-7 6 7 6zM20 6l-7 6 7 6z")
+    val Star = line(STAR)
     val Trash = line("M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13")
     val Undo = line("M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3")
     val Upload = line("M12 16V5M7 9l5-5 5 5M5 20h14")
@@ -51,6 +54,7 @@ object WheelIcons {
     val Pause = solid("M6 4h4v16H6zM14 4h4v16h-4z")
     val Play = solid("M7 4l13 8-13 8z")
     val PreviousTrack = solid("M21 6v12l-8-6zM13 6v12l-8-6zM5 6H3v12h2z")
+    val StarFilled = solid(STAR)
     val Stop = solid("M5 5h14v14H5z")
 
     /** Play and stop as outlines around a small solid sign. */

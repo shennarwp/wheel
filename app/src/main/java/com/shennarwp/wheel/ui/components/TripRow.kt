@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -116,7 +117,7 @@ fun TripRow(
             Arrangement.spacedBy(if (hasNarrowColumns()) 8.dp else 12.dp),
             Alignment.CenterVertically,
         ) {
-            RouteThumbnail(route)
+            RouteThumbnail(route, trip.isStarred)
             Column(Modifier.weight(1f).padding(vertical = if (note != null && !ClusterStyle.isW220) 7.dp else 0.dp)) {
                 Text(tripTitle(trip), style = WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Caption(date)
@@ -147,7 +148,7 @@ fun TripRow(
             Alignment.CenterVertically,
         ) {
             MenuCursor(isFirst)
-            RouteThumbnail(route)
+            RouteThumbnail(route, trip.isStarred)
             Column(Modifier.weight(1f).padding(vertical = if (note != null && !ClusterStyle.isW220) 7.dp else 0.dp)) {
                 Text(tripTitle(trip), style = WheelType.BodyBold.onSurface(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Caption(date, color = if (isFirst) Color(0xFFDDEBF2) else ScreenColors.Muted)
@@ -174,7 +175,7 @@ fun TripRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RouteThumbnail(route)
+        RouteThumbnail(route, trip.isStarred)
         Column(Modifier.weight(1f).padding(vertical = if (note != null && !ClusterStyle.isW220) 7.dp else 0.dp)) {
             Text(tripTitle(trip), style = WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Caption(date)
@@ -203,7 +204,7 @@ internal fun TripTile(trip: Trip, date: String, loadRoute: suspend (String) -> L
         modifier.highlighted(trip.id).clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        RouteThumbnail(route)
+        RouteThumbnail(route, trip.isStarred)
         Text(
             tripTitle(trip),
             Modifier.padding(top = 2.dp),
@@ -216,9 +217,22 @@ internal fun TripTile(trip: Trip, date: String, loadRoute: suspend (String) -> L
     }
 }
 
-/** The shape of the route, without a map behind it. */
+/** The shape of the route, with a star in the corner if the trip has one. */
 @Composable
-private fun RouteThumbnail(route: List<TrackSegment>) {
+private fun RouteThumbnail(route: List<TrackSegment>, isStarred: Boolean) {
+    Box {
+        RouteShape(route)
+        if (isStarred) {
+            val inset = if (ClusterStyle.isW206) 0.dp else if (ClusterStyle.isModern) 5.dp else 3.dp
+            val color = if (ClusterStyle.isW220) ScreenColors.Gold else WheelColors.Accent
+            Icon(WheelIcons.StarFilled, "Starred", Modifier.padding(inset).size(if (ClusterStyle.isModern) 15.dp else 13.dp), color)
+        }
+    }
+}
+
+/** The route alone, without a map behind it. */
+@Composable
+private fun RouteShape(route: List<TrackSegment>) {
     val lines = remember(route) { thumbnailLines(route) }
     if (ClusterStyle.isModern) {
         val hasRoute = lines.isNotEmpty() || route.any { it.points.isNotEmpty() }

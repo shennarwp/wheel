@@ -57,6 +57,7 @@ object TripEditor {
             tags = (first.tags + second.tags).distinct(),
             vehicleId = first.vehicleId ?: second.vehicleId,
             endAddress = second.endAddress,
+            isStarred = first.isStarred || second.isStarred,
             anomalies = TripAnomalies(
                 droppedOutliers = first.anomalies.droppedOutliers + second.anomalies.droppedOutliers,
                 gaps = first.anomalies.gaps + second.anomalies.gaps,

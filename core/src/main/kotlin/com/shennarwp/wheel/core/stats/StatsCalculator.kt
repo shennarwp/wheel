@@ -117,6 +117,7 @@ object StatsCalculator {
             ),
             pointCount = pointCount,
             segmentCount = segments.size,
+            drive = DriveCalculator.compute(segments),
         )
     }
 }

@@ -71,6 +71,9 @@ class DrivenRoads(val map: RoadMap?, val focus: List<TrackPoint>, val done: Int,
     }
 }
 
+/** Where the car has stood [sinceUtcMs]. The [place] is one of the user's own or a street, if it is known. */
+data class ParkedCar(val point: GeoPoint, val sinceUtcMs: Long, val place: String?)
+
 class WheelRepository(
     rootDir: File,
     mapsApiKey: String = BuildConfig.MAPS_API_KEY,
@@ -93,6 +96,12 @@ class WheelRepository(
 
     /** The lookup that is running or ran last since the app started. */
     val tripLookup: StateFlow<TripLookup?> = _tripLookup.asStateFlow()
+    private val driveFiguresMutex = Mutex()
+    private val withoutDriveFigures = mutableSetOf<String>()
+    private val _driveFigures = MutableStateFlow<TripLookup?>(null)
+
+    /** The progress of [addDriveFigures], or null while it is not running. */
+    val driveFigures: StateFlow<TripLookup?> = _driveFigures.asStateFlow()
     private val _lookingUp = MutableStateFlow(emptySet<String>())
 
     /** The ids of recorded trips whose details are being looked up. */
@@ -283,6 +292,45 @@ class WheelRepository(
     /** Where the latest trip ended. The car is most likely still there. */
     suspend fun lastTripEnd(): GeoPoint? = withContext(Dispatchers.IO) {
         listTripSummaries().firstNotNullOfOrNull { loadRoutePreview(it.id).lastOrNull()?.points?.lastOrNull()?.geoPoint }
+    }
+
+    /** Where the car is, going by the end of the latest trip. */
+    suspend fun parkedCar(): ParkedCar? = withContext(Dispatchers.IO) {
+        val trip = listTripSummaries().firstOrNull() ?: return@withContext null
+        val end = loadRoutePreview(trip.id).lastOrNull()?.points?.lastOrNull() ?: return@withContext null
+        ParkedCar(end.geoPoint, end.timestampMs, loadSettings().places.at(end.geoPoint)?.name ?: trip.endAddress?.substringBefore(',')?.ifBlank { null })
+    }
+
+    suspend fun setStarred(tripId: String, isStarred: Boolean) = withContext(Dispatchers.IO) {
+        store.setStarred(tripId, isStarred)
+        notifyDataChanged()
+    }
+
+    /** Works out the figures for night driving and records of trips that were saved without them. Goes on when the calling screen closes. */
+    fun addDriveFigures() {
+        lookupScope.launch {
+            driveFiguresMutex.withLock {
+                val ids = listTripSummaries()
+                    .filter { trip -> trip.stats?.let { it.drive == null && it.pointCount > 0 } == true && trip.id !in withoutDriveFigures }
+                    .map { it.id }
+                if (ids.isEmpty()) return@withLock
+                var added = 0
+                try {
+                    ids.forEachIndexed { index, id ->
+                        _driveFigures.value = TripLookup(total = ids.size, done = index)
+                        val isAdded = runCatching { store.addDriveFigures(id) }
+                            .onFailure { Log.w(TAG, "Could not work out the figures of a trip", it) }
+                            .getOrDefault(false)
+                        // Never tried again, or this would go on forever.
+                        if (isAdded) added++ else withoutDriveFigures += id
+                        tripCache.remove(id)
+                    }
+                    if (added > 0) notifyDataChanged()
+                } finally {
+                    _driveFigures.value = null
+                }
+            }
+        }
     }
 
     suspend fun savePlace(place: NamedPlace) = changePlaces { places ->

@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.R
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.data.ParkedCar
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.recording.RecordingStatus
@@ -116,6 +117,10 @@ fun DashboardScreen(
     val suggestsLimits by produceState(initialValue = false, repository, dataVersion) {
         value = !repository.hasMaxspeedIndex() && runCatching { !repository.loadSettings().speedLimitHintClosed }.getOrDefault(false)
     }
+    val context = LocalContext.current
+    val parked by produceState<ParkedCar?>(initialValue = null, repository, dataVersion) {
+        value = runCatching { repository.parkedCar() }.getOrNull()
+    }
     DashboardContent(
         trips,
         status,
@@ -128,6 +133,8 @@ fun DashboardScreen(
         } else {
             null
         },
+        parked = parked,
+        onWalk = { walkTo(context, it.point) },
     )
 }
 
@@ -143,6 +150,8 @@ internal fun DashboardContent(
     onOpenRecording: () -> Unit,
     onOpenTrip: (String) -> Unit,
     limitHint: LimitHint? = null,
+    parked: ParkedCar? = null,
+    onWalk: (ParkedCar) -> Unit = {},
 ) {
     val context = LocalContext.current
     val landscape = isLandscape()
@@ -150,13 +159,18 @@ internal fun DashboardContent(
     val last30Threshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
     val last30 = allTrips.filter { it.startUtcMs >= last30Threshold }
 
+    // While driving, the car is not parked. A low screen has no room for a hint as well.
+    val parkedRow: (@Composable (Modifier) -> Unit)? = parked
+        ?.takeIf { !status.isRecording && !status.isFinalizing && (limitHint == null || !(landscape || isLowScreen())) }
+        ?.let { car -> { modifier -> ParkedCarRow(car, { onWalk(car) }, modifier) } }
+
     if (ClusterStyle.isModern) {
         WheelPage(
             header = { ModernHomeTitle() },
             footer = { ModernHomeKeys(status, onStartTrip, onOpenRecording) },
             scrolls = false,
             second = {
-                RecentTrips(trips, limitHint, loadRoute, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 8.dp))
+                RecentTrips(trips, limitHint, parkedRow, loadRoute, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 8.dp))
             },
         ) {
             ModernTotals(
@@ -184,6 +198,7 @@ internal fun DashboardContent(
                                 ScreenTitle("Recent trips")
                                 if (trips?.isEmpty() == true) Caption(NO_TRIPS, Modifier.padding(12.dp))
                                 if (trips != null) TripRows(trips, loadRoute, onOpenTrip, Modifier.weight(1f))
+                                parkedRow?.invoke(Modifier)
                             }
                         }
                         Box(Modifier.padding(top = 7.dp)) { control() }
@@ -217,6 +232,7 @@ internal fun DashboardContent(
                 RecentTrips(
                     trips,
                     limitHint,
+                    parkedRow,
                     loadRoute,
                     onOpenTrip,
                     (if (fills) Modifier.weight(1f) else Modifier).padding(top = if (landscape) 0.dp else 10.dp),
@@ -293,6 +309,7 @@ internal fun DashboardContent(
             RecentTrips(
                 trips,
                 limitHint,
+                parkedRow,
                 loadRoute,
                         onOpenTrip,
                 Modifier.weight(1f).padding(top = if (landscape) 0.dp else 14.dp),
@@ -404,12 +421,14 @@ private fun Totals(allTrips: List<Trip>, last30: List<Trip>, modifier: Modifier,
 private fun RecentTrips(
     trips: List<Trip>?,
     limitHint: LimitHint?,
+    parkedRow: (@Composable (Modifier) -> Unit)?,
     loadRoute: suspend (String) -> List<TrackSegment>,
     onOpenTrip: (String) -> Unit,
     modifier: Modifier,
 ) {
     Column(modifier) {
         limitHint?.let { LimitHintCard(it, Modifier.padding(bottom = 10.dp)) }
+        parkedRow?.invoke(Modifier.padding(bottom = if (ClusterStyle.isW204 || ClusterStyle.isW206) 8.dp else 4.dp))
         SectionTitle("Recent trips", if (ClusterStyle.isW204 || ClusterStyle.isW206) Modifier else Modifier.padding(vertical = 6.dp))
         // Upright, the dial above leaves the room for one row of tiles.
         if (ClusterStyle.isW206 && !isLandscape()) {

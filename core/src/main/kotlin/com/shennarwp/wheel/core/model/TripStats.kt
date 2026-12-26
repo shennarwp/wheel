@@ -30,6 +30,17 @@ data class SpeedThresholds(
     val thresholdsKmh: List<Double> = SpeedBucketHistogram.DEFAULT_THRESHOLDS_KMH,
 )
 
+/** Figures that need the times and the whole route of a trip. */
+@Serializable
+data class DriveFigures(
+    /** Driven between sunset and sunrise. */
+    val nightMeters: Double = 0.0,
+    val nightSeconds: Double = 0.0,
+    /** The longest part of the trip without a stop. */
+    val longestDriveMeters: Double = 0.0,
+    val longestDriveSeconds: Double = 0.0,
+)
+
 @Serializable
 data class TripStats(
     val distanceMeters: Double = 0.0,
@@ -41,4 +52,6 @@ data class TripStats(
     val timeInSpeedBuckets: SpeedBucketHistogram = SpeedBucketHistogram(),
     val pointCount: Int = 0,
     val segmentCount: Int = 0,
+    /** Null for trips saved before Wheel had these figures, until they are worked out. */
+    val drive: DriveFigures? = null,
 )

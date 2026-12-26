@@ -51,6 +51,7 @@ private data class TripSidecarDto(
     val overspeed: TripOverspeed? = null,
     val rawPoints: List<TrackPoint>? = null,
     val trackHash: String? = null,
+    val starred: Boolean = false,
 )
 
 object SidecarCodec {
@@ -87,6 +88,7 @@ object SidecarCodec {
             overspeed = trip.overspeed,
             rawPoints = trip.rawPoints,
             trackHash = trip.trackHash,
+            starred = trip.isStarred,
         )
         return wheelJson.encodeToString(dto)
     }
@@ -137,6 +139,7 @@ object SidecarCodec {
             rawPoints = dto.rawPoints,
             trackHash = dto.trackHash,
             schemaVersion = dto.schemaVersion,
+            isStarred = dto.starred,
         )
     }
 }

@@ -69,13 +69,14 @@ class TripEditorTest {
     @Test
     fun joinsTripsInOrderWithoutTheWayBetweenThem() {
         val first = trip("a").copy(notes = "One")
-        val second = trip("b", start = 2_000).copy(notes = "Two", vehicleId = "car")
+        val second = trip("b", start = 2_000).copy(notes = "Two", vehicleId = "car", isStarred = true)
         val joined = assertNotNull(TripEditor.join(first, second, thresholds))
         assertEquals(2_000.0, joined.meters, 8.0)
         assertEquals(200.0, joined.stats!!.durationSeconds)
         assertEquals(listOf("From a", "To b"), listOf(joined.startAddress, joined.endAddress))
         assertEquals("One\nTwo", joined.notes)
         assertEquals("car", joined.vehicleId)
+        assertTrue(joined.isStarred)
         assertFalse(TripEditor.canJoin(second, first))
         assertNull(TripEditor.join(second, first, thresholds))
         assertTrue(TripEditor.canJoin(first, second))

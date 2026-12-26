@@ -1,5 +1,9 @@
 package com.shennarwp.wheel.core.model
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+
 enum class TriggerSource {
     MANUAL,
     CAR_BLUETOOTH,
@@ -32,6 +36,7 @@ data class Trip(
     val rawPoints: List<TrackPoint>? = null,
     val trackHash: String? = null,
     val schemaVersion: Int = com.shennarwp.wheel.core.WheelFormat.SCHEMA_VERSION,
+    val isStarred: Boolean = false,
 ) {
     val allPoints: List<TrackPoint> get() = segments.flatMap { it.points }
 
@@ -40,4 +45,8 @@ data class Trip(
     val endPoint: TrackPoint? get() = allPoints.lastOrNull()
 
     val endUtcMs: Long get() = endPoint?.timestampMs ?: startUtcMs
+
+    /** The date on which the trip started, where it started. */
+    val localDate: LocalDate
+        get() = Instant.ofEpochMilli(startUtcMs).atOffset(ZoneOffset.ofTotalSeconds(startUtcOffsetMinutes * 60)).toLocalDate()
 }

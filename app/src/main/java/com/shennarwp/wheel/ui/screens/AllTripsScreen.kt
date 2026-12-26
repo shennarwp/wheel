@@ -71,12 +71,15 @@ import com.shennarwp.wheel.ui.components.MonthBar
 import com.shennarwp.wheel.ui.components.OnScreen
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
+import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SmallKeyText
 import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.WheelTextField
 import com.shennarwp.wheel.ui.components.bezel
+import com.shennarwp.wheel.ui.components.edgeToEdge
+import com.shennarwp.wheel.ui.components.hasNarrowColumns
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.rowBackground
 import com.shennarwp.wheel.ui.components.screenGlass
@@ -200,12 +203,19 @@ internal fun AllTripsContent(
     val grid = rememberLazyGridState()
     // Null while the search is closed.
     var query by rememberSaveable { mutableStateOf<String?>(null) }
+    var wantsStarred by rememberSaveable { mutableStateOf(false) }
+    val hasStarred = remember(trips) { trips.orEmpty().any { it.isStarred } }
+    // A search looks through all trips.
+    val onlyStarred = wantsStarred && hasStarred && query == null
     var takesFocus by remember { mutableStateOf(false) }
     val matches = rememberMatches(query, trips, vehicles, loadPlaces, onNewMatches = { grid.requestScrollToItem(0) })
-    val review = remember(trips, reviewYear, query == null) {
-        reviewYear?.takeIf { query == null }?.let { YearReview.of(it, trips.orEmpty()) }?.takeIf { it.trips.isNotEmpty() }
+    val isWholeList = query == null && !onlyStarred
+    val review = remember(trips, reviewYear, isWholeList) {
+        reviewYear?.takeIf { isWholeList }?.let { YearReview.of(it, trips.orEmpty()) }?.takeIf { it.trips.isNotEmpty() }
     }
-    val months = remember(trips, matches) { (matches?.trips?.map { it.trip } ?: trips.orEmpty()).groupBy(::tripMonth) }
+    val months = remember(trips, matches, onlyStarred) {
+        (matches?.trips?.map { it.trip } ?: trips.orEmpty().filter { !onlyStarred || it.isStarred }).groupBy(::tripMonth)
+    }
     val reasons = remember(matches) { matches?.trips.orEmpty().associate { it.trip.id to it.reason } }
     var choosingMonth by rememberSaveable { mutableStateOf(false) }
 
@@ -222,7 +232,21 @@ internal fun AllTripsContent(
                 SearchBar(text, { query = it }, onClose = { query = null }, takesFocus, onFocused = { takesFocus = false }, grid.isScrollInProgress)
                 return@Box
             }
-            val actions = @Composable {
+            val selector = @Composable { modifier: Modifier ->
+                SelectorKeys(
+                    listOf(false to "All", true to "Starred"),
+                    onlyStarred,
+                    {
+                        wantsStarred = it
+                        grid.requestScrollToItem(0)
+                    },
+                    modifier,
+                    height = 48.dp,
+                )
+            }
+            // Sideways it is next to the title, where there is room.
+            val hasRoom = isLandscape() && !hasNarrowColumns()
+            val keys = @Composable {
                 if (onRestore != null || !trips.isNullOrEmpty()) {
                     IconKeyTray {
                         if (!trips.isNullOrEmpty()) {
@@ -236,7 +260,20 @@ internal fun AllTripsContent(
                     }
                 }
             }
-            if (onBack == null) PageTitle(title, actions) else BackHeader(title, onBack, actions)
+            val actions = @Composable {
+                if (hasStarred && hasRoom) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        selector(Modifier.width(220.dp))
+                        keys()
+                    }
+                } else {
+                    keys()
+                }
+            }
+            Column {
+                if (onBack == null) PageTitle(title, actions) else BackHeader(title, onBack, actions)
+                if (hasStarred && !hasRoom) selector(Modifier.edgeToEdge().fillMaxWidth().padding(top = 4.dp))
+            }
         }
         error?.let { Caption(it, Modifier.padding(vertical = 6.dp), WheelColors.RedInk) }
         if (trips != null && trips.isEmpty()) Caption("No trips yet.", Modifier.padding(top = 12.dp))

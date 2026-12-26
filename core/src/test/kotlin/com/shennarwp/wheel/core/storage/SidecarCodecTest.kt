@@ -1,6 +1,7 @@
 package com.shennarwp.wheel.core.storage
 
 import com.shennarwp.wheel.core.TestTracks.point
+import com.shennarwp.wheel.core.model.DriveFigures
 import com.shennarwp.wheel.core.model.SpeedBucketHistogram
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
@@ -31,6 +32,7 @@ class SidecarCodecTest {
             ),
             pointCount = 121,
             segmentCount = 2,
+            drive = DriveFigures(1.0, 2.0, 3.0, 4.0),
         )
         val trip = Trip(
             id = "trip-abc",
@@ -63,6 +65,7 @@ class SidecarCodecTest {
             ),
             rawPoints = listOf(point(1_786_701_600.0, provider = null)),
             trackHash = "abc123",
+            isStarred = true,
         )
 
         val json = SidecarCodec.encode(trip)
@@ -94,6 +97,7 @@ class SidecarCodecTest {
         assertEquals(trip.overspeed, decoded.overspeed)
         assertEquals(trip.rawPoints, decoded.rawPoints)
         assertEquals(trip.trackHash, decoded.trackHash)
+        assertTrue(decoded.isStarred)
         assertEquals(trip.schemaVersion, decoded.schemaVersion)
         assertTrue(decoded.segments.isEmpty())
     }

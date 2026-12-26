@@ -72,6 +72,21 @@ fun formatMoment(utcMs: Long, today: LocalDate = LocalDate.now()): String {
     return DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH).format(time)
 }
 
+/** "Mon 21 Dec", with the year unless it is this one. */
+fun formatDay(date: LocalDate, today: LocalDate = LocalDate.now()): String =
+    DateTimeFormatter.ofPattern(if (date.year == today.year) "EEE d MMM" else "EEE d MMM yyyy", Locale.ENGLISH).format(date)
+
+/** "12 min ago", in the largest unit that fits. */
+fun formatAgo(utcMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    val minutes = (nowMs - utcMs).coerceAtLeast(0L) / 60_000
+    return when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "$minutes min ago"
+        minutes < 24 * 60 -> "${minutes / 60} h ago"
+        else -> "${formatCount((minutes / (24 * 60)).toInt(), "day")} ago"
+    }
+}
+
 /** "14:32" on the phone's own clock. */
 fun formatTime(utcMs: Long): String =
     DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH).format(Instant.ofEpochMilli(utcMs).atZone(ZoneId.systemDefault()))

@@ -3,6 +3,7 @@ package com.shennarwp.wheel.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -22,10 +24,12 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -42,7 +46,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.model.LatLng
@@ -255,6 +262,11 @@ fun TripDetailScreen(
         onBack = onBack,
         isLookingUp = shownId in lookingUp,
         places = places,
+        onStar = { isStarred ->
+            scope.launch {
+                runCatching { repository.setStarred(shownId, isStarred) }.onFailure { message = "Could not change the star: ${it.message}" }
+            }
+        },
         onSavePlace = { place ->
             scope.launch {
                 runCatching { repository.savePlace(place) }
@@ -290,6 +302,7 @@ internal fun TripDetailContent(
     places: List<NamedPlace> = emptyList(),
     onSavePlace: (NamedPlace) -> Unit = {},
     onDeletePlace: (NamedPlace) -> Unit = {},
+    onStar: (Boolean) -> Unit = {},
 ) {
     var editingPlace by remember { mutableStateOf<NamedPlace?>(null) }
     val startPlace = places.at(trip.startPoint?.geoPoint)
@@ -417,7 +430,11 @@ internal fun TripDetailContent(
             Column(Modifier.weight(1f)) {
                 Text(tripTitle(trip), style = WheelType.TripTitle)
                 val tags = trip.tags.joinToString(", ")
-                Caption(if (tags.isEmpty()) formatTripDate(trip) else "${formatTripDate(trip)}. $tags")
+                // The star lines up with the title. The space around it to touch reaches into the margin.
+                Row(Modifier.offset(x = (-9).dp), verticalAlignment = Alignment.CenterVertically) {
+                    StarToggle(trip.isStarred, onStar)
+                    Caption(if (tags.isEmpty()) formatTripDate(trip) else "${formatTripDate(trip)}. $tags")
+                }
             }
             DistanceDrums(stats.distanceMeters, digits = 4, size = DrumSize.Medium)
         }
@@ -785,6 +802,25 @@ private fun OverspeedDetails(trip: Trip) {
             "Checked",
             "${formatDistance(overspeed.analyzedDistanceMeters)}, ${formatDuration(overspeed.analyzedSeconds)}",
             divider = false,
+        )
+    }
+}
+
+/** Marks a trip, to find it again under "Starred" in the list of all trips. */
+@Composable
+private fun StarToggle(isStarred: Boolean, onChange: (Boolean) -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .toggleable(isStarred, remember { MutableInteractionSource() }, ripple(bounded = false, radius = 20.dp), role = Role.Checkbox, onValueChange = onChange)
+            .semantics { contentDescription = "Star" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (isStarred) WheelIcons.StarFilled else WheelIcons.Star,
+            contentDescription = null,
+            Modifier.size(22.dp),
+            if (isStarred) WheelColors.Accent else WheelColors.Muted,
         )
     }
 }

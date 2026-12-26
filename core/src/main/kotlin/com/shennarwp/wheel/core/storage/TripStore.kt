@@ -12,6 +12,7 @@ import com.shennarwp.wheel.core.model.TripAnomalies
 import com.shennarwp.wheel.core.model.TripOverspeed
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.stats.DriveCalculator
 import com.shennarwp.wheel.core.stats.StatsCalculator
 import java.io.BufferedOutputStream
 import java.io.File
@@ -123,10 +124,15 @@ class TripStore(
         }
     }
 
-    /** Saves [updated] only if the trip is still as in [before], so that a slow lookup never undoes an edit. */
+    /**
+     * Saves [updated] only if the trip is still as in [before], so that a slow lookup never undoes an edit. What a lookup
+     * doesn't touch may have changed, and stays that way: the star, and figures that were added to an older trip.
+     */
     fun saveIfUnchanged(before: Trip, updated: Trip): Boolean = db.transaction {
-        if (loadTrip(before.id) != before) return@transaction false
-        upsertTrip(updated, loadSettings().speedThresholds, countedOnOdometer(before.id)?.meters)
+        fun Trip.like(other: Trip) = copy(isStarred = other.isStarred, stats = stats?.copy(drive = other.stats?.drive))
+        val current = loadTrip(before.id) ?: return@transaction false
+        if (current.like(before) != before) return@transaction false
+        upsertTrip(updated.like(current), loadSettings().speedThresholds, countedOnOdometer(before.id)?.meters)
         writeManifestInternal()
         true
     }
@@ -330,6 +336,40 @@ class TripStore(
                 st.bind(2, id)
                 st.executeInsert()
             }
+        }
+    }
+
+    /** Changes nothing but the star of a trip. */
+    fun setStarred(id: String, isStarred: Boolean) {
+        validateTripId(id)
+        db.prepare("UPDATE trips SET is_starred = ? WHERE id = ?").use { st ->
+            st.bind(1, isStarred)
+            st.bind(2, id)
+            st.executeUpdate()
+        }
+    }
+
+    /** Adds the [TripStats.drive] figures to a trip that was saved without them. Returns whether it has them now. */
+    fun addDriveFigures(id: String): Boolean {
+        validateTripId(id)
+        return db.transaction {
+            val stats = db.query("SELECT stats_json FROM trips WHERE id = ?", listOf(id)).firstOrNull()?.str("stats_json")
+                ?.let { wheelJson.decodeFromString(TripStats.serializer(), it) }
+                ?: return@transaction false
+            if (stats.drive != null) return@transaction true
+            val segments = db.query(
+                "SELECT segment_index, timestamp_ms, lat, lng FROM trip_points WHERE trip_id = ? ORDER BY segment_index ASC, point_index ASC",
+                listOf(id),
+            ).groupBy { it.int("segment_index") }.values.map { rows ->
+                TrackSegment(rows.map { TrackPoint(it.long("timestamp_ms"), it.double("lat"), it.double("lng")) })
+            }
+            if (segments.isEmpty()) return@transaction false
+            db.prepare("UPDATE trips SET stats_json = ? WHERE id = ?").use { st ->
+                st.bind(1, wheelJson.encodeToString(TripStats.serializer(), stats.copy(drive = DriveCalculator.compute(segments))))
+                st.bind(2, id)
+                st.executeUpdate()
+            }
+            true
         }
     }
 
@@ -768,8 +808,8 @@ class TripStore(
                 id, title, notes, tags_json, vehicle_id, trigger_source, start_utc_ms,
                 start_utc_offset_minutes, start_address, end_address, eta_seconds, eta_source,
                 countries_json, stats_json, anomalies_json, overspeed_json, raw_points_json,
-                track_hash, schema_version, odometer_meters
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                track_hash, schema_version, odometer_meters, is_starred
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
         ).use { st ->
             var index = 1
@@ -795,7 +835,8 @@ class TripStore(
             )
             st.bind(index++, withStats.trackHash)
             st.bind(index++, withStats.schemaVersion)
-            st.bind(index, odometerMeters)
+            st.bind(index++, odometerMeters)
+            st.bind(index, withStats.isStarred)
             st.executeInsert()
         }
         deleteTripPoints(withStats.id)
@@ -862,6 +903,7 @@ class TripStore(
             rawPoints = rawPointsJson?.let { wheelJson.decodeFromString(POINT_LIST_SERIALIZER, it) },
             trackHash = row.str("track_hash"),
             schemaVersion = row.int("schema_version"),
+            isStarred = row.long("is_starred") != 0L,
         )
     }
 
@@ -1046,6 +1088,7 @@ class TripStore(
         if (db.query("PRAGMA table_info(trips)").none { it.str("name") == "odometer_meters" }) {
             db.execute("ALTER TABLE trips ADD COLUMN odometer_meters REAL")
         }
+        addStarTo("trips")
         db.execute(
             """
             CREATE TABLE IF NOT EXISTS replaced_tracks (
@@ -1067,6 +1110,7 @@ class TripStore(
             """.trimIndent(),
         )
         db.execute("CREATE TABLE IF NOT EXISTS removed_trips AS SELECT 0 AS change_id, * FROM trips WHERE 0")
+        addStarTo("removed_trips")
         db.execute("CREATE TABLE IF NOT EXISTS removed_points AS SELECT 0 AS change_id, * FROM trip_points WHERE 0")
         db.execute("CREATE INDEX IF NOT EXISTS idx_removed_points ON removed_points(change_id, trip_id)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_trips_start ON trips(start_utc_ms DESC)")
@@ -1098,6 +1142,10 @@ class TripStore(
             )
             """.trimIndent(),
         )
+    }
+
+    private fun addStarTo(table: String) {
+        if ("is_starred" !in columnsOf(table)) db.execute("ALTER TABLE $table ADD COLUMN is_starred INTEGER NOT NULL DEFAULT 0")
     }
 
     private fun migrateLegacyFilesIfNeeded() {

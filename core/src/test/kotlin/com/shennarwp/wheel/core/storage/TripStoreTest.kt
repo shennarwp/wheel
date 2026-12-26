@@ -732,4 +732,63 @@ class TripStoreTest {
         assertEquals(listOf("My home", "Work"), target.loadSettings().places.map { it.name })
         assertEquals(ClusterDesign.W206, target.loadSettings().design)
     }
+
+    @Test
+    fun starsSurviveEditsLookupsBackupsAndUndo() {
+        val store = newStore("stars")
+        store.saveTrip(sampleTrip("a"))
+        val before = store.loadTrip("a")!!
+        store.setStarred("a", true)
+        // A lookup that began before the star was set.
+        assertTrue(store.saveIfUnchanged(before, before.copy(startAddress = "Home")))
+        assertEquals(true to "Home", store.loadTrip("a")!!.let { it.isStarred to it.startAddress })
+        store.saveTrip(store.loadTrip("a")!!.copy(title = "Edited"))
+        assertTrue(store.listTripSummaries().single().isStarred)
+
+        store.undoChange(store.deleteTrip("a")!!)
+        assertTrue(store.loadTrip("a")!!.isStarred)
+        val zip = File(temp.root, "stars.zip").also { store.exportBackup(it) }
+        val other = newStore("stars-other").also { it.importBackup(zip, BackupImportMode.MERGE) }
+        assertTrue(other.loadTrip("a")!!.isStarred)
+        store.setStarred("a", false)
+        assertEquals(false, store.loadTrip("a")!!.isStarred)
+    }
+
+    @Test
+    fun addsStarsToAnOlderDatabase() {
+        val dir = File(temp.root, "stars-old")
+        newStore("stars-old").run {
+            saveTrip(sampleTrip("a"))
+            saveTrip(sampleTrip("b", startSeconds = 1_700_001_000.0))
+            deleteTrip("b")
+        }
+        JdbcSqliteConnection(File(dir, "wheel.db")).use { db ->
+            for (table in listOf("trips", "removed_trips")) db.execute("ALTER TABLE $table DROP COLUMN is_starred")
+        }
+        val store = newStore("stars-old")
+        store.undoChange(store.listChanges().single().id)
+        assertEquals(listOf("b" to false, "a" to false), store.listTripSummaries().map { it.id to it.isStarred })
+        store.setStarred("b", true)
+        store.deleteTrip("b")
+        store.undoChange(store.listChanges().single().id)
+        assertTrue(store.loadTrip("b")!!.isStarred)
+    }
+
+    @Test
+    fun addsDriveFiguresToOlderTrips() {
+        val store = newStore("drive-figures")
+        val complete = store.saveTrip(sampleTrip("a")).stats!!
+        assertNotNull(complete.drive)
+        store.saveTrip(sampleTrip("a").copy(stats = complete.copy(drive = null)))
+        val before = store.loadTrip("a")!!
+        assertNull(before.stats!!.drive)
+        assertTrue(store.addDriveFigures("a"))
+        assertTrue(store.addDriveFigures("a"))
+        assertEquals(complete, store.listTripSummaries().single().stats)
+        assertTrue(store.saveIfUnchanged(before, before.copy(endAddress = "Office")))
+        assertEquals(complete, store.loadTrip("a")!!.stats)
+        assertEquals(false, store.addDriveFigures("missing"))
+        store.saveTrip(Trip(id = "empty", startUtcMs = 0L, stats = complete.copy(drive = null)))
+        assertEquals(false, store.addDriveFigures("empty"))
+    }
 }
