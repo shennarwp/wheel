@@ -63,6 +63,7 @@ import com.shennarwp.wheel.ui.components.NumberPlate
 import com.shennarwp.wheel.ui.components.OdometerReadout
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.RowDivider
+import com.shennarwp.wheel.ui.components.ScrollingPane
 import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.SwitchRow
 import com.shennarwp.wheel.ui.components.TonalStrip
@@ -75,6 +76,8 @@ import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
+import com.shennarwp.wheel.ui.components.rememberColumnScroll
+import com.shennarwp.wheel.ui.components.scrollsWith
 import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.components.woodConsole
 import com.shennarwp.wheel.ui.components.woodTrim
@@ -450,13 +453,14 @@ internal fun VehicleContent(
     }
 
     if (isLandscape()) {
+        val columns = rememberColumnScroll()
         Row(Modifier.fillMaxSize().pageBackground()) {
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+            ScrollingPane(columns, 0, Modifier.weight(1f).fillMaxHeight()) {
                 VehiclePhoto(summary.photo, description, Modifier.fillMaxSize(), photoVersion)
                 CompositionLocalProvider(LocalKeysOnPicture provides true, content = keys)
             }
             Column(Modifier.weight(1f).statusBarsPadding()) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { details() }
+                Column(Modifier.weight(1f).scrollsWith(columns, 1)) { details() }
                 showTrips()
             }
         }

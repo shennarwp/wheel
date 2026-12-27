@@ -134,7 +134,7 @@ internal fun Modifier.raised(distance: Dp) = layout { measurable, constraints ->
 /**
  * Standard page: a fixed header, content and an optional footer that stays above the system bars.
  * [second] continues the content below it, or in landscape in its own column on the right.
- * The content scrolls unless [scrolls] is false, in which case it has to fit the space it is given.
+ * Both columns scroll together. The content scrolls unless [scrolls] is false, in which case it has to fit the space it is given.
  * A [hero] is a picture at the very top of an upright page that scrolls along. The header floats over it, and gets a
  * background once [coversHero] is true.
  */
@@ -151,11 +151,14 @@ fun WheelPage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val twoColumns = second != null && isLandscape()
-    val secondScrollState = rememberScrollState()
+    val columns = rememberColumnScroll(scrollState)
     val shownHero = hero.takeIf { !isLandscape() }
 
-    fun Modifier.scrolling(state: ScrollState) =
-        if (scrolls) verticalScroll(state).padding(bottom = 20.dp) else this
+    fun Modifier.scrolling(column: Int = 0) = when {
+        !scrolls -> this
+        twoColumns -> scrollsWith(columns, column).padding(bottom = 20.dp)
+        else -> verticalScroll(scrollState).padding(bottom = 20.dp)
+    }
     Row(
         modifier = modifier
             .fillMaxSize()
@@ -169,7 +172,7 @@ fun WheelPage(
         Column(Modifier.weight(1f).fillMaxHeight()) {
             if (shownHero != null) {
                 Box(Modifier.weight(1f)) {
-                    Column(Modifier.fillMaxSize().scrolling(scrollState)) {
+                    Column(Modifier.fillMaxSize().scrolling()) {
                         Box(Modifier.overMargins()) { shownHero() }
                         content()
                         second?.invoke(this)
@@ -185,7 +188,7 @@ fun WheelPage(
             } else {
                 // The horizon behind a W206 dial reaches up under the header.
                 Box(Modifier.zIndex(if (ClusterStyle.isW206) 1f else 0f).padding(top = 8.dp)) { header() }
-                Column(Modifier.weight(1f).scrolling(scrollState)) {
+                Column(Modifier.weight(1f).fillMaxWidth().scrolling()) {
                     content()
                     if (second != null && !twoColumns) second()
                 }
@@ -201,7 +204,7 @@ fun WheelPage(
         }
         if (second != null && twoColumns) {
             Column(
-                Modifier.weight(1f).fillMaxHeight().scrolling(secondScrollState).padding(top = 8.dp),
+                Modifier.weight(1f).fillMaxHeight().scrolling(column = 1).padding(top = 8.dp),
                 content = second,
             )
         }
