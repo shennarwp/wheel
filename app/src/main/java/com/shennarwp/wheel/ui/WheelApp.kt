@@ -72,6 +72,7 @@ import com.shennarwp.wheel.ui.screens.AutomaticRecordingScreen
 import com.shennarwp.wheel.ui.screens.BackupScreen
 import com.shennarwp.wheel.ui.screens.DashboardScreen
 import com.shennarwp.wheel.ui.screens.GpsScreen
+import com.shennarwp.wheel.ui.screens.ParkedCarScreen
 import com.shennarwp.wheel.ui.screens.PlacesScreen
 import com.shennarwp.wheel.ui.screens.RecordingScreen
 import com.shennarwp.wheel.ui.screens.RestoreScreen
@@ -102,6 +103,7 @@ object Routes {
     const val SETTINGS_PLACES = "settings/places"
     const val SETTINGS_BACKUP = "settings/backup"
     const val ALL_TRIPS = "all-trips"
+    const val PARKED_CAR = "parked-car"
     const val VEHICLE_TRIPS = "vehicle/{vehicleId}/trips"
     const val RESTORE = "restore"
     const val TRIP_DETAIL = "trip/{tripId}"
@@ -250,10 +252,14 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                                 onOpenRecording = { navController.navigate(Routes.record()) { launchSingleTop = true } },
                                 onSpeedLimits = { navController.navigate(Routes.SETTINGS_GPS) },
                                 onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                                onParkedCar = { navController.navigate(Routes.PARKED_CAR) { launchSingleTop = true } },
                                 // Small phones have no room for both.
                                 showsHints = deletion == null,
                             )
                         }
+                    }
+                    composable(Routes.PARKED_CAR) {
+                        ParkedCarScreen(repository, onBack = { navController.popBackStack(Routes.PARKED_CAR, inclusive = true) })
                     }
                     composable(Routes.RECORD, listOf(optionalArgument("start"))) { entry ->
                         fun leaveTo(route: String) = navController.navigate(route) {

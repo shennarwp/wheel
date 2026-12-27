@@ -74,8 +74,8 @@ class DrivenRoads(val map: RoadMap?, val focus: List<TrackPoint>, val done: Int,
 /** Meters on roads that no earlier trip used, by the id of the trip, and those roads of the last 30 days. */
 data class NewRoadFigures(val metersByTrip: Map<String, Double> = emptyMap(), val recent: List<List<GeoPoint>> = emptyList())
 
-/** Where the car has stood [sinceUtcMs]. The [place] is one of the user's own or a street, if it is known. */
-data class ParkedCar(val point: GeoPoint, val sinceUtcMs: Long, val place: String?)
+/** Where the car of the latest trip has stood [sinceUtcMs]. The [place] is one of the user's own or a street, if it is known. */
+data class ParkedCar(val point: GeoPoint, val sinceUtcMs: Long, val place: String?, val vehicleId: String? = null)
 
 class WheelRepository(
     rootDir: File,
@@ -302,7 +302,8 @@ class WheelRepository(
     suspend fun parkedCar(): ParkedCar? = withContext(Dispatchers.IO) {
         val trip = listTripSummaries().firstOrNull() ?: return@withContext null
         val end = loadRoutePreview(trip.id).lastOrNull()?.points?.lastOrNull() ?: return@withContext null
-        ParkedCar(end.geoPoint, end.timestampMs, loadSettings().places.at(end.geoPoint)?.name ?: trip.endAddress?.substringBefore(',')?.ifBlank { null })
+        val place = loadSettings().places.at(end.geoPoint)?.name ?: trip.endAddress?.substringBefore(',')?.ifBlank { null }
+        ParkedCar(end.geoPoint, end.timestampMs, place, trip.vehicleId)
     }
 
     suspend fun setStarred(tripId: String, isStarred: Boolean) = withContext(Dispatchers.IO) {

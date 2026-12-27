@@ -75,6 +75,7 @@ import com.google.maps.android.compose.MarkerComposable
 import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
+import com.shennarwp.wheel.core.geo.Geodesic
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.TrackPoint
@@ -698,6 +699,53 @@ fun PlaceMap(camera: CameraPositionState, radiusMeters: Int, onCentre: () -> Uni
             onCentre,
             Modifier.padding(end = 16.dp, bottom = 16.dp).align(Alignment.BottomEnd),
         )
+    }
+}
+
+/** The parked [car] and the [position] of the user, if it is known. A key shows both again. */
+@Composable
+internal fun ParkedMap(car: GeoPoint, position: GeoPoint?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val parked = LatLng(car.lat, car.lng)
+    val here = position?.let { LatLng(it.lat, it.lng) }
+    val camera = rememberCameraPositionState { this.position = CameraPosition.fromLatLngZoom(parked, 17f) }
+    var wasMoved by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(camera.isMoving) {
+        if (camera.isMoving && camera.cameraMoveStartedReason != CameraMoveStartedReason.DEVELOPER_ANIMATION) wasMoved = true
+    }
+    suspend fun showBoth() = camera.animateTo(context) {
+        // Around two points close to each other, the map would show little more than a lawn.
+        if (position == null || Geodesic.distanceMeters(car, position) < 60.0) {
+            CameraUpdateFactory.newLatLngZoom(parked, 18f)
+        } else {
+            CameraUpdateFactory.newLatLngBounds(LatLngBounds.builder().include(parked).include(here!!).build(), 150)
+        }
+    }
+    LaunchedEffect(position != null) { if (position != null && !wasMoved) showBoth() }
+    Box(modifier.semantics { contentDescription = "Map of the parked car" }) {
+        DarkMap(camera, Modifier.matchParentSize()) {
+            if (here != null) {
+                MarkerComposable(state = rememberUpdatedMarkerState(here), anchor = Offset(0.5f, 0.5f), title = "Your position") { PositionDot() }
+            }
+            MarkerComposable(state = rememberUpdatedMarkerState(parked), anchor = Offset(0.5f, 1f), title = "Parked car", zIndex = 1f) { ParkingPin() }
+        }
+        MapKeys(
+            camera,
+            WheelIcons.Gps,
+            "Show the car and my position",
+            onCentre = { scope.launch { showBoth() } },
+            Modifier.padding(end = 16.dp, bottom = 16.dp).align(Alignment.BottomEnd),
+        )
+    }
+}
+
+@Composable
+internal fun PositionDot() {
+    Canvas(Modifier.size(36.dp)) {
+        drawCircle(WheelColors.Accent.copy(alpha = 0.25f))
+        drawCircle(Color.White, 10.dp.toPx())
+        drawCircle(WheelColors.Accent, 7.dp.toPx())
     }
 }
 
