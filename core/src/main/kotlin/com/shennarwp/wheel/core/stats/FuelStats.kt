@@ -7,7 +7,18 @@ import com.shennarwp.wheel.core.model.Fueling
 import java.time.LocalDate
 
 /** Which fill-ups count: the last few, those of the last year, or all. */
-enum class FuelRange(val count: Int? = null, val years: Long? = null) { LAST_10(10), LAST_20(20), LAST_50(50), YEAR(years = 1), ALL }
+enum class FuelRange(val count: Int? = null, val years: Long? = null) {
+    LAST_10(10),
+    LAST_20(20),
+    YEAR(years = 1),
+    ALL,
+    ;
+
+    companion object {
+        /** The ranges to choose from with this many [fillUps]. The last few of them only count if there are more. */
+        fun choices(fillUps: Int): List<FuelRange> = entries.filter { it.count == null || it.count < fillUps }
+    }
+}
 
 /** From one full tank to the next: all [fuelings] after the first one, and the distance driven with them. */
 data class FuelTank(val fuelings: List<Fueling>, val km: Double) {

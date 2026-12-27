@@ -62,6 +62,14 @@ fun FuelStatsScreen(repository: WheelRepository, vehicleId: String, onBack: () -
     FuelStatsContent(log, costs, onBack, today)
 }
 
+private val FuelRange.label: String
+    get() = when (this) {
+        FuelRange.LAST_10 -> "Last 10"
+        FuelRange.LAST_20 -> "Last 20"
+        FuelRange.YEAR -> "Year"
+        FuelRange.ALL -> "All"
+    }
+
 /** What the chart can show. */
 private enum class FuelFigure(val title: String) {
     CONSUMPTION("Consumption"),
@@ -102,7 +110,10 @@ private enum class FuelFigure(val title: String) {
 
 @Composable
 internal fun FuelStatsContent(log: FuelLog, costs: List<Cost>, onBack: () -> Unit, today: LocalDate = LocalDate.now()) {
-    var range by rememberSaveable { mutableStateOf(FuelRange.ALL) }
+    var chosen by rememberSaveable { mutableStateOf(FuelRange.ALL) }
+    val choices = FuelRange.choices(log.entries.size)
+    // Fill-ups may have been deleted since.
+    val range = if (chosen in choices) chosen else FuelRange.ALL
     val stats = remember(log, costs, range, today) { FuelStats(log, costs, range, today) }
     val hasData = log.entries.isNotEmpty() || costs.isNotEmpty()
     WheelPage(
@@ -111,9 +122,9 @@ internal fun FuelStatsContent(log: FuelLog, costs: List<Cost>, onBack: () -> Uni
                 BackHeader("Statistics", onBack)
                 if (hasData) {
                     SelectorKeys(
-                        listOf(FuelRange.LAST_10 to "10", FuelRange.LAST_20 to "20", FuelRange.LAST_50 to "50", FuelRange.YEAR to "Year", FuelRange.ALL to "All"),
+                        choices.map { it to it.label },
                         range,
-                        { range = it },
+                        { chosen = it },
                         Modifier.edgeToEdge().fillMaxWidth().padding(top = 6.dp),
                         height = 48.dp,
                     )

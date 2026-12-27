@@ -49,7 +49,7 @@ class FuelStatsTest {
     @Test
     fun countsTheLastFillUpsOrTheLastYear() {
         val fills = (0L..24L).map { fill(it * 30, 10.0 + it, 100.0) }.toTypedArray()
-        assertEquals(listOf(10, 20, 25, 13, 25), FuelRange.entries.map { stats(*fills, range = it).entries.size })
+        assertEquals(listOf(10, 20, 13, 25), FuelRange.entries.map { stats(*fills, range = it).entries.size })
         // The first tank in the range counts, although it began before.
         assertEquals(PerDistance(145.0, 1000.0), stats(*fills, range = FuelRange.LAST_10).consumption)
     }
@@ -65,5 +65,12 @@ class FuelStatsTest {
         assertEquals(listOf(null to 200.0, CostKind.TAX to 150.0, CostKind.TOLL to 9.0, CostKind.REFUND to -30.0), stats(*fills, costs = costs, range = FuelRange.YEAR).spending)
         // Only since the first of these fill-ups.
         assertEquals(listOf(null to 200.0, CostKind.TAX to 150.0, CostKind.REFUND to -30.0), stats(*fills, costs = costs, range = FuelRange.LAST_10).spending)
+    }
+
+    @Test
+    fun offersOnlyRangesThatLeaveSomethingOut() {
+        assertEquals(listOf(FuelRange.YEAR, FuelRange.ALL), FuelRange.choices(10))
+        assertEquals(listOf(FuelRange.LAST_10, FuelRange.YEAR, FuelRange.ALL), FuelRange.choices(20))
+        assertEquals(FuelRange.entries.toList(), FuelRange.choices(21))
     }
 }
