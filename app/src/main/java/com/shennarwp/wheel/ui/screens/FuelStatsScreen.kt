@@ -21,11 +21,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.Cost
 import com.shennarwp.wheel.core.model.CostKind
+import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.stats.DatedValue
 import com.shennarwp.wheel.core.stats.FuelLog
 import com.shennarwp.wheel.core.stats.FuelRange
 import com.shennarwp.wheel.core.stats.FuelStats
 import com.shennarwp.wheel.core.stats.MonthSpending
+import com.shennarwp.wheel.core.stats.TemperatureConsumption
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
@@ -34,6 +36,7 @@ import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SpendingChart
 import com.shennarwp.wheel.ui.components.SpendingColors
+import com.shennarwp.wheel.ui.components.TemperatureChart
 import com.shennarwp.wheel.ui.components.ValueChart
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPage
@@ -45,10 +48,12 @@ import com.shennarwp.wheel.ui.formatDay
 import com.shennarwp.wheel.ui.formatMoney
 import com.shennarwp.wheel.ui.formatMonth
 import com.shennarwp.wheel.ui.formatShortDay
+import com.shennarwp.wheel.ui.formatTemperature
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
 import java.time.LocalDate
 import java.util.Locale
+import kotlin.math.abs
 
 /** Consumption, CO₂ and costs of a vehicle. */
 @Composable
@@ -58,8 +63,11 @@ fun FuelStatsScreen(repository: WheelRepository, vehicleId: String, onBack: () -
     val entries by produceState<Pair<FuelLog, List<Cost>>?>(null, repository, vehicleId, dataVersion, today) {
         value = FuelLog(repository.listFuelings(vehicleId)) to repository.listCosts(vehicleId)
     }
+    val trips by produceState(emptyList<Trip>(), repository, vehicleId, dataVersion) {
+        value = repository.listTripSummaries().filter { it.vehicleId == vehicleId }
+    }
     val (log, costs) = entries ?: return
-    FuelStatsContent(log, costs, onBack, today)
+    FuelStatsContent(log, costs, onBack, today, trips)
 }
 
 private val FuelRange.label: String
@@ -109,7 +117,7 @@ private enum class FuelFigure(val title: String) {
 }
 
 @Composable
-internal fun FuelStatsContent(log: FuelLog, costs: List<Cost>, onBack: () -> Unit, today: LocalDate = LocalDate.now()) {
+internal fun FuelStatsContent(log: FuelLog, costs: List<Cost>, onBack: () -> Unit, today: LocalDate = LocalDate.now(), trips: List<Trip> = emptyList()) {
     var chosen by rememberSaveable { mutableStateOf(FuelRange.ALL) }
     val choices = FuelRange.choices(log.entries.size)
     // Fill-ups may have been deleted since.
@@ -144,6 +152,7 @@ internal fun FuelStatsContent(log: FuelLog, costs: List<Cost>, onBack: () -> Uni
         if (stats.entries.isNotEmpty()) {
             Chart(stats, today)
             Averages(stats)
+            Temperature(stats, trips, today)
         }
     }
 }
@@ -211,6 +220,32 @@ private fun Averages(stats: FuelStats) {
     if (rows.isEmpty()) return
     Section("On average and in total", Modifier.padding(top = 18.dp), titleOnCard = true) {
         Column { rows.forEachIndexed { index, (label, value) -> ValueRow(label, value, divider = index < rows.lastIndex) } }
+    }
+}
+
+/** The consumption of each tank by the temperature of its trips. Only there once trips have their weather. */
+@Composable
+private fun Temperature(stats: FuelStats, trips: List<Trip>, today: LocalDate) {
+    val found = remember(stats, trips) { TemperatureConsumption.of(stats.tanks, trips) }
+    if (found.tanks.isEmpty()) return
+    var touched by remember(found) { mutableStateOf<Int?>(null) }
+    val selected = touched ?: found.tanks.lastIndex
+    val tank = found.tanks[selected]
+    Section("Consumption by temperature", Modifier.padding(top = 18.dp, bottom = 4.dp), titleOnCard = true) {
+        Column {
+            ValueRow("${formatDay(tank.date, today)}, ${formatTemperature(tank.temperatureC)}", formatConsumption(tank.litersPer100Km), divider = false)
+            TemperatureChart(found, selected, onSelect = { touched = it })
+            Caption(trendText(found.trend), Modifier.padding(top = 2.dp, bottom = 4.dp))
+        }
+    }
+}
+
+private fun trendText(trend: TemperatureConsumption.Trend?): String {
+    val change = trend?.per10Colder
+    return when {
+        change == null -> "One point per tank. A trend needs ${TemperatureConsumption.MIN_TANKS} tanks, some of them in colder weather."
+        abs(change) < 0.05 -> "One point per tank. Dashed: the temperature makes almost no difference."
+        else -> "One point per tank. Dashed: ${String.format(Locale.ROOT, "%.1f", abs(change))} l/100 km ${if (change > 0) "more" else "less"} when it is 10 °C colder."
     }
 }
 

@@ -20,8 +20,8 @@ enum class FuelRange(val count: Int? = null, val years: Long? = null) {
     }
 }
 
-/** From one full tank to the next: all [fuelings] after the first one, and the distance driven with them. */
-data class FuelTank(val fuelings: List<Fueling>, val km: Double) {
+/** From one full tank on the day [since] to the next: all [fuelings] after the first one, and the distance driven with them. */
+data class FuelTank(val fuelings: List<Fueling>, val km: Double, val since: LocalDate) {
     val liters: Double = fuelings.sumOf { it.liters }
 
     val litersPer100Km: Double get() = liters / km * 100
@@ -59,7 +59,8 @@ class FuelStats(log: FuelLog, costs: List<Cost>, range: FuelRange, today: LocalD
 
     val currency: String = log.entries.lastOrNull()?.fueling?.currency ?: costs.maxByOrNull { it.epochDay }?.currency ?: "EUR"
 
-    private val tanks = entries.mapNotNull { entry -> entry.tank?.let { entry.fueling.date to it } }
+    /** With the day on which each was full again. */
+    val tanks: List<Pair<LocalDate, FuelTank>> = entries.mapNotNull { entry -> entry.tank?.let { entry.fueling.date to it } }
 
     val consumption: PerDistance? = perDistance { it.liters }
     val co2: PerDistance? = perDistance { it.co2Kg }

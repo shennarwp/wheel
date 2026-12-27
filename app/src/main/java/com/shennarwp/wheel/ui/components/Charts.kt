@@ -44,6 +44,7 @@ import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.SpeedBucketHistogram
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.stats.MonthSpending
+import com.shennarwp.wheel.core.stats.TemperatureConsumption
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.ModernColors
@@ -246,6 +247,71 @@ fun ValueChart(
         draw.drawLine(ChartColors.Ink, Offset(point.x, 10f * unit), Offset(point.x, 116f * unit), unit)
         draw.drawCircle(ChartColors.Ink, 5.5f * unit, point)
         draw.drawCircle(ChartColors.Line, 3.5f * unit, point)
+    }
+}
+
+/** One point per tank, with its temperature from left to right and a dashed line for the trend. Tap or drag to choose the [selected] one. */
+@Composable
+internal fun TemperatureChart(consumption: TemperatureConsumption, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val tanks = consumption.tanks
+    if (tanks.isEmpty()) return
+    val liters = tanks.map { it.litersPer100Km }
+    val degrees = tanks.map { it.temperatureC }
+    val stepY = niceStep((liters.max() - liters.min()).coerceAtLeast(liters.max() * 0.1), 4, minimum = 0.1)
+    val minY = floor(liters.min() / stepY) * stepY
+    val maxY = (ceil(liters.max() / stepY) * stepY).coerceAtLeast(minY + stepY)
+    val stepX = niceStep(degrees.max() - degrees.min(), 5, minimum = 2.0)
+    val minX = floor(degrees.min() / stepX) * stepX
+    val maxX = (ceil(degrees.max() / stepX) * stepX).coerceAtLeast(minX + stepX)
+    val left = 44f
+    val right = 334f
+    val top = 10f
+    val bottom = 146f
+
+    fun x(celsius: Double) = left + (right - left) * ((celsius - minX) / (maxX - minX)).toFloat()
+    fun y(value: Double) = bottom - (bottom - top) * ((value - minY) / (maxY - minY)).toFloat()
+    val points = tanks.map { Offset(x(it.temperatureC), y(it.litersPer100Km)) }
+
+    val currentPoints by rememberUpdatedState(points)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    fun choose(at: Offset, width: Int) =
+        currentOnSelect(currentPoints.indices.minBy { (currentPoints[it] - at * (350f / width)).getDistanceSquared() })
+
+    val touch = Modifier.pointerInput(Unit) {
+        detectTapGestures { choose(it, size.width) }
+    }.pointerInput(Unit) {
+        detectHorizontalDragGestures { change, _ ->
+            change.consume()
+            choose(change.position, size.width)
+        }
+    }
+    val description = "Consumption by temperature, ${tanks.size} ${if (tanks.size == 1) "tank" else "tanks"} between ${degrees.min().roundToInt()} and ${degrees.max().roundToInt()} °C"
+    Instrument(350f, description, modifier.fillMaxWidth().then(touch), aspectRatio = 350f / 176f) {
+        for (index in 0..((maxY - minY) / stepY).roundToInt()) {
+            val value = minY + index * stepY
+            draw.drawLine(ChartColors.Grid, Offset(left * unit, y(value) * unit), Offset(right * unit, y(value) * unit), unit)
+            label(String.format(Locale.ROOT, if (stepY >= 1.0) "%.0f" else "%.1f", value), 36f, y(value) + 5f, 13f, color = ChartColors.Label, align = 1f)
+        }
+        for (index in 0..((maxX - minX) / stepX).roundToInt()) {
+            val value = minX + index * stepX
+            label("${value.roundToInt()}°", x(value), 168f, 13f, color = ChartColors.Label)
+        }
+        consumption.trend?.let { trend ->
+            draw.clipRect(left * unit, top * unit, right * unit, bottom * unit) {
+                drawLine(
+                    ChartColors.Label,
+                    Offset(x(degrees.min()) * unit, y(trend.litersAt(degrees.min())) * unit),
+                    Offset(x(degrees.max()) * unit, y(trend.litersAt(degrees.max())) * unit),
+                    1.5f * unit,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f * unit, 4f * unit)),
+                )
+            }
+        }
+        // Points on top of each other look darker.
+        points.forEach { draw.drawCircle(ChartColors.Line.copy(alpha = 0.7f), 4f * unit, it * unit) }
+        val point = points[selected.coerceIn(points.indices)] * unit
+        draw.drawCircle(ChartColors.Ink, 6.5f * unit, point)
+        draw.drawCircle(ChartColors.Line, 4.5f * unit, point)
     }
 }
 

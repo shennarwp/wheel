@@ -1,6 +1,7 @@
 package com.shennarwp.wheel.core.stats
 
 import com.shennarwp.wheel.core.model.Fueling
+import java.time.LocalDate
 
 /** A fill-up with the distance since the one before, and what was used since the last full [tank] if that is known. */
 data class FuelEntry(val fueling: Fueling, val km: Double?, val tank: FuelTank?) {
@@ -22,12 +23,14 @@ class FuelLog(fuelings: List<Fueling>) {
         // Since the last full tank. The distance is null once a part of it is unknown.
         var open = emptyList<Fueling>()
         var openKm: Double? = 0.0
+        var openSince = LocalDate.MIN
         var previous: Fueling? = null
         entries = fuelings.sortedWith(Order).map { fueling ->
             val before = previous
             previous = fueling
             val driven = fueling.tripKm ?: before?.odometerKm?.let { from -> fueling.odometerKm?.minus(from) }?.takeIf { it > 0.0 }
             if (before == null || fueling.isStart) {
+                openSince = fueling.date
                 open = emptyList()
                 openKm = 0.0
                 return@map FuelEntry(fueling, driven, null)
@@ -35,7 +38,8 @@ class FuelLog(fuelings: List<Fueling>) {
             open = open + fueling
             openKm = driven?.let { openKm?.plus(it) }
             if (!fueling.isFull) return@map FuelEntry(fueling, driven, null)
-            val tank = openKm?.takeIf { it > 0.0 }?.let { FuelTank(open, it) }
+            val tank = openKm?.takeIf { it > 0.0 }?.let { FuelTank(open, it, openSince) }
+            openSince = fueling.date
             open = emptyList()
             openKm = 0.0
             FuelEntry(fueling, driven, tank)
