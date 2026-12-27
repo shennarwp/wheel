@@ -452,29 +452,37 @@ fun <T> SelectorKeys(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     height: Dp = 52.dp,
-) {
+) = SelectorKeys(options, setOf(selected), Role.RadioButton, onSelect, modifier, height)
+
+/** Keys like [SelectorKeys] that each stay in on their own. [onChange] gets all that are in after a tap. */
+@Composable
+fun <T> MultiSelectorKeys(options: List<Pair<T, String>>, selected: Set<T>, onChange: (Set<T>) -> Unit, modifier: Modifier = Modifier, height: Dp = 52.dp) =
+    SelectorKeys(options, selected, Role.Checkbox, { onChange(if (it in selected) selected - it else selected + it) }, modifier, height)
+
+@Composable
+private fun <T> SelectorKeys(options: List<Pair<T, String>>, selected: Set<T>, role: Role, onSelect: (T) -> Unit, modifier: Modifier, height: Dp) {
     if (ClusterStyle.isW206) {
-        StarSelector(options, selected, onSelect, modifier, height - 6.dp)
+        StarSelector(options, selected, role, onSelect, modifier, height - 6.dp)
         return
     }
     if (ClusterStyle.isModern) {
-        PillSelector(options, selected, onSelect, modifier, height)
+        PillSelector(options, selected, role, onSelect, modifier, height)
         return
     }
     if (ClusterStyle.isW220) {
-        LampSelector(options, selected, onSelect, modifier, height)
+        LampSelector(options, selected, role, onSelect, modifier, height)
         return
     }
     KeyTray(modifier.selectableGroup()) {
         options.forEach { (value, label) ->
-            val isSelected = value == selected
+            val isSelected = value in selected
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .height(height)
                     .clip(KeyShape)
                     .keyFace(KeyTone.Neutral, isSelected)
-                    .selectable(isSelected, role = Role.RadioButton) { onSelect(value) }
+                    .selectable(isSelected, role = role) { onSelect(value) }
                     .padding(horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),

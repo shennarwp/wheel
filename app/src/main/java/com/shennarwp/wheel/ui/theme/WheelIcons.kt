@@ -29,6 +29,7 @@ object WheelIcons {
     val Edit = line("M4 20l1-4L16 5l3 3L8 19z")
     val Expand = line("M6 9.5l6 6 6-6")
     val Faster = line("M4 6l7 6-7 6zM13 6l7 6-7 6z")
+    val Fuel = line("M5 20V6a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v14M3.500 20h12M7.500 7.500h4v4h-4zM14 12h1.500a1.500 1.500 0 0 1 1.500 1.500V16a1.500 1.500 0 0 0 3 0V8.500L17 5.500")
     val Gps = line("M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 3v4M12 17v4M3 12h4M17 12h4")
     val Home = line("M4 11l8-7 8 7v9h-5v-6H9v6H4z")
     val Key = line("M6.500 6.800a5.200 5.200 0 1 0 0 10.400 5.200 5.200 0 0 0 0-10.400zM11.700 12H23v4.600M18.300 12v3.600")

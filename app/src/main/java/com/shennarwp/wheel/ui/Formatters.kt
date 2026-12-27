@@ -16,6 +16,14 @@ fun formatDistance(meters: Double): String = when {
     else -> String.format(Locale.ROOT, "%.0f m", meters)
 }
 
+fun formatConsumption(litersPer100Km: Double): String = String.format(Locale.ROOT, "%.2f l/100 km", litersPer100Km)
+
+fun formatLiters(liters: Double): String = String.format(Locale.ROOT, "%.2f l", liters)
+
+/** "73.72 €", or another currency by its code. Prices of a litre have three [decimals]. */
+fun formatMoney(amount: Double, currency: String, decimals: Int = 2): String =
+    String.format(Locale.ROOT, "%.${decimals}f %s", amount, if (currency == "EUR") "€" else currency)
+
 fun formatShare(part: Double, all: Double): String = String.format(Locale.ROOT, "%.0f%%", if (all > 0.0) part / all * 100 else 0.0)
 
 fun formatSpeed(kmh: Double): String = String.format(Locale.ROOT, "%.0f km/h", kmh)

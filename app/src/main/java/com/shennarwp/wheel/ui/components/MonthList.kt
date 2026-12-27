@@ -1,0 +1,137 @@
+package com.shennarwp.wheel.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.ui.theme.WheelIcons
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+
+/** How many rows of a [MonthList] are next to each other. */
+@Composable
+internal fun monthListColumns(): Int = if (isLandscape()) 2 else 1
+
+/** A long list of rows below their months, in two columns if held sideways. In the W220 design, one that is not [isEmpty] is on a screen. */
+@Composable
+internal fun ColumnScope.MonthList(state: LazyGridState, isEmpty: Boolean, content: LazyGridScope.() -> Unit) {
+    val list = @Composable {
+        LazyVerticalGrid(
+            GridCells.Fixed(monthListColumns()),
+            state = state,
+            contentPadding = PaddingValues(bottom = if (ClusterStyle.isW220) 0.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 0.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else if (ClusterStyle.isW220) 1.dp else 24.dp),
+            content = content,
+        )
+    }
+    if (ClusterStyle.isW220 && !isEmpty) {
+        Box(Modifier.weight(1f, fill = false).padding(top = 6.dp, bottom = 16.dp).wide().bezel().screenGlass()) { OnScreen(list) }
+    } else {
+        list()
+    }
+}
+
+/** The heading of a month. The rows scroll away behind it. */
+@Composable
+internal fun MonthHeading(month: String, summary: String) {
+    if (ClusterStyle.isW220) {
+        MonthBar(month, summary)
+        return
+    }
+    Row(Modifier.fillMaxWidth().then(rowBackground()).padding(top = 6.dp, bottom = 4.dp), Arrangement.spacedBy(12.dp)) {
+        SectionTitle(month, Modifier.weight(1f).alignByBaseline())
+        Caption(summary, Modifier.alignByBaseline())
+    }
+}
+
+/** Slides the row of a [noun] left to uncover a delete key, and right for an edit key. */
+@Composable
+internal fun SwipeKeys(noun: String, onEdit: () -> Unit, onDelete: () -> Unit, row: @Composable (Modifier) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val reveal = with(LocalDensity.current) { 96.dp.toPx() }
+    val offset = remember { Animatable(0f) }
+
+    @Composable
+    fun BoxScope.UncoveredKey(label: String, icon: ImageVector, tone: KeyTone, alignment: Alignment, onClick: () -> Unit) {
+        KeyTray(Modifier.align(alignment)) {
+            StackedKey(
+                label = label,
+                icon = icon,
+                onClick = {
+                    scope.launch { offset.animateTo(0f) }
+                    onClick()
+                },
+                modifier = Modifier.width(74.dp),
+                height = 47.dp,
+                iconSize = 22.dp,
+                gap = 2.dp,
+                tone = tone,
+                textStyle = SmallKeyText,
+            )
+        }
+    }
+    Box(Modifier.fillMaxWidth()) {
+        if (offset.value < 0f) UncoveredKey("Delete", WheelIcons.Trash, KeyTone.Danger, Alignment.CenterEnd, onDelete)
+        if (offset.value > 0f) UncoveredKey("Edit", WheelIcons.Edit, KeyTone.Neutral, Alignment.CenterStart, onEdit)
+        row(
+            Modifier
+                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .draggable(
+                    state = rememberDraggableState { delta ->
+                        scope.launch { offset.snapTo((offset.value + delta).coerceIn(-reveal, reveal)) }
+                    },
+                    orientation = Orientation.Horizontal,
+                    onDragStopped = { velocity ->
+                        val end = offset.value + velocity * 0.1f
+                        offset.animateTo(
+                            when {
+                                end < -reveal / 2 && offset.value < 0f -> -reveal
+                                end > reveal / 2 && offset.value > 0f -> reveal
+                                else -> 0f
+                            },
+                        )
+                    },
+                )
+                .semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction("Edit $noun") {
+                            onEdit()
+                            true
+                        },
+                        CustomAccessibilityAction("Delete $noun") {
+                            onDelete()
+                            true
+                        },
+                    )
+                },
+        )
+    }
+}

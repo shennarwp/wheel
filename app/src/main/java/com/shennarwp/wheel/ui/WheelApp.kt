@@ -71,6 +71,8 @@ import com.shennarwp.wheel.ui.screens.AllTripsScreen
 import com.shennarwp.wheel.ui.screens.AutomaticRecordingScreen
 import com.shennarwp.wheel.ui.screens.BackupScreen
 import com.shennarwp.wheel.ui.screens.DashboardScreen
+import com.shennarwp.wheel.ui.screens.FuelLogScreen
+import com.shennarwp.wheel.ui.screens.FuelingScreen
 import com.shennarwp.wheel.ui.screens.GpsScreen
 import com.shennarwp.wheel.ui.screens.ParkedCarScreen
 import com.shennarwp.wheel.ui.screens.PlacesScreen
@@ -105,6 +107,8 @@ object Routes {
     const val ALL_TRIPS = "all-trips"
     const val PARKED_CAR = "parked-car"
     const val VEHICLE_TRIPS = "vehicle/{vehicleId}/trips"
+    const val FUEL_LOG = "vehicle/{vehicleId}/fuel"
+    const val FUELING = "vehicle/{vehicleId}/fueling?id={id}"
     const val RESTORE = "restore"
     const val TRIP_DETAIL = "trip/{tripId}"
     const val VEHICLE = "vehicle/{vehicleId}"
@@ -117,6 +121,12 @@ object Routes {
     fun yearReview(year: Int? = null): String = if (year == null) "year-review" else "year-review?year=$year"
 
     fun vehicleTrips(vehicleId: String): String = "vehicle/$vehicleId/trips"
+
+    fun fuelLog(vehicleId: String): String = "vehicle/$vehicleId/fuel"
+
+    /** The fill-up with this [id], or without it a new one. */
+    fun fueling(vehicleId: String, id: String? = null): String =
+        if (id == null) "vehicle/$vehicleId/fueling" else "vehicle/$vehicleId/fueling?id=$id"
 
     fun tripDetail(tripId: String): String = "trip/$tripId"
 
@@ -357,7 +367,25 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                             vehicleId = vehicleId,
                             onEdit = { navController.navigate(Routes.vehicleEdit(vehicleId)) },
                             onShowTrips = { navController.navigate(Routes.vehicleTrips(vehicleId)) },
+                            onFuelLog = { navController.navigate(Routes.fuelLog(vehicleId)) },
                             onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.FUEL_LOG) { entry ->
+                        val vehicleId = entry.argument("vehicleId").orEmpty()
+                        FuelLogScreen(
+                            repository = repository,
+                            vehicleId = vehicleId,
+                            onOpen = { navController.navigate(Routes.fueling(vehicleId, it)) { launchSingleTop = true } },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.FUELING, listOf(optionalArgument("id"))) { entry ->
+                        FuelingScreen(
+                            repository = repository,
+                            vehicleId = entry.argument("vehicleId").orEmpty(),
+                            fuelingId = entry.argument("id"),
+                            onBack = { navController.popBackStack(Routes.FUELING, inclusive = true) },
                         )
                     }
                     composable(Routes.VEHICLE_EDIT, listOf(optionalArgument("vehicleId"))) { entry ->

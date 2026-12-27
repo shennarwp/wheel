@@ -5,6 +5,7 @@ import android.util.Log
 import com.shennarwp.wheel.BuildConfig
 import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.AppSettings
+import com.shennarwp.wheel.core.model.Fueling
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.NamedPlace
 import com.shennarwp.wheel.core.model.TrackPoint
@@ -26,6 +27,7 @@ import com.shennarwp.wheel.core.stats.RoadMapBuilder
 import com.shennarwp.wheel.core.storage.BackupExportResult
 import com.shennarwp.wheel.core.storage.BackupImportMode
 import com.shennarwp.wheel.core.storage.BackupImportResult
+import com.shennarwp.wheel.core.storage.FuelImportResult
 import com.shennarwp.wheel.core.storage.FuelioImportResult
 import com.shennarwp.wheel.core.storage.GpxImportResult
 import com.shennarwp.wheel.core.storage.RecordingCheckpointStore
@@ -277,6 +279,23 @@ class WheelRepository(
         )
         if (updated != settings) store.saveSettings(updated)
         notifyDataChanged()
+    }
+
+    suspend fun listFuelings(vehicleId: String): List<Fueling> = withContext(Dispatchers.IO) { store.loadFuelings(vehicleId) }
+
+    /** With [isReading], the odometer in it is what the car shows now. */
+    suspend fun saveFueling(fueling: Fueling, isReading: Boolean) = withContext(Dispatchers.IO) {
+        store.saveFueling(fueling, isReading)
+        notifyDataChanged()
+    }
+
+    suspend fun deleteFueling(id: String) = withContext(Dispatchers.IO) {
+        store.deleteFueling(id)
+        notifyDataChanged()
+    }
+
+    suspend fun importFuelings(csv: File, vehicleId: String): FuelImportResult = withContext(Dispatchers.IO) {
+        store.importSpritmonitorFuelings(csv, vehicleId).also { notifyDataChanged() }
     }
 
     suspend fun setDefaultVehicle(vehicleId: String?) = withContext(settingsDispatcher) {

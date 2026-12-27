@@ -216,17 +216,17 @@ internal fun <T> MenuRow(label: String, options: List<T>, selected: T, text: (T)
 
 /** The options side by side in one pill, with the selected one filled. */
 @Composable
-internal fun <T> PillSelector(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier, height: Dp) {
+internal fun <T> PillSelector(options: List<Pair<T, String>>, selected: Set<T>, role: Role, onSelect: (T) -> Unit, modifier: Modifier, height: Dp) {
     Row(modifier.background(ModernColors.Tonal, CircleShape).padding(4.dp).selectableGroup()) {
         options.forEach { (value, label) ->
-            val isSelected = value == selected
+            val isSelected = value in selected
             Box(
                 Modifier
                     .weight(1f)
                     .height(height - 4.dp)
                     .clip(CircleShape)
                     .background(if (isSelected) ModernColors.Filled else Color.Transparent)
-                    .selectable(isSelected, role = Role.RadioButton) { onSelect(value) }
+                    .selectable(isSelected, role = role) { onSelect(value) }
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {

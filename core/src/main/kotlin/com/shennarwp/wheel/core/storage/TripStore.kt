@@ -2,6 +2,7 @@ package com.shennarwp.wheel.core.storage
 
 import com.shennarwp.wheel.core.WheelFormat
 import com.shennarwp.wheel.core.model.AppSettings
+import com.shennarwp.wheel.core.model.Fueling
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TrackPoint
@@ -61,6 +62,8 @@ data class FuelioImportResult(
     val duplicateCount: Int,
     val warnings: List<String>,
 )
+
+data class FuelImportResult(val added: Int, val duplicateCount: Int, val unreadable: Int)
 
 enum class TripChangeKind { DELETE, TRIM, SPLIT, JOIN }
 
@@ -500,7 +503,51 @@ class TripStore(
             val before = loadVehiclesInternal().associate { it.id to it.odometerKm }
             vehicles.filter { it.odometerKm != before[it.id] }.forEach(::markOdometerRead)
             replaceVehiclesInternal(vehicles)
+            db.execute("DELETE FROM fuelings WHERE vehicle_id NOT IN (SELECT id FROM vehicles)")
             writeManifestInternal()
+        }
+    }
+
+    /** The fill-ups of a vehicle, in no particular order. */
+    fun loadFuelings(vehicleId: String): List<Fueling> =
+        db.query("SELECT json FROM fuelings WHERE vehicle_id = ?", listOf(vehicleId)).map(::fuelingFromRow)
+
+    /** Saves a fill-up. With [isReading], an odometer that is ahead of the one of the vehicle moves that along. */
+    fun saveFueling(fueling: Fueling, isReading: Boolean = false): Unit = db.transaction {
+        putFueling(fueling)
+        val km = fueling.odometerKm
+        val vehicle = loadVehiclesInternal().firstOrNull { it.id == fueling.vehicleId }
+        if (isReading && km != null && vehicle != null && km > (vehicle.odometerKm ?: 0.0)) {
+            saveVehicles(loadVehiclesInternal().map { if (it.id == vehicle.id) it.copy(odometerKm = km) else it })
+        }
+    }
+
+    fun deleteFueling(id: String) {
+        db.prepare("DELETE FROM fuelings WHERE id = ?").use { st ->
+            st.bind(1, id)
+            st.executeUpdate()
+        }
+    }
+
+    /** Adds the fill-ups of a file exported by Spritmonitor. Those that were imported before stay as they are. */
+    fun importSpritmonitorFuelings(csv: File, vehicleId: String): FuelImportResult {
+        val parsed = SpritmonitorImporter.parseFuelings(csv.readText(Charsets.UTF_8), vehicleId)
+        return db.transaction {
+            val known = db.query("SELECT id FROM fuelings").mapTo(mutableSetOf()) { it.requiredStr("id") }
+            val new = parsed.fuelings.filter { it.id !in known }
+            new.forEach(::putFueling)
+            FuelImportResult(new.size, parsed.fuelings.size - new.size, parsed.unreadable)
+        }
+    }
+
+    private fun fuelingFromRow(row: Map<String, Any?>): Fueling = wheelJson.decodeFromString(row.requiredStr("json"))
+
+    private fun putFueling(fueling: Fueling) {
+        db.prepare("INSERT OR REPLACE INTO fuelings(id, vehicle_id, json) VALUES (?, ?, ?)").use { st ->
+            st.bind(1, fueling.id)
+            st.bind(2, fueling.vehicleId)
+            st.bind(3, wheelJson.encodeToString(fueling))
+            st.executeInsert()
         }
     }
 
@@ -588,6 +635,8 @@ class TripStore(
                 vehiclePhoto(vehicle.id)?.let { putEntry(zip, "vehicle-photos/${it.name}", it.readBytes()) }
             }
             putEntry(zip, "vehicles.json", JsonCodec.encodeVehicles(vehicles).toByteArray(Charsets.UTF_8))
+            val fuelings = db.query("SELECT json FROM fuelings ORDER BY id").map(::fuelingFromRow)
+            putEntry(zip, "fuelings.json", JsonCodec.encodeFuelings(fuelings).toByteArray(Charsets.UTF_8))
             putEntry(zip, "settings.json", JsonCodec.encodeSettings(settings).toByteArray(Charsets.UTF_8))
             putEntry(zip, "manifest.json", ManifestCodec.encode(manifest).toByteArray(Charsets.UTF_8))
         }
@@ -615,6 +664,11 @@ class TripStore(
             JsonCodec.decodeVehicles(it.toString(Charsets.UTF_8))
         } ?: emptyList()
 
+        // Missing in backups from before Wheel had a fuel log.
+        val importedFuelings = entries["fuelings.json"]?.let {
+            JsonCodec.decodeFuelings(it.toString(Charsets.UTF_8))
+        } ?: emptyList()
+
         val importedTrips = mutableListOf<Trip>()
         for ((name, bytes) in entries) {
             val match = TRIP_SIDECAR_PATTERN.matchEntire(name) ?: continue
@@ -636,14 +690,14 @@ class TripStore(
         // Photos live outside the database, so they only change once its transaction has succeeded.
         return when (mode) {
             BackupImportMode.MERGE -> {
-                importBackupMerge(importedTrips, importedVehicles, importedSettings).also {
+                importBackupMerge(importedTrips, importedVehicles, importedSettings, importedFuelings).also {
                     // A vehicle that is already here keeps its own photo, but gets one if it has none.
                     writeImportedPhotos(photos.filterKeys { vehiclePhoto(it) == null })
                 }
             }
 
             BackupImportMode.REPLACE ->
-                importBackupReplace(importedTrips, importedVehicles, importedSettings).also {
+                importBackupReplace(importedTrips, importedVehicles, importedSettings, importedFuelings).also {
                     photosDir.listFiles()?.forEach { it.delete() }
                     writeImportedPhotos(photos)
                 }
@@ -798,6 +852,7 @@ class TripStore(
         importedTrips: List<Trip>,
         importedVehicles: List<Vehicle>,
         importedSettings: AppSettings,
+        importedFuelings: List<Fueling>,
     ): BackupImportResult = db.transaction {
         val existingSettings = loadSettingsInternal()
         val existingVehicles = loadVehiclesInternal().toMutableList()
@@ -823,6 +878,8 @@ class TripStore(
             }
         }
         if (vehiclesAdded > 0) replaceVehiclesInternal(existingVehicles)
+        val knownFuelings = db.query("SELECT id FROM fuelings").mapTo(mutableSetOf()) { it.requiredStr("id") }
+        importedFuelings.filter { it.id !in knownFuelings && it.vehicleId in existingVehicleIds }.forEach(::putFueling)
         val knownPlaces = existingSettings.places.map { it.id }.toSet()
         val newPlaces = importedSettings.places.filter { it.id !in knownPlaces }
         if (newPlaces.isNotEmpty()) upsertSettingsInternal(existingSettings.copy(places = existingSettings.places + newPlaces))
@@ -840,6 +897,7 @@ class TripStore(
         importedTrips: List<Trip>,
         importedVehicles: List<Vehicle>,
         importedSettings: AppSettings,
+        importedFuelings: List<Fueling>,
     ): BackupImportResult = db.transaction {
         deleteAllTripsInternal()
         val importedWithStats = mutableListOf<Trip>()
@@ -848,6 +906,8 @@ class TripStore(
             importedWithStats.add(upsertTrip(trip, importedSettings.speedThresholds))
         }
         replaceVehiclesInternal(importedVehicles)
+        db.execute("DELETE FROM fuelings")
+        importedFuelings.forEach(::putFueling)
         upsertSettingsInternal(importedSettings)
         writeManifestInternal()
         BackupImportResult(
@@ -1196,6 +1256,8 @@ class TripStore(
             )
             """.trimIndent(),
         )
+        db.execute("CREATE TABLE IF NOT EXISTS fuelings (id TEXT PRIMARY KEY NOT NULL, vehicle_id TEXT NOT NULL, json TEXT NOT NULL)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_fuelings_vehicle ON fuelings(vehicle_id)")
         // Worked out from the routes, and so not part of a backup.
         db.execute(
             """

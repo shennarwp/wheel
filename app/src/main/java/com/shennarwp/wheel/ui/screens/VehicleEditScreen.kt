@@ -295,7 +295,7 @@ internal fun VehicleEditContent(
 
 /** One wheel per digit. Each digit wraps around on its own, without carrying over. */
 @Composable
-private fun OdometerWheels(km: Long, onChange: ((Long) -> Long) -> Unit) {
+internal fun OdometerWheels(km: Long, onChange: ((Long) -> Long) -> Unit) {
     val digits = km.toString().padStart(ODOMETER_DIGITS, '0')
     val frame = if (ClusterStyle.isW220) Modifier.sharedPanel(ODOMETER_DIGITS) else Modifier
     CompositionLocalProvider(LocalSharedWheelPanel provides ClusterStyle.isW220) {

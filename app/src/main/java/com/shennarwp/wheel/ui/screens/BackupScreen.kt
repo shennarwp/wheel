@@ -209,7 +209,7 @@ internal fun BackupContent(
     ) {
         message?.let { Caption(it, Modifier.padding(top = 16.dp), WheelColors.Ink) }
         SectionTitle("Backup", Modifier.padding(top = 18.dp))
-        Caption("One ZIP file with your trips, vehicles and settings.", Modifier.padding(top = 4.dp, bottom = 12.dp))
+        Caption("One ZIP file with your trips, vehicles, fuel logs and settings.", Modifier.padding(top = 4.dp, bottom = 12.dp))
         KeyTray(Modifier.fillMaxWidth()) {
             StackedKey("Export backup", WheelIcons.Upload, onExport, Modifier.weight(1f), enabled = !busy)
             StackedKey("Restore backup", WheelIcons.Download, onRestore, Modifier.weight(1f), enabled = !busy)

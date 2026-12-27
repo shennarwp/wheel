@@ -886,14 +886,14 @@ private fun RowScope.GlassSideKey(action: SideAction, narrow: Boolean) {
 
 /** Choices side by side over a fine line. A star on the line marks the selected one. */
 @Composable
-internal fun <T> StarSelector(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier, height: Dp) {
+internal fun <T> StarSelector(options: List<Pair<T, String>>, selected: Set<T>, role: Role, onSelect: (T) -> Unit, modifier: Modifier, height: Dp) {
     Row(
         modifier.selectableGroup().padding(bottom = 8.dp).drawBehind {
             drawRect(dividerBrush(size.width), Offset(0f, size.height), Size(size.width, 1.dp.toPx()))
         },
     ) {
         options.forEach { (value, label) ->
-            val isSelected = value == selected
+            val isSelected = value in selected
             val light = rememberLight(isSelected)
             val interaction = remember { MutableInteractionSource() }
             val press = rememberPress(interaction)
@@ -905,7 +905,7 @@ internal fun <T> StarSelector(options: List<Pair<T, String>>, selected: T, onSel
                         drawTouchLight(Offset(size.width / 2f, size.height), size.width / 2f, press.value)
                         drawStarLine(light.value)
                     }
-                    .selectable(isSelected, interaction, ripple(), role = Role.RadioButton) { onSelect(value) }
+                    .selectable(isSelected, interaction, ripple(), role = role) { onSelect(value) }
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {

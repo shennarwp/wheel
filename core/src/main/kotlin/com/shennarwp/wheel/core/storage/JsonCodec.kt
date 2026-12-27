@@ -1,6 +1,7 @@
 package com.shennarwp.wheel.core.storage
 
 import com.shennarwp.wheel.core.model.AppSettings
+import com.shennarwp.wheel.core.model.Fueling
 import com.shennarwp.wheel.core.model.Vehicle
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -19,6 +20,14 @@ object JsonCodec {
         wheelJson.decodeFromString(text)
     } catch (error: Exception) {
         throw WheelFormatException("Invalid vehicles.json", error)
+    }
+
+    fun encodeFuelings(fuelings: List<Fueling>): String = wheelJson.encodeToString(fuelings)
+
+    fun decodeFuelings(text: String): List<Fueling> = try {
+        wheelJson.decodeFromString(text)
+    } catch (error: Exception) {
+        throw WheelFormatException("Invalid fuelings.json", error)
     }
 
     fun encodeSettings(settings: AppSettings): String = wheelJson.encodeToString(settings)

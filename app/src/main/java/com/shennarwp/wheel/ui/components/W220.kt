@@ -1124,10 +1124,10 @@ internal fun LampKey(label: String, icon: ImageVector, selected: Boolean, onClic
 }
 
 @Composable
-internal fun <T> LampSelector(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier, height: Dp) {
+internal fun <T> LampSelector(options: List<Pair<T, String>>, selected: Set<T>, role: Role, onSelect: (T) -> Unit, modifier: Modifier, height: Dp) {
     Row(modifier.selectableGroup(), Arrangement.spacedBy(7.dp)) {
         options.forEach { (value, label) ->
-            val isSelected = value == selected
+            val isSelected = value in selected
             val interaction = remember { MutableInteractionSource() }
             val press = rememberPress(interaction)
             Column(
@@ -1137,7 +1137,7 @@ internal fun <T> LampSelector(options: List<Pair<T, String>>, selected: T, onSel
                     .raisedKey(14.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .keyFace(KeyTone.Neutral, press)
-                    .selectable(isSelected, interaction, ripple(), role = Role.RadioButton) { onSelect(value) }
+                    .selectable(isSelected, interaction, ripple(), role = role) { onSelect(value) }
                     .padding(start = 4.dp, end = 4.dp, top = 3.dp)
                     .sinking(press),
                 Arrangement.spacedBy(5.dp, Alignment.CenterVertically),

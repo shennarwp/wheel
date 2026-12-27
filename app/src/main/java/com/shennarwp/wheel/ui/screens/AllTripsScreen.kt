@@ -1,26 +1,17 @@
 package com.shennarwp.wheel.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.text.KeyboardActions
@@ -40,14 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.TrackSegment
@@ -67,23 +52,19 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
-import com.shennarwp.wheel.ui.components.MonthBar
-import com.shennarwp.wheel.ui.components.OnScreen
+import com.shennarwp.wheel.ui.components.MonthHeading
+import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.PageTitle
-import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
-import com.shennarwp.wheel.ui.components.SmallKeyText
-import com.shennarwp.wheel.ui.components.StackedKey
+import com.shennarwp.wheel.ui.components.SwipeKeys
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.WheelTextField
-import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.hasNarrowColumns
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.monthListColumns
 import com.shennarwp.wheel.ui.components.rowBackground
-import com.shennarwp.wheel.ui.components.screenGlass
-import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatMonth
@@ -99,7 +80,6 @@ import java.time.Month
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -281,53 +261,31 @@ internal fun AllTripsContent(
         // The list of the W220 is on a screen, which this row is not a part of.
         val reviewInList = review != null && !ClusterStyle.isW220
         if (review != null && !reviewInList) YearReviewRow(review) { onYearReview(review.year) }
-        val columns = if (isLandscape()) 2 else 1
-        val list = @Composable {
-            LazyVerticalGrid(
-                GridCells.Fixed(columns),
-                state = grid,
-                contentPadding = PaddingValues(bottom = if (ClusterStyle.isW220) 0.dp else 20.dp),
-                verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 0.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else if (ClusterStyle.isW220) 1.dp else 24.dp),
-            ) {
-                if (review != null && reviewInList) {
-                    item(key = "review", span = { GridItemSpan(maxLineSpan) }) { YearReviewRow(review) { onYearReview(review.year) } }
+        val columns = monthListColumns()
+        MonthList(grid, isEmpty = months.isEmpty()) {
+            if (review != null && reviewInList) {
+                item(key = "review", span = { GridItemSpan(maxLineSpan) }) { YearReviewRow(review) { onYearReview(review.year) } }
+            }
+            months.forEach { (month, monthTrips) ->
+                stickyHeader(key = month.toString()) {
+                    val distance = formatDistance(monthTrips.sumOf { it.stats?.distanceMeters ?: 0.0 })
+                    MonthHeading(formatMonth(month), "${formatCount(monthTrips.size, "trip")}, $distance")
                 }
-                months.forEach { (month, monthTrips) ->
-                    stickyHeader(key = month.toString()) {
-                        // The trips scroll away behind it.
-                        val distance = formatDistance(monthTrips.sumOf { it.stats?.distanceMeters ?: 0.0 })
-                        val summary = "${formatCount(monthTrips.size, "trip")}, $distance"
-                        if (ClusterStyle.isW220) {
-                            MonthBar(formatMonth(month), summary)
-                            return@stickyHeader
-                        }
-                        Row(Modifier.fillMaxWidth().then(rowBackground()).padding(top = 6.dp, bottom = 4.dp), Arrangement.spacedBy(12.dp)) {
-                            SectionTitle(formatMonth(month), Modifier.weight(1f).alignByBaseline())
-                            Caption(summary, Modifier.alignByBaseline())
-                        }
-                    }
-                    itemsIndexed(monthTrips, key = { _, trip -> trip.id }) { index, trip ->
-                        SwipeKeys(onEdit = { onEdit(trip) }, onDelete = { deleting = trip }) { rowModifier ->
-                            TripRow(
-                                trip,
-                                formatTripDate(trip),
-                                loadRoute,
-                                onClick = { onOpenTrip(trip.id) },
-                                modifier = rowModifier,
-                                divider = index / columns < monthTrips.lastIndex / columns,
-                                isFirst = index == 0 && month == months.keys.first(),
-                                note = reasons[trip.id],
-                            )
-                        }
+                itemsIndexed(monthTrips, key = { _, trip -> trip.id }) { index, trip ->
+                    SwipeKeys("trip", onEdit = { onEdit(trip) }, onDelete = { deleting = trip }) { rowModifier ->
+                        TripRow(
+                            trip,
+                            formatTripDate(trip),
+                            loadRoute,
+                            onClick = { onOpenTrip(trip.id) },
+                            modifier = rowModifier,
+                            divider = index / columns < monthTrips.lastIndex / columns,
+                            isFirst = index == 0 && month == months.keys.first(),
+                            note = reasons[trip.id],
+                        )
                     }
                 }
             }
-        }
-        if (ClusterStyle.isW220 && months.isNotEmpty()) {
-            Box(Modifier.weight(1f, fill = false).padding(top = 6.dp, bottom = 16.dp).wide().bezel().screenGlass()) { OnScreen(list) }
-        } else {
-            list()
         }
     }
 
@@ -489,68 +447,4 @@ internal fun DeleteTripDialog(trip: Trip, onDelete: () -> Unit, onDismiss: () ->
         onDelete = onDelete,
         onDismiss = onDismiss,
     )
-}
-
-/** Slides the row left to uncover a delete key, and right for an edit key. */
-@Composable
-private fun SwipeKeys(onEdit: () -> Unit, onDelete: () -> Unit, row: @Composable (Modifier) -> Unit) {
-    val scope = rememberCoroutineScope()
-    val reveal = with(LocalDensity.current) { 96.dp.toPx() }
-    val offset = remember { Animatable(0f) }
-
-    @Composable
-    fun BoxScope.UncoveredKey(label: String, icon: ImageVector, tone: KeyTone, alignment: Alignment, onClick: () -> Unit) {
-        KeyTray(Modifier.align(alignment)) {
-            StackedKey(
-                label = label,
-                icon = icon,
-                onClick = {
-                    scope.launch { offset.animateTo(0f) }
-                    onClick()
-                },
-                modifier = Modifier.width(74.dp),
-                height = 47.dp,
-                iconSize = 22.dp,
-                gap = 2.dp,
-                tone = tone,
-                textStyle = SmallKeyText,
-            )
-        }
-    }
-    Box(Modifier.fillMaxWidth()) {
-        if (offset.value < 0f) UncoveredKey("Delete", WheelIcons.Trash, KeyTone.Danger, Alignment.CenterEnd, onDelete)
-        if (offset.value > 0f) UncoveredKey("Edit", WheelIcons.Edit, KeyTone.Neutral, Alignment.CenterStart, onEdit)
-        row(
-            Modifier
-                .offset { IntOffset(offset.value.roundToInt(), 0) }
-                .draggable(
-                    state = rememberDraggableState { delta ->
-                        scope.launch { offset.snapTo((offset.value + delta).coerceIn(-reveal, reveal)) }
-                    },
-                    orientation = Orientation.Horizontal,
-                    onDragStopped = { velocity ->
-                        val end = offset.value + velocity * 0.1f
-                        offset.animateTo(
-                            when {
-                                end < -reveal / 2 && offset.value < 0f -> -reveal
-                                end > reveal / 2 && offset.value > 0f -> reveal
-                                else -> 0f
-                            },
-                        )
-                    },
-                )
-                .semantics {
-                    customActions = listOf(
-                        CustomAccessibilityAction("Edit trip") {
-                            onEdit()
-                            true
-                        },
-                        CustomAccessibilityAction("Delete trip") {
-                            onDelete()
-                            true
-                        },
-                    )
-                },
-        )
-    }
 }
