@@ -152,7 +152,7 @@ private fun Chart(stats: FuelStats, today: LocalDate) {
     val values = remember(stats, figure) { figure.values(stats) }
     // The latest one, until another one is touched.
     var touched by remember(values) { mutableStateOf<Int?>(null) }
-    SelectorKeys(FuelFigure.entries.map { it to it.key(stats.currency) }, figure, { figure = it }, Modifier.fillMaxWidth().padding(top = 10.dp), height = 48.dp)
+    SelectorKeys(FuelFigure.entries.map { it to it.key(stats.currency) }, figure, { figure = it }, Modifier.edgeToEdge().fillMaxWidth().padding(top = 10.dp), height = 48.dp)
     Section(figure.title, Modifier.padding(top = 18.dp, bottom = 4.dp), titleOnCard = true) {
         Column {
             if (values.isEmpty()) {
