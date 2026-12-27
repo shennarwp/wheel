@@ -1,6 +1,5 @@
 package com.shennarwp.wheel.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,8 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,10 +26,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.TrackSegment
@@ -55,11 +48,11 @@ import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.MonthHeading
 import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.PageTitle
+import com.shennarwp.wheel.ui.components.SearchBar
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SwipeKeys
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.WheelSheet
-import com.shennarwp.wheel.ui.components.WheelTextField
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.hasNarrowColumns
 import com.shennarwp.wheel.ui.components.isLandscape
@@ -209,7 +202,7 @@ internal fun AllTripsContent(
     ) {
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
             query?.let { text ->
-                SearchBar(text, { query = it }, onClose = { query = null }, takesFocus, onFocused = { takesFocus = false }, grid.isScrollInProgress)
+                SearchBar("Search trips", "Place, note, car or date", text, { query = it }, onClose = { query = null }, takesFocus, onFocused = { takesFocus = false }, grid.isScrollInProgress)
                 return@Box
             }
             val selector = @Composable { modifier: Modifier ->
@@ -348,40 +341,6 @@ private fun rememberMatches(
         }
     }
     return if (text.isEmpty()) null else found
-}
-
-/** Takes the place of the title while searching. */
-@Composable
-private fun SearchBar(
-    text: String,
-    onText: (String) -> Unit,
-    onClose: () -> Unit,
-    takesFocus: Boolean,
-    onFocused: () -> Unit,
-    isScrolling: Boolean,
-) {
-    val focus = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
-    BackHandler(onBack = onClose)
-    LaunchedEffect(Unit) {
-        if (takesFocus) focus.requestFocus()
-        onFocused()
-    }
-    // The keyboard would cover the trips.
-    LaunchedEffect(isScrolling) { if (isScrolling) focusManager.clearFocus() }
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        WheelTextField(
-            "Search trips",
-            text,
-            onText,
-            Modifier.weight(1f).focusRequester(focus),
-            placeholder = "Place, note, car or date",
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-            showsLabel = false,
-        )
-        IconKeyTray { IconKey(WheelIcons.Close, "Close search", onClose) }
-    }
 }
 
 /** Opens the review of the year that is in season. */

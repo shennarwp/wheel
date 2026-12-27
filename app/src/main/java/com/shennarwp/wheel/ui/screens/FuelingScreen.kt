@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,7 +15,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.core.model.DrivingStyle
 import com.shennarwp.wheel.core.model.FuelGrade
@@ -35,15 +33,12 @@ import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.MultiSelectorKeys
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SwitchRow
-import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelTextField
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import java.time.LocalDate
-import java.time.format.TextStyle
-import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -87,21 +82,6 @@ fun FuelingScreen(repository: WheelRepository, vehicleId: String, fuelingId: Str
         onBack = onBack,
     )
 }
-
-/** A number typed with a comma or a point. */
-private fun String.toNumber(): Double? = replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
-
-private fun numberText(value: Double?, decimals: Int): String = value?.let { String.format(Locale.ROOT, "%.${decimals}f", it) }.orEmpty()
-
-@Composable
-private fun NumberField(label: String, value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "") = WheelTextField(
-    label,
-    value,
-    { text -> onValue(text.filter { it.isDigit() || it == ',' || it == '.' }.take(9)) },
-    modifier,
-    placeholder,
-    KeyboardOptions(keyboardType = KeyboardType.Decimal),
-)
 
 @Composable
 internal fun FuelingContent(
@@ -258,39 +238,5 @@ internal fun FuelingContent(
             },
             onDismiss = { showDelete = false },
         )
-    }
-}
-
-@Composable
-private fun Choice(label: String, keys: @Composable () -> Unit) {
-    Column {
-        Caption(label, Modifier.padding(bottom = 6.dp))
-        keys()
-    }
-}
-
-/** A wheel each for the day, month and year of a date up to [latest]. */
-@Composable
-internal fun DateWheels(date: LocalDate, latest: LocalDate, onChange: (LocalDate) -> Unit) {
-    @Composable
-    fun Wheel(name: String, text: (LocalDate) -> String, step: (Long) -> LocalDate, position: Float, steps: Int, modifier: Modifier) {
-        val next = step(1).takeIf { it <= latest }
-        Thumbwheel(
-            description = name,
-            previous = text(step(-1)),
-            current = text(date),
-            next = next?.let(text),
-            onStep = { direction -> onChange(step(direction.toLong())) },
-            modifier = modifier,
-            textSize = 21f,
-            sideTextSize = 15f,
-            position = position,
-            knobSteps = steps,
-        )
-    }
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        Wheel("Day", { it.dayOfMonth.toString() }, date::plusDays, (date.dayOfMonth - 1) / 30f, 30, Modifier.weight(1f))
-        Wheel("Month", { it.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }, date::plusMonths, (date.monthValue - 1) / 11f, 11, Modifier.weight(1f))
-        Wheel("Year", { it.year.toString() }, date::plusYears, ((date.year - latest.year + 10) / 10f).coerceIn(0f, 1f), 10, Modifier.weight(1f))
     }
 }

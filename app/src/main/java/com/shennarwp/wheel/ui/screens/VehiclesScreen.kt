@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.ClusterDesign
+import com.shennarwp.wheel.core.model.Cost
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.photo.PhotoCrop
 import com.shennarwp.wheel.core.stats.FuelLog
@@ -59,8 +60,8 @@ import com.shennarwp.wheel.ui.components.Key
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
-import com.shennarwp.wheel.ui.components.LocalKeysOnPicture
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.LocalKeysOnPicture
 import com.shennarwp.wheel.ui.components.NumberPlate
 import com.shennarwp.wheel.ui.components.OdometerReadout
 import com.shennarwp.wheel.ui.components.PageTitle
@@ -103,6 +104,7 @@ internal data class VehicleSummary(
     val meters: Double,
     val isDefault: Boolean,
     val fuelLog: FuelLog = FuelLog(emptyList()),
+    val costs: List<Cost> = emptyList(),
 )
 
 private suspend fun loadSummaries(repository: WheelRepository): List<VehicleSummary> {
@@ -117,6 +119,7 @@ private suspend fun loadSummaries(repository: WheelRepository): List<VehicleSumm
             meters = vehicleTrips.sumOf { it.stats?.distanceMeters ?: 0.0 },
             isDefault = vehicle.id == defaultId,
             fuelLog = FuelLog(repository.listFuelings(vehicle.id)),
+            costs = repository.listCosts(vehicle.id),
         )
     }
 }
@@ -128,6 +131,9 @@ private fun fuelSummary(log: FuelLog): String {
     if (log.entries.isEmpty()) return "No fill-ups yet"
     return listOfNotNull(log.litersPer100Km?.let(::formatConsumption), formatCount(log.entries.size, "fill-up")).joinToString(", ")
 }
+
+private fun costSummary(costs: List<Cost>): String =
+    if (costs.isEmpty()) "No costs yet" else monthSummary(costs.size, "cost", costs.map { it.amount to it.currency })
 
 private fun wholeKilometres(vehicle: Vehicle): Long = (vehicle.odometerKm ?: 0.0).toLong()
 
@@ -328,6 +334,7 @@ fun VehicleScreen(
     onEdit: () -> Unit,
     onShowTrips: () -> Unit,
     onFuelLog: () -> Unit,
+    onCosts: () -> Unit,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -371,6 +378,7 @@ fun VehicleScreen(
         onShowTrips = onShowTrips,
         onBack = onBack,
         onFuelLog = onFuelLog,
+        onCosts = onCosts,
     )
 }
 
@@ -388,6 +396,7 @@ internal fun VehicleContent(
     onShowTrips: () -> Unit,
     onBack: () -> Unit,
     onFuelLog: () -> Unit = {},
+    onCosts: () -> Unit = {},
 ) {
     val vehicle = summary.vehicle
     var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
@@ -441,6 +450,7 @@ internal fun VehicleContent(
                 ValueRow("Fuel type", vehicle.fuelType.ifBlank { "Not set" })
                 if (vehicle.notes.isNotBlank()) ValueRow("Notes", vehicle.notes)
                 LinkRow("Fuel log", fuelSummary(summary.fuelLog), onFuelLog, icon = WheelIcons.Fuel)
+                LinkRow("Costs", costSummary(summary.costs), onCosts, icon = WheelIcons.Receipt)
                 DefaultSwitch(summary) { _, isDefault -> onDefaultChange(isDefault) }
             }
         }

@@ -71,6 +71,8 @@ import com.shennarwp.wheel.ui.screens.AllTripsScreen
 import com.shennarwp.wheel.ui.screens.AutomaticRecordingScreen
 import com.shennarwp.wheel.ui.screens.BackupScreen
 import com.shennarwp.wheel.ui.screens.DashboardScreen
+import com.shennarwp.wheel.ui.screens.CostScreen
+import com.shennarwp.wheel.ui.screens.CostsScreen
 import com.shennarwp.wheel.ui.screens.FuelLogScreen
 import com.shennarwp.wheel.ui.screens.FuelingScreen
 import com.shennarwp.wheel.ui.screens.GpsScreen
@@ -109,6 +111,8 @@ object Routes {
     const val VEHICLE_TRIPS = "vehicle/{vehicleId}/trips"
     const val FUEL_LOG = "vehicle/{vehicleId}/fuel"
     const val FUELING = "vehicle/{vehicleId}/fueling?id={id}"
+    const val COSTS = "vehicle/{vehicleId}/costs"
+    const val COST = "vehicle/{vehicleId}/cost?id={id}"
     const val RESTORE = "restore"
     const val TRIP_DETAIL = "trip/{tripId}"
     const val VEHICLE = "vehicle/{vehicleId}"
@@ -127,6 +131,11 @@ object Routes {
     /** The fill-up with this [id], or without it a new one. */
     fun fueling(vehicleId: String, id: String? = null): String =
         if (id == null) "vehicle/$vehicleId/fueling" else "vehicle/$vehicleId/fueling?id=$id"
+
+    fun costs(vehicleId: String): String = "vehicle/$vehicleId/costs"
+
+    /** The cost with this [id], or without it a new one. */
+    fun cost(vehicleId: String, id: String? = null): String = if (id == null) "vehicle/$vehicleId/cost" else "vehicle/$vehicleId/cost?id=$id"
 
     fun tripDetail(tripId: String): String = "trip/$tripId"
 
@@ -368,6 +377,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                             onEdit = { navController.navigate(Routes.vehicleEdit(vehicleId)) },
                             onShowTrips = { navController.navigate(Routes.vehicleTrips(vehicleId)) },
                             onFuelLog = { navController.navigate(Routes.fuelLog(vehicleId)) },
+                            onCosts = { navController.navigate(Routes.costs(vehicleId)) },
                             onBack = { navController.popBackStack() },
                         )
                     }
@@ -386,6 +396,23 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                             vehicleId = entry.argument("vehicleId").orEmpty(),
                             fuelingId = entry.argument("id"),
                             onBack = { navController.popBackStack(Routes.FUELING, inclusive = true) },
+                        )
+                    }
+                    composable(Routes.COSTS) { entry ->
+                        val vehicleId = entry.argument("vehicleId").orEmpty()
+                        CostsScreen(
+                            repository = repository,
+                            vehicleId = vehicleId,
+                            onOpen = { navController.navigate(Routes.cost(vehicleId, it)) { launchSingleTop = true } },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.COST, listOf(optionalArgument("id"))) { entry ->
+                        CostScreen(
+                            repository = repository,
+                            vehicleId = entry.argument("vehicleId").orEmpty(),
+                            costId = entry.argument("id"),
+                            onBack = { navController.popBackStack(Routes.COST, inclusive = true) },
                         )
                     }
                     composable(Routes.VEHICLE_EDIT, listOf(optionalArgument("vehicleId"))) { entry ->

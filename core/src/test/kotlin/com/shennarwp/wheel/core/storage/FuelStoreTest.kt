@@ -36,7 +36,7 @@ class FuelStoreTest {
     fun readsTheExportOfSpritmonitor() {
         val store = newStore("import")
         store.saveVehicles(listOf(Vehicle("car"), Vehicle("other")))
-        assertEquals(FuelImportResult(added = 3, duplicateCount = 0, unreadable = 1), store.importSpritmonitorFuelings(file(header, full, partial, first, "x;;;;;;;;;;"), "car"))
+        assertEquals(CsvImportResult(added = 3, duplicateCount = 0, unreadable = 1), store.importSpritmonitorFuelings(file(header, full, partial, first, "x;;;;;;;;;;"), "car"))
         val (start, second, third) = store.fuelings()
         assertEquals(true to true, start.isStart to start.isFull)
         assertEquals(LocalDate.of(2025, 1, 10), second.date)
@@ -53,7 +53,7 @@ class FuelStoreTest {
         // A longer export later on only adds what is new, and edits stay.
         store.saveFueling(second.copy(note = "Edited"))
         val later = "30.01.2025;12000,00;500,00;40,00;70,00;\"EUR\";1;1;2;3;18;\"\";8,00"
-        assertEquals(FuelImportResult(added = 1, duplicateCount = 3, unreadable = 0), store.importSpritmonitorFuelings(file(header, later, full, partial, first), "car"))
+        assertEquals(CsvImportResult(added = 1, duplicateCount = 3, unreadable = 0), store.importSpritmonitorFuelings(file(header, later, full, partial, first), "car"))
         assertEquals("Edited", store.fuelings()[1].note)
         assertEquals(3, store.importSpritmonitorFuelings(file(header, full, partial, first), "other").added)
         val e10 = "05.02.2025;12100,00;100,00;8,00;14,00;\"EUR\";1;1;2;3;9;\"\";8,00"

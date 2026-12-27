@@ -5,6 +5,7 @@ import android.util.Log
 import com.shennarwp.wheel.BuildConfig
 import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.AppSettings
+import com.shennarwp.wheel.core.model.Cost
 import com.shennarwp.wheel.core.model.Fueling
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.NamedPlace
@@ -27,7 +28,7 @@ import com.shennarwp.wheel.core.stats.RoadMapBuilder
 import com.shennarwp.wheel.core.storage.BackupExportResult
 import com.shennarwp.wheel.core.storage.BackupImportMode
 import com.shennarwp.wheel.core.storage.BackupImportResult
-import com.shennarwp.wheel.core.storage.FuelImportResult
+import com.shennarwp.wheel.core.storage.CsvImportResult
 import com.shennarwp.wheel.core.storage.FuelioImportResult
 import com.shennarwp.wheel.core.storage.GpxImportResult
 import com.shennarwp.wheel.core.storage.RecordingCheckpointStore
@@ -41,6 +42,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.time.LocalDate
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -294,8 +296,26 @@ class WheelRepository(
         notifyDataChanged()
     }
 
-    suspend fun importFuelings(csv: File, vehicleId: String): FuelImportResult = withContext(Dispatchers.IO) {
+    suspend fun importFuelings(csv: File, vehicleId: String): CsvImportResult = withContext(Dispatchers.IO) {
         store.importSpritmonitorFuelings(csv, vehicleId).also { notifyDataChanged() }
+    }
+
+    /** The costs of a vehicle, with those of a series that have come due by now. */
+    suspend fun listCosts(vehicleId: String): List<Cost> = withContext(Dispatchers.IO) { store.loadCosts(vehicleId, LocalDate.now()) }
+
+    /** With [isReading], the odometer in it is what the car shows now. */
+    suspend fun saveCost(cost: Cost, isReading: Boolean) = withContext(Dispatchers.IO) {
+        store.saveCost(cost, isReading)
+        notifyDataChanged()
+    }
+
+    suspend fun deleteCost(id: String) = withContext(Dispatchers.IO) {
+        store.deleteCost(id)
+        notifyDataChanged()
+    }
+
+    suspend fun importCosts(csv: File, vehicleId: String): CsvImportResult = withContext(Dispatchers.IO) {
+        store.importSpritmonitorCosts(csv, vehicleId, LocalDate.now()).also { notifyDataChanged() }
     }
 
     suspend fun setDefaultVehicle(vehicleId: String?) = withContext(settingsDispatcher) {
