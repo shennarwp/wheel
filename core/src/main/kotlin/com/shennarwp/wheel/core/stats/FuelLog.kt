@@ -2,8 +2,10 @@ package com.shennarwp.wheel.core.stats
 
 import com.shennarwp.wheel.core.model.Fueling
 
-/** A fill-up with the distance since the one before, and the consumption since the last full tank if it is known. */
-data class FuelEntry(val fueling: Fueling, val km: Double?, val litersPer100Km: Double?)
+/** A fill-up with the distance since the one before, and what was used since the last full [tank] if that is known. */
+data class FuelEntry(val fueling: Fueling, val km: Double?, val tank: FuelTank?) {
+    val litersPer100Km: Double? get() = tank?.litersPer100Km
+}
 
 /**
  * The fill-ups of one vehicle. Consumption is worked out from one full tank to the next, over all fill-ups in between.
@@ -17,10 +19,8 @@ class FuelLog(fuelings: List<Fueling>) {
     val km: Double
 
     init {
-        var totalLiters = 0.0
-        var totalKm = 0.0
         // Since the last full tank. The distance is null once a part of it is unknown.
-        var openLiters = 0.0
+        var open = emptyList<Fueling>()
         var openKm: Double? = 0.0
         var previous: Fueling? = null
         entries = fuelings.sortedWith(Order).map { fueling ->
@@ -28,25 +28,20 @@ class FuelLog(fuelings: List<Fueling>) {
             previous = fueling
             val driven = fueling.tripKm ?: before?.odometerKm?.let { from -> fueling.odometerKm?.minus(from) }?.takeIf { it > 0.0 }
             if (before == null || fueling.isStart) {
-                openLiters = 0.0
+                open = emptyList()
                 openKm = 0.0
                 return@map FuelEntry(fueling, driven, null)
             }
-            openLiters += fueling.liters
+            open = open + fueling
             openKm = driven?.let { openKm?.plus(it) }
             if (!fueling.isFull) return@map FuelEntry(fueling, driven, null)
-            val since = openKm?.takeIf { it > 0.0 }
-            val consumption = since?.let { openLiters / it * 100 }
-            if (since != null) {
-                totalLiters += openLiters
-                totalKm += since
-            }
-            openLiters = 0.0
+            val tank = openKm?.takeIf { it > 0.0 }?.let { FuelTank(open, it) }
+            open = emptyList()
             openKm = 0.0
-            FuelEntry(fueling, driven, consumption)
+            FuelEntry(fueling, driven, tank)
         }
-        liters = totalLiters
-        km = totalKm
+        liters = entries.sumOf { it.tank?.liters ?: 0.0 }
+        km = entries.sumOf { it.tank?.km ?: 0.0 }
     }
 
     /** All fuel over the whole distance, so that long stretches count for more. */

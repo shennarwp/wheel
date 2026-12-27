@@ -194,12 +194,13 @@ private fun OpenReminderRow(status: ReminderStatus, today: LocalDate, onClick: (
     val reminder = status.reminder
     EntryRow(
         title = reminder.title,
-        lines = listOf(reminder.noteLines.drop(1).joinToString(" ")),
+        lines = emptyList(),
         onClick = onClick,
         modifier = modifier,
         divider = divider,
         titleLines = 2,
         below = {
+            EntryLine(reminder.noteLines.drop(1).joinToString("\n"), maxLines = 8)
             val color = if (status.isReached) WheelColors.RedInk else if (status.isDue) WheelColors.Accent else null
             EntryLine(timeLeft(status).replaceFirstChar { it.uppercase() }, color)
             reminder.date?.let { date ->

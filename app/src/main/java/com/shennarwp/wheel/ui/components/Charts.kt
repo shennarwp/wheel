@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -47,6 +48,7 @@ import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
+import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
@@ -58,10 +60,10 @@ data class ChartPoint(
     val y: Double,
 )
 
-/** Smallest 1, 2 or 5 times a power of ten that splits [range] into at most [maxSteps] steps. */
-private fun niceStep(range: Double, maxSteps: Int): Double {
+/** Smallest 1, 2 or 5 times a power of ten that splits [range] into at most [maxSteps] steps, and is at least [minimum]. */
+private fun niceStep(range: Double, maxSteps: Int, minimum: Double = 1.0): Double {
     val raw = range / maxSteps
-    if (raw <= 1.0) return 1.0
+    if (raw <= minimum) return minimum
     val magnitude = 10.0.pow(floor(log10(raw)))
     return listOf(1.0, 2.0, 5.0, 10.0).map { it * magnitude }.first { it >= raw }
 }
@@ -171,6 +173,83 @@ fun EtaTrendChart(minutes: List<Double>, modifier: Modifier = Modifier) {
         draw.drawPath(path, ChartColors.Line, style = Stroke(2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
+
+/** One value after the other, with a dashed line for the [average]. Tap or drag to choose the [selected] one. */
+@Composable
+fun ValueChart(
+    values: List<Double>,
+    average: Double?,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    firstLabel: String,
+    lastLabel: String,
+    description: String,
+    modifier: Modifier = Modifier,
+) {
+    if (values.isEmpty()) return
+    val all = values + listOfNotNull(average)
+    val step = niceStep((all.max() - all.min()).coerceAtLeast(all.max() * 0.1), 4, minimum = 0.01)
+    val minY = floor(all.min() / step) * step
+    val maxY = (ceil(all.max() / step) * step).coerceAtLeast(minY + step)
+    val decimals = if (step >= 1.0) 0 else if (step >= 0.1) 1 else 2
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val left = 44f
+    val right = 340f
+
+    fun x(index: Int) = if (values.size == 1) (left + right) / 2 else left + (right - left) * index / values.lastIndex
+
+    val touch = Modifier.pointerInput(values.size) {
+        detectTapGestures { currentOnSelect(nearest(it.x / size.width * 350f, left, right, values.size)) }
+    }.pointerInput(values.size) {
+        detectHorizontalDragGestures { change, _ ->
+            change.consume()
+            currentOnSelect(nearest(change.position.x / size.width * 350f, left, right, values.size))
+        }
+    }
+    Instrument(350f, description, modifier.fillMaxWidth().then(touch), aspectRatio = 350f / 146f) {
+        fun y(value: Double) = 116f - 106f * ((value - minY) / (maxY - minY)).toFloat()
+
+        for (index in 0..((maxY - minY) / step).roundToInt()) {
+            val value = minY + index * step
+            draw.drawLine(ChartColors.Grid, Offset(left * unit, y(value) * unit), Offset(right * unit, y(value) * unit), unit)
+            label(String.format(Locale.ROOT, "%.${decimals}f", value), 36f, y(value) + 5f, 13f, color = ChartColors.Label, align = 1f)
+        }
+        if (values.size == 1) {
+            label(firstLabel, x(0), 138f, 13f, color = ChartColors.Label)
+        } else {
+            label(firstLabel, left, 138f, 13f, color = ChartColors.Label, align = 0f)
+            label(lastLabel, right, 138f, 13f, color = ChartColors.Label, align = 1f)
+        }
+        val path = Path()
+        values.forEachIndexed { index, value ->
+            if (index == 0) path.moveTo(x(index) * unit, y(value) * unit) else path.lineTo(x(index) * unit, y(value) * unit)
+        }
+        if (values.size > 1) {
+            if (ClusterStyle.isW206 || ClusterStyle.isW220 || ClusterStyle.isModern) fillBelow(path, x(0), x(values.lastIndex), 116f)
+            draw.drawPath(path, ChartColors.Line, style = Stroke(2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        if (average != null) {
+            draw.drawLine(
+                ChartColors.Label,
+                Offset(left * unit, y(average) * unit),
+                Offset(right * unit, y(average) * unit),
+                1.5f * unit,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f * unit, 4f * unit)),
+            )
+        }
+        // More of them would run together.
+        if (values.size <= 30) values.forEachIndexed { index, value -> draw.drawCircle(ChartColors.Line, 3f * unit, Offset(x(index) * unit, y(value) * unit)) }
+        val index = selected.coerceIn(values.indices)
+        val point = Offset(x(index) * unit, y(values[index]) * unit)
+        draw.drawLine(ChartColors.Ink, Offset(point.x, 10f * unit), Offset(point.x, 116f * unit), unit)
+        draw.drawCircle(ChartColors.Ink, 5.5f * unit, point)
+        draw.drawCircle(ChartColors.Line, 3.5f * unit, point)
+    }
+}
+
+/** Which of [count] values between [left] and [right] is closest to [x]. */
+private fun nearest(x: Float, left: Float, right: Float, count: Int): Int =
+    ((x - left) / (right - left) * (count - 1)).roundToInt().coerceIn(0, count - 1)
 
 /** Shades the area between a line and [base]. */
 private fun InstrumentScope.fillBelow(line: Path, from: Float, to: Float, base: Float) {

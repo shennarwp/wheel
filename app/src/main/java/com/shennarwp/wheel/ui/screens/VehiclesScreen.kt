@@ -339,6 +339,7 @@ fun VehicleScreen(
     onFuelLog: () -> Unit,
     onCosts: () -> Unit,
     onReminders: () -> Unit,
+    onStats: () -> Unit,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -384,6 +385,7 @@ fun VehicleScreen(
         onFuelLog = onFuelLog,
         onCosts = onCosts,
         onReminders = onReminders,
+        onStats = onStats,
     )
 }
 
@@ -403,6 +405,7 @@ internal fun VehicleContent(
     onFuelLog: () -> Unit = {},
     onCosts: () -> Unit = {},
     onReminders: () -> Unit = {},
+    onStats: () -> Unit = {},
 ) {
     val vehicle = summary.vehicle
     var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
@@ -458,6 +461,7 @@ internal fun VehicleContent(
                 LinkRow("Fuel log", fuelSummary(summary.fuelLog), onFuelLog, icon = WheelIcons.Fuel)
                 LinkRow("Costs", costSummary(summary.costs), onCosts, icon = WheelIcons.Receipt)
                 LinkRow("Reminders", reminderSummary(summary.reminders, vehicle, rememberToday()), onReminders, icon = WheelIcons.Bell)
+                LinkRow("Statistics", "Consumption, CO₂ and costs", onStats, icon = WheelIcons.Chart)
                 DefaultSwitch(summary) { _, isDefault -> onDefaultChange(isDefault) }
             }
         }

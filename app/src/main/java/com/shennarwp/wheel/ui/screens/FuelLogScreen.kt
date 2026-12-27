@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
 
 /** The fill-ups of a vehicle. [onOpen] gets the id of one, or null for a new one. */
 @Composable
-fun FuelLogScreen(repository: WheelRepository, vehicleId: String, onOpen: (String?) -> Unit, onBack: () -> Unit) {
+fun FuelLogScreen(repository: WheelRepository, vehicleId: String, onOpen: (String?) -> Unit, onStats: () -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
     val log by produceState<FuelLog?>(null, repository, vehicleId, dataVersion) { value = FuelLog(repository.listFuelings(vehicleId)) }
@@ -81,6 +81,7 @@ fun FuelLogScreen(repository: WheelRepository, vehicleId: String, onOpen: (Strin
             }
         },
         onBack = onBack,
+        onStats = onStats,
     )
 }
 
@@ -93,6 +94,7 @@ internal fun FuelLogContent(
     onImport: () -> Unit,
     onDelete: (Fueling) -> Unit,
     onBack: () -> Unit,
+    onStats: () -> Unit = {},
 ) {
     var deleting by remember { mutableStateOf<Fueling?>(null) }
     val months = remember(log) { log.entries.asReversed().groupBy { YearMonth.from(it.fueling.date) } }
@@ -101,7 +103,7 @@ internal fun FuelLogContent(
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
             BackHeader("Fuel", onBack) {
                 IconKeyTray {
-                    if (months.isEmpty()) IconKey(WheelIcons.Download, "Import from Spritmonitor", onImport)
+                    if (months.isEmpty()) IconKey(WheelIcons.Download, "Import from Spritmonitor", onImport) else IconKey(WheelIcons.Chart, "Statistics", onStats)
                     IconKey(WheelIcons.Plus, "Add a fill-up", onAdd)
                 }
             }

@@ -176,18 +176,18 @@ internal fun FuelingContent(
                     }
                 }
                 Choice("Tyres") {
-                    SelectorKeys(listOf(Tires.SUMMER to "Summer", Tires.WINTER to "Winter", Tires.ALL_SEASON to "All-season"), tires, { tires = it }, Modifier.fillMaxWidth())
+                    SelectorKeys(Tires.entries.map { it to it.label }, tires, { tires = it }, Modifier.fillMaxWidth())
                 }
                 Choice("Roads, one or more") {
                     MultiSelectorKeys(
-                        listOf(RoadKind.CITY to "City", RoadKind.COUNTRY to "Country", RoadKind.MOTORWAY to "Motorway"),
+                        listOf(RoadKind.CITY, RoadKind.COUNTRY, RoadKind.MOTORWAY).map { it to it.label },
                         roads.toSet(),
                         { roads = it.toList() },
                         Modifier.fillMaxWidth(),
                     )
                 }
                 Choice("Driving style") {
-                    SelectorKeys(listOf(DrivingStyle.CALM to "Calm", DrivingStyle.NORMAL to "Normal", DrivingStyle.FAST to "Fast"), style, { style = it }, Modifier.fillMaxWidth())
+                    SelectorKeys(DrivingStyle.entries.map { it to it.label }, style, { style = it }, Modifier.fillMaxWidth())
                 }
                 WheelTextField("Station", station, { station = it }, placeholder = "Optional")
                 WheelTextField("Note", note, { note = it }, placeholder = "Add a note", singleLine = false)
