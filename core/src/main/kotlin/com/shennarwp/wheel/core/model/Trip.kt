@@ -37,6 +37,7 @@ data class Trip(
     val trackHash: String? = null,
     val schemaVersion: Int = com.shennarwp.wheel.core.WheelFormat.SCHEMA_VERSION,
     val isStarred: Boolean = false,
+    val weather: TripWeather? = null,
 ) {
     val allPoints: List<TrackPoint> get() = segments.flatMap { it.points }
 

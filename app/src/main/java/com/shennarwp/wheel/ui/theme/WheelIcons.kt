@@ -23,6 +23,7 @@ object WheelIcons {
     val ChevronBack = line("M15 5l-7 7 7 7")
     val Chevron = line("M9 5l7 7-7 7")
     val Chart = line("M4 4v16h16M7.5 15l4-5 3 3 5-7")
+    val Cloud = line("M7 18.500a4 4 0 0 1-.5-7.950 5.500 5.500 0 0 1 10.700-.550A4.300 4.300 0 0 1 17 18.500z")
     val Close = line("M6 6l12 12M18 6L6 18")
     val Cut = line("M8 7a2.500 2.500 0 1 0-5 0 2.500 2.500 0 0 0 5 0zM8 17a2.500 2.500 0 1 0-5 0 2.500 2.500 0 0 0 5 0zM7.6 8.5L20 18M7.6 15.5L20 6")
     val Dial = line("M4.5 17a9 9 0 1 1 15 0M12 14l4-5")

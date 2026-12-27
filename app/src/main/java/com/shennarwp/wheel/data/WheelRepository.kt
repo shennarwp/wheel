@@ -21,6 +21,8 @@ import com.shennarwp.wheel.core.overspeed.OverspeedAnalyzer
 import com.shennarwp.wheel.core.overspeed.RoadSpeedIndex
 import com.shennarwp.wheel.core.provider.GoogleGeocodingProvider
 import com.shennarwp.wheel.core.provider.GoogleRoutesProvider
+import com.shennarwp.wheel.core.provider.OpenMeteoProvider
+import com.shennarwp.wheel.core.provider.WeatherLimitException
 import com.shennarwp.wheel.core.recording.CountryDetector
 import com.shennarwp.wheel.core.recording.TripEnricher
 import com.shennarwp.wheel.core.recording.TripNamer
@@ -50,6 +52,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +68,11 @@ import kotlinx.coroutines.withContext
 
 /** Progress of looking up what [total] trips are missing. */
 data class TripLookup(val total: Int, val done: Int = 0, val changed: Int = 0, val isRunning: Boolean = true)
+
+enum class WeatherStop { NO_CONNECTION, LIMIT }
+
+/** Progress of looking up the weather of past trips. With [stop], it ended early. */
+data class WeatherLookup(val total: Int, val done: Int = 0, val added: Int = 0, val isRunning: Boolean = true, val stop: WeatherStop? = null)
 
 /** Of the trips that were renamed, [unknown] ones lack an address and keep their name. */
 data class RenameResult(val named: Int, val unknown: Int)
@@ -96,6 +104,7 @@ class WheelRepository(
     private val lookupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val indexMutex = Mutex()
     private val incompleteMutex = Mutex()
+    private val weatherMutex = Mutex()
     private var cachedIndex: RoadSpeedIndex? = null
     private var indexLoaded = false
     private val _dataVersion = MutableStateFlow(0L)
@@ -104,6 +113,11 @@ class WheelRepository(
 
     /** The lookup that is running or ran last since the app started. */
     val tripLookup: StateFlow<TripLookup?> = _tripLookup.asStateFlow()
+    private val weatherProvider = OpenMeteoProvider()
+    private val _weatherLookup = MutableStateFlow<WeatherLookup?>(null)
+
+    /** The lookup of past weather that is running or ran last since the app started. */
+    val weatherLookup: StateFlow<WeatherLookup?> = _weatherLookup.asStateFlow()
     private val figuresMutex = Mutex()
     private val withoutDriveFigures = mutableSetOf<String>()
     private val _driveFigures = MutableStateFlow<TripLookup?>(null)
@@ -251,6 +265,7 @@ class WheelRepository(
         lookupScope.launch {
             runCatching { if (renamed.count { enrichPendingTrip(it, names = it.title.isBlank()) } > 0) notifyDataChanged() }
                 .onFailure { Log.w(TAG, "Could not look up the changed trips", it) }
+            if (renamed.count { addWeatherIfWanted(it.id) == true } > 0) notifyDataChanged()
         }
         change
     }
@@ -462,7 +477,9 @@ class WheelRepository(
         try {
             val trip = loadTrip(id) ?: return@withContext true
             if (enrichPendingTrip(trip)) notifyDataChanged()
-            loadTrip(id)?.let(::isIncomplete) != true
+            val weatherAdded = addWeatherIfWanted(id)
+            if (weatherAdded == true) notifyDataChanged()
+            weatherAdded != null && loadTrip(id)?.let(::isIncomplete) != true
         } finally {
             _lookingUp.update { it - id }
         }
@@ -700,6 +717,72 @@ class WheelRepository(
         _tripLookup.value = lookup.copy(isRunning = false)
     }
 
+    /** Whether the weather of a new trip was added, or null if the lookup failed and can be tried again. */
+    private suspend fun addWeatherIfWanted(id: String): Boolean? {
+        if (!loadSettings().weather) return false
+        return runCatching { addWeather(id) }.onFailure { Log.w(TAG, "Could not look up the weather", it) }.getOrNull()
+    }
+
+    private suspend fun addWeather(id: String): Boolean {
+        val trip = loadTrip(id) ?: return false
+        if (trip.weather != null) return false
+        return withContext(Dispatchers.IO) { weatherProvider.weatherOf(trip)?.let { store.saveWeather(trip, it) } == true }
+    }
+
+    private fun lacksWeather(summary: Trip) = summary.weather == null && (summary.stats?.pointCount ?: 0) > 0
+
+    suspend fun countTripsWithoutWeather(): Int = withContext(Dispatchers.IO) { listTripSummaries().count(::lacksWeather) }
+
+    /** Looks up the weather of all trips without it, newest first. Goes on when the calling screen closes. */
+    fun lookUpPastWeather() {
+        lookupScope.launch {
+            if (!weatherMutex.tryLock()) return@launch
+            try {
+                addPastWeather(listTripSummaries().filter(::lacksWeather))
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not look up the past weather", error)
+                _weatherLookup.update { it?.copy(isRunning = false) }
+            } finally {
+                weatherMutex.unlock()
+            }
+        }
+    }
+
+    private suspend fun addPastWeather(trips: List<Trip>) {
+        var lookup = WeatherLookup(total = trips.size)
+        var failuresInARow = 0
+        var isShown = true
+        var shownAt = SystemClock.elapsedRealtime()
+        for (trip in trips) {
+            _weatherLookup.value = lookup
+            val result = runCatching { addWeather(trip.id) }
+            val error = result.exceptionOrNull()
+            if (error != null) Log.w(TAG, "Could not look up the weather of a past trip", error)
+            failuresInARow = if (error == null) 0 else failuresInARow + 1
+            val isAdded = result.getOrNull() == true
+            lookup = lookup.copy(done = lookup.done + 1, added = lookup.added + if (isAdded) 1 else 0)
+            if (isAdded) isShown = false
+            val stop = when {
+                error is WeatherLimitException -> WeatherStop.LIMIT
+                failuresInARow >= 3 || (error != null && lookup.done == trips.size && lookup.added == 0) -> WeatherStop.NO_CONNECTION
+                else -> null
+            }
+            if (stop != null) {
+                lookup = lookup.copy(stop = stop)
+                break
+            }
+            // Results show up on the way, but not so often that the pages keep reloading.
+            if (!isShown && SystemClock.elapsedRealtime() - shownAt > 5_000) {
+                notifyDataChanged()
+                isShown = true
+                shownAt = SystemClock.elapsedRealtime()
+            }
+            delay(WEATHER_PAUSE_MS)
+        }
+        if (!isShown) notifyDataChanged()
+        _weatherLookup.value = lookup.copy(isRunning = false)
+    }
+
     private fun lacksPlaces(summary: Trip) = enricher != null &&
         (summary.etaSeconds == null || summary.startAddress == null || summary.endAddress == null)
 
@@ -732,6 +815,9 @@ class WheelRepository(
 
         /** For so long, the map of all roads shows a road as new. */
         const val RECENT_MS = 30L * 24 * 60 * 60 * 1_000
+
+        /** Keeps the up to three places of each trip below the 600 a minute that Open-Meteo allows. */
+        const val WEATHER_PAUSE_MS = 350L
         const val TAG = "WheelRepository"
         const val MAXSPEED_INDEX_URL =
             "https://github.com/shennarwp/wheel/releases/download/maxspeed-de-v1/wheel_maxspeed_de.idx.gz"

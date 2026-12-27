@@ -10,7 +10,7 @@ import com.shennarwp.wheel.core.stats.StatsCalculator
 
 /**
  * Cuts and joins finished trips. Figures are computed again, and what has to be looked up for the new route
- * (addresses that moved, ETA, countries, speed limits) is left empty for the next lookup.
+ * (addresses that moved, ETA, countries, speed limits, weather) is left empty for the next lookup.
  */
 object TripEditor {
     private const val STOP_RADIUS_METERS = 50.0
@@ -95,6 +95,7 @@ object TripEditor {
         etaSource = null,
         countries = emptyList(),
         overspeed = null,
+        weather = null,
         rawPoints = null,
         trackHash = null,
     )

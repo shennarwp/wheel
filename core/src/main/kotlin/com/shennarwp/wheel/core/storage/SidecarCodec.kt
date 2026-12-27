@@ -8,6 +8,7 @@ import com.shennarwp.wheel.core.model.TripAnomalies
 import com.shennarwp.wheel.core.model.TripGap
 import com.shennarwp.wheel.core.model.TripOverspeed
 import com.shennarwp.wheel.core.model.TripStats
+import com.shennarwp.wheel.core.model.TripWeather
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -52,6 +53,7 @@ private data class TripSidecarDto(
     val rawPoints: List<TrackPoint>? = null,
     val trackHash: String? = null,
     val starred: Boolean = false,
+    val weather: TripWeather? = null,
 )
 
 object SidecarCodec {
@@ -89,6 +91,7 @@ object SidecarCodec {
             rawPoints = trip.rawPoints,
             trackHash = trip.trackHash,
             starred = trip.isStarred,
+            weather = trip.weather,
         )
         return wheelJson.encodeToString(dto)
     }
@@ -140,6 +143,7 @@ object SidecarCodec {
             trackHash = dto.trackHash,
             schemaVersion = dto.schemaVersion,
             isStarred = dto.starred,
+            weather = dto.weather,
         )
     }
 }

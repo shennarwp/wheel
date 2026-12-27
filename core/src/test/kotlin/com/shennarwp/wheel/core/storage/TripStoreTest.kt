@@ -13,7 +13,9 @@ import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.core.model.TripWeather
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.model.WeatherReading
 import com.shennarwp.wheel.core.recording.TripEditor
 import java.io.File
 import java.util.zip.ZipEntry
@@ -672,6 +674,34 @@ class TripStoreTest {
         store.saveTrip(store.loadTrip("1")!!.copy(title = "Edited"))
         assertEquals(false, store.saveIfUnchanged(before, before.copy(endAddress = "Office")))
         assertEquals("Edited", store.loadTrip("1")!!.title)
+    }
+
+    @Test
+    fun weatherSurvivesLookupsBackupsAndUndoButNotACut() {
+        val store = newStore("weather")
+        val weather = TripWeather(listOf(WeatherReading(1_000_000L, -1.5, 0.4, 0.2, 12.0, 71)))
+        store.saveTrip(drive("1", 10.0, null))
+        val before = store.loadTrip("1")!!
+        assertNull(before.weather)
+        assertTrue(store.saveWeather(before, weather))
+        // A lookup that began before the weather was known.
+        assertTrue(store.saveIfUnchanged(before, before.copy(startAddress = "Home")))
+        val saved = store.loadTrip("1")!!
+        assertEquals("Home" to weather, saved.startAddress to saved.weather)
+
+        val backup = File(temp.root, "weather.zip")
+        store.exportBackup(backup)
+        val target = newStore("weather-target")
+        target.importBackup(backup, BackupImportMode.MERGE)
+        assertEquals(weather, target.loadTrip("1")!!.weather)
+
+        val cut = TripEditor.trim(saved, 1_120_000L, 1_480_000L, SpeedThresholds())!!
+        val change = store.replaceTrips(listOf("1"), listOf(cut))
+        assertNull(store.loadTrip("1")!!.weather)
+        // The weather of the whole route is not that of the part.
+        assertEquals(false, store.saveWeather(saved, weather))
+        store.undoChange(change)
+        assertEquals(weather, store.loadTrip("1")!!.weather)
     }
 
     @Test

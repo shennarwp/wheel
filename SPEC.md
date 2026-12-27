@@ -101,7 +101,7 @@ A sudden jump otherwise corrupts distance, max speed, elevation, countries, and 
 ```
 trips/<id>.gpx      GPX 1.1 track + custom <extensions> (speed m/s, course, accuracy)
 trips/<id>.json     sidecar: vehicleId, title, notes, tags, start/end address,
-                    etaSeconds/source, countries[], computed stats, anomalies, schemaVersion
+                    etaSeconds/source, countries[], computed stats, anomalies, weather, schemaVersion
 vehicles.json       [{id, make, model, year, plate, nickname, fuelType, odometer, guid,…}]
 settings.json       thresholds, trigger config, defaultVehicleId, provider, filter sensitivity
 manifest.json       {schemaVersion, appVersion, exportedAt, counts}
@@ -117,7 +117,7 @@ distance = Σ geodesic segments (within segments, gaps excluded) · avg = distan
 
 ## 10. Privacy & security
 
-Local-first, no account/analytics; only routing/geocoding calls leave the device (disclose provider + coordinates). Open/unencrypted backup — anyone with the ZIP can read trips. Personal use: no store privacy policy needed.
+Local-first, no account/analytics; only routing/geocoding calls leave the device (disclose provider + coordinates), and, if the user turns it on or asks for past trips, weather requests to Open-Meteo with the date and the location rounded to 0.1°. Open/unencrypted backup — anyone with the ZIP can read trips. Personal use: no store privacy policy needed.
 
 ## 11. Edge cases
 

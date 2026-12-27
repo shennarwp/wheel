@@ -1,7 +1,9 @@
 package com.shennarwp.wheel.ui
 
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.core.model.TripWeather
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.model.WeatherKind
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -10,6 +12,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 fun formatDistance(meters: Double): String = when {
     meters >= 1_000.0 -> String.format(Locale.ROOT, "%.1f km", meters / 1_000.0)
@@ -23,6 +26,24 @@ fun formatLiters(liters: Double): String = String.format(Locale.ROOT, "%.2f l", 
 /** "73.72 €", or another currency by its code. Prices of a litre have three [decimals]. */
 fun formatMoney(amount: Double, currency: String, decimals: Int = 2): String =
     String.format(Locale.ROOT, "%.${decimals}f %s", amount, if (currency == "EUR") "€" else currency)
+
+/** "Rain, 7 to 9 °C", with the most severe weather of the trip. */
+fun formatWeather(weather: TripWeather): String {
+    val kind = when (weather.kind) {
+        WeatherKind.CLEAR -> "Clear"
+        WeatherKind.PARTLY_CLOUDY -> "Partly cloudy"
+        WeatherKind.OVERCAST -> "Overcast"
+        WeatherKind.FOG -> "Fog"
+        WeatherKind.DRIZZLE -> "Drizzle"
+        WeatherKind.RAIN -> "Rain"
+        WeatherKind.FREEZING_RAIN -> "Freezing rain"
+        WeatherKind.SNOW -> "Snow"
+        WeatherKind.THUNDERSTORM -> "Thunderstorm"
+    }
+    val low = weather.minTemperatureC.roundToInt()
+    val high = weather.maxTemperatureC.roundToInt()
+    return "$kind, " + if (low == high) "$low °C" else "$low to $high °C"
+}
 
 fun formatShare(part: Double, all: Double): String = String.format(Locale.ROOT, "%.0f%%", if (all > 0.0) part / all * 100 else 0.0)
 

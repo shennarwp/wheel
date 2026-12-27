@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,8 @@ import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.AutoBackup
 import com.shennarwp.wheel.data.RenameResult
 import com.shennarwp.wheel.data.TripLookup
+import com.shennarwp.wheel.data.WeatherLookup
+import com.shennarwp.wheel.data.WeatherStop
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
@@ -102,6 +105,11 @@ fun SettingsScreen(
         value = runCatching { repository.countIncompleteTrips() }.getOrNull()
     }
 
+    val weatherLookup by repository.weatherLookup.collectAsStateWithLifecycle()
+    val withoutWeather by produceState<Int?>(null, repository, dataVersion, weatherLookup?.isRunning) {
+        value = runCatching { repository.countTripsWithoutWeather() }.getOrNull()
+    }
+
     fun update(change: (AppSettings) -> AppSettings) {
         val updated = change(settings ?: return)
         settings = updated
@@ -135,6 +143,10 @@ fun SettingsScreen(
         incompleteTrips = incomplete,
         lookup = lookup,
         onLookup = repository::lookUpIncompleteTrips,
+        onWeather = { on -> update { it.copy(weather = on) } },
+        withoutWeather = withoutWeather,
+        weatherLookup = weatherLookup,
+        onPastWeather = repository::lookUpPastWeather,
         onPlaces = onPlaces,
         tripCount = tripCount,
         renameMessage = renameMessage,
@@ -171,8 +183,14 @@ internal fun SettingsContent(
     onSimpleGraphics: (Boolean) -> Unit = {},
     onIconFollowsDesign: (Boolean) -> Unit = {},
     onMonthlySummary: (Boolean) -> Unit = {},
+    onWeather: (Boolean) -> Unit = {},
+    withoutWeather: Int? = null,
+    weatherLookup: WeatherLookup? = null,
+    onPastWeather: () -> Unit = {},
 ) {
     var confirmsRename by rememberSaveable { mutableStateOf(false) }
+    var confirmsWeather by rememberSaveable { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
     var choosingVehicle by remember { mutableStateOf(false) }
     WheelPage(
         header = { PageTitle("Settings") },
@@ -294,6 +312,34 @@ internal fun SettingsContent(
                 )
             }
 
+            Section("Weather", Modifier.padding(top = 18.dp)) {
+                SwitchRow(
+                    title = "Weather of new trips",
+                    subtitle = "Sends the date and rough location",
+                    icon = WheelIcons.Cloud,
+                    checked = settings.weather,
+                    onCheckedChange = onWeather,
+                )
+                LinkRow(
+                    "Weather data by Open-Meteo.com",
+                    "Licence CC BY 4.0",
+                    { runCatching { uriHandler.openUri("https://open-meteo.com/") } },
+                    divider = false,
+                    icon = WheelIcons.Share,
+                )
+            }
+            Caption(weatherSummary(withoutWeather, weatherLookup), Modifier.padding(top = 8.dp, bottom = 10.dp))
+            KeyTray(Modifier.edgeToEdge().fillMaxWidth()) {
+                LabelKey(
+                    "Look up past weather",
+                    { confirmsWeather = true },
+                    Modifier.weight(1f),
+                    WheelIcons.Cloud,
+                    height = 50.dp,
+                    enabled = weatherLookup?.isRunning != true && withoutWeather != null && withoutWeather > 0,
+                )
+            }
+
             SectionTitle("Trip names", Modifier.padding(top = 18.dp))
             Caption(
                 renameMessage ?: "New trips are named after their streets, or their cities if these differ. Named places come first.",
@@ -337,6 +383,22 @@ internal fun SettingsContent(
             onDismiss = { confirmsRename = false },
         )
     }
+    if (confirmsWeather) {
+        ConfirmDialog(
+            title = "Look up past weather?",
+            text = "The dates and rough locations of ${formatCount(withoutWeather ?: 0, "trip")} go to Open-Meteo.com. " +
+                "Locations are rounded to about 10 km. With many trips this takes minutes, so keep Wheel open.",
+            cancelLabel = "Cancel",
+            confirmLabel = "Look up",
+            icon = WheelIcons.Cloud,
+            tone = KeyTone.Primary,
+            onConfirm = {
+                confirmsWeather = false
+                onPastWeather()
+            },
+            onDismiss = { confirmsWeather = false },
+        )
+    }
     if (choosingVehicle) {
         WheelSheet("Default vehicle", onDismiss = { choosingVehicle = false }) {
             VehicleKeys(vehicles, settings.defaultVehicleId) {
@@ -369,6 +431,22 @@ private fun lookupSummary(incomplete: Int?, lookup: TripLookup?): String {
         lookup.changed == 0 && incomplete > 0 -> "Nothing found. Check your internet connection. $missing"
         else -> "Updated ${formatCount(lookup.changed, "trip")}. $missing"
     }
+}
+
+private fun weatherSummary(without: Int?, lookup: WeatherLookup?): String {
+    if (lookup?.isRunning == true) return "Looking up trip ${lookup.done + 1} of ${lookup.total}"
+    val missing = when (without) {
+        null -> return "Temperature, rain, snow and wind"
+        0 -> return "All trips have their weather."
+        1 -> "1 trip has no weather."
+        else -> "$without trips have no weather."
+    }
+    val added = if (lookup == null || lookup.added == 0) "" else "Added to ${formatCount(lookup.added, "trip")}. "
+    return added + when (lookup?.stop) {
+        WeatherStop.LIMIT -> "Open-Meteo takes no more requests for now. Go on later. "
+        WeatherStop.NO_CONNECTION -> "Open-Meteo can’t be reached. Check your internet connection. "
+        null -> ""
+    } + missing
 }
 
 private val ClusterDesign.label: String

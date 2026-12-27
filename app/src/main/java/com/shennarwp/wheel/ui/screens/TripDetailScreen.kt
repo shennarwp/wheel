@@ -126,6 +126,7 @@ import com.shennarwp.wheel.ui.formatSignedDuration
 import com.shennarwp.wheel.ui.formatSpeed
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.formatVehicleName
+import com.shennarwp.wheel.ui.formatWeather
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
@@ -799,6 +800,9 @@ private fun TripDetails(
             // Less than this is a parking space or the other side of a road.
             val isAny = newRoadMeters >= 100.0
             ValueRow("New roads", if (isAny) "${formatDistance(newRoadMeters)} (${formatShare(newRoadMeters, stats.distanceMeters)})" else "None")
+        }
+        trip.weather?.let { weather ->
+            ValueRow("Weather", "${formatWeather(weather)}\nWind ${formatSpeed(weather.maxWindKmh)}")
         }
         val vehicle = when (val id = trip.vehicleId) {
             null -> "None"

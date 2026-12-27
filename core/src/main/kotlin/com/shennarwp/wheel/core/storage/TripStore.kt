@@ -14,6 +14,7 @@ import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripAnomalies
 import com.shennarwp.wheel.core.model.TripOverspeed
 import com.shennarwp.wheel.core.model.TripStats
+import com.shennarwp.wheel.core.model.TripWeather
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.stats.DriveCalculator
 import com.shennarwp.wheel.core.stats.RoadMapBuilder
@@ -138,10 +139,12 @@ class TripStore(
 
     /**
      * Saves [updated] only if the trip is still as in [before], so that a slow lookup never undoes an edit. What a lookup
-     * doesn't touch may have changed, and stays that way: the star, and figures that were added to an older trip.
+     * doesn't touch may have changed, and stays that way: the star, figures that were added to an older trip, and the
+     * weather, which [saveWeather] is for.
      */
     fun saveIfUnchanged(before: Trip, updated: Trip): Boolean = db.transaction {
-        fun Trip.like(other: Trip) = copy(isStarred = other.isStarred, stats = stats?.copy(drive = other.stats?.drive))
+        fun Trip.like(other: Trip) =
+            copy(isStarred = other.isStarred, weather = other.weather, stats = stats?.copy(drive = other.stats?.drive))
         val current = loadTrip(before.id) ?: return@transaction false
         if (current.like(before) != before) return@transaction false
         upsertTrip(updated.like(current), loadSettings().speedThresholds, countedOnOdometer(before.id)?.meters)
@@ -359,6 +362,17 @@ class TripStore(
             st.bind(2, id)
             st.executeUpdate()
         }
+    }
+
+    /** Changes nothing but the weather of a trip, and only while its route is still the one of [trip]. Returns whether it is. */
+    fun saveWeather(trip: Trip, weather: TripWeather): Boolean = db.transaction {
+        if (loadTrip(trip.id)?.segments != trip.segments) return@transaction false
+        db.prepare("UPDATE trips SET weather_json = ? WHERE id = ?").use { st ->
+            st.bind(1, wheelJson.encodeToString(TripWeather.serializer(), weather))
+            st.bind(2, trip.id)
+            st.executeUpdate()
+        }
+        true
     }
 
     /** Works out the [TripStats.drive] figures of a trip that was saved without some of them. Returns whether it has them now. */
@@ -966,8 +980,8 @@ class TripStore(
                 id, title, notes, tags_json, vehicle_id, trigger_source, start_utc_ms,
                 start_utc_offset_minutes, start_address, end_address, eta_seconds, eta_source,
                 countries_json, stats_json, anomalies_json, overspeed_json, raw_points_json,
-                track_hash, schema_version, odometer_meters, is_starred
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                track_hash, schema_version, odometer_meters, is_starred, weather_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
         ).use { st ->
             var index = 1
@@ -994,7 +1008,8 @@ class TripStore(
             st.bind(index++, withStats.trackHash)
             st.bind(index++, withStats.schemaVersion)
             st.bind(index++, odometerMeters)
-            st.bind(index, withStats.isStarred)
+            st.bind(index++, withStats.isStarred)
+            st.bind(index, withStats.weather?.let { wheelJson.encodeToString(TripWeather.serializer(), it) })
             st.executeInsert()
         }
         deleteTripPoints(withStats.id)
@@ -1062,6 +1077,7 @@ class TripStore(
             trackHash = row.str("track_hash"),
             schemaVersion = row.int("schema_version"),
             isStarred = row.long("is_starred") != 0L,
+            weather = row.str("weather_json")?.let { wheelJson.decodeFromString(TripWeather.serializer(), it) },
         )
     }
 
@@ -1247,6 +1263,7 @@ class TripStore(
             db.execute("ALTER TABLE trips ADD COLUMN odometer_meters REAL")
         }
         addStarTo("trips")
+        addWeatherTo("trips")
         db.execute(
             """
             CREATE TABLE IF NOT EXISTS replaced_tracks (
@@ -1269,6 +1286,7 @@ class TripStore(
         )
         db.execute("CREATE TABLE IF NOT EXISTS removed_trips AS SELECT 0 AS change_id, * FROM trips WHERE 0")
         addStarTo("removed_trips")
+        addWeatherTo("removed_trips")
         db.execute("CREATE TABLE IF NOT EXISTS removed_points AS SELECT 0 AS change_id, * FROM trip_points WHERE 0")
         db.execute("CREATE INDEX IF NOT EXISTS idx_removed_points ON removed_points(change_id, trip_id)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_trips_start ON trips(start_utc_ms DESC)")
@@ -1316,6 +1334,10 @@ class TripStore(
 
     private fun addStarTo(table: String) {
         if ("is_starred" !in columnsOf(table)) db.execute("ALTER TABLE $table ADD COLUMN is_starred INTEGER NOT NULL DEFAULT 0")
+    }
+
+    private fun addWeatherTo(table: String) {
+        if ("weather_json" !in columnsOf(table)) db.execute("ALTER TABLE $table ADD COLUMN weather_json TEXT")
     }
 
     private fun migrateLegacyFilesIfNeeded() {
