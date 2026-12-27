@@ -44,21 +44,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.model.LatLng
+import com.shennarwp.wheel.core.geo.Sun
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.NamedPlace
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.model.WeatherKind
 import com.shennarwp.wheel.core.model.at
 import com.shennarwp.wheel.core.stats.FuelLog
 import com.shennarwp.wheel.core.stats.StatsCalculator
@@ -110,6 +114,7 @@ import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.elevationChartSeries
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.mutedInk
+import com.shennarwp.wheel.ui.components.onSurface
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
 import com.shennarwp.wheel.ui.components.replayFrameAt
@@ -802,7 +807,17 @@ private fun TripDetails(
             ValueRow("New roads", if (isAny) "${formatDistance(newRoadMeters)} (${formatShare(newRoadMeters, stats.distanceMeters)})" else "None")
         }
         trip.weather?.let { weather ->
-            ValueRow("Weather", "${formatWeather(weather)}\nWind ${formatSpeed(weather.maxWindKmh)}")
+            val isNight = trip.startPoint?.let { Sun.isDown(trip.startUtcMs, it.geoPoint) } == true
+            ValueRow("Weather") {
+                Row(Modifier.weight(1f), Arrangement.spacedBy(12.dp, Alignment.End), Alignment.CenterVertically) {
+                    Icon(weatherIcon(weather.kind, isNight), contentDescription = null, Modifier.size(28.dp), mutedInk())
+                    Text(
+                        "${formatWeather(weather)}\nWind ${formatSpeed(weather.maxWindKmh)}",
+                        style = WheelType.RowBold.onSurface(),
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
         }
         val vehicle = when (val id = trip.vehicleId) {
             null -> "None"
@@ -822,6 +837,18 @@ private fun TripDetails(
             ValueRow("Against the ETA", formatSignedDuration(difference) + percent, divider = false)
         }
     }
+}
+
+private fun weatherIcon(kind: WeatherKind, isNight: Boolean): ImageVector = when (kind) {
+    WeatherKind.CLEAR -> if (isNight) WheelIcons.Moon else WheelIcons.Sun
+    WeatherKind.PARTLY_CLOUDY -> if (isNight) WheelIcons.MoonCloud else WheelIcons.SunCloud
+    WeatherKind.OVERCAST -> WheelIcons.Cloud
+    WeatherKind.FOG -> WheelIcons.Fog
+    WeatherKind.DRIZZLE -> WheelIcons.Drizzle
+    WeatherKind.RAIN -> WheelIcons.Rain
+    WeatherKind.FREEZING_RAIN -> WheelIcons.FreezingRain
+    WeatherKind.SNOW -> WheelIcons.Snow
+    WeatherKind.THUNDERSTORM -> WheelIcons.Thunder
 }
 
 @Composable

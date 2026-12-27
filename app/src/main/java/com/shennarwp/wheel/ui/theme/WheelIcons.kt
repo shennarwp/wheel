@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 object WheelIcons {
+    private const val RAISED_CLOUD = "M7 14.500a4 4 0 0 1-.5-7.950 5.500 5.500 0 0 1 10.700-.550A4.300 4.300 0 0 1 17 14.500z"
+    private const val LOW_CLOUD = "M9.500 19.500a3.500 3.500 0 0 1-.4-7 4.800 4.800 0 0 1 9.300-.4A3.800 3.800 0 0 1 18 19.500z"
     private const val STAR = "M12 3.200l2.700 5.500 6 .9-4.350 4.250 1 6L12 17l-5.350 2.850 1-6L3.300 9.600l6-.9z"
 
     val Back = line("M20 12H4M11 5l-7 7 7 7")
@@ -54,6 +56,17 @@ object WheelIcons {
     val Trash = line("M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13")
     val Undo = line("M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3")
     val Upload = line("M12 16V5M7 9l5-5 5 5M5 20h14")
+
+    // The weather, together with Cloud and Moon.
+    val Sun = line("M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400")
+    val SunCloud = line(LOW_CLOUD + "M4.900 11.100A4 4 0 1 1 11.900 7.700M8 1.500v.8M1 8.600h.8M2.900 3.500l.6.6M13.100 3.500l-.6.6")
+    val MoonCloud = line(LOW_CLOUD + "M5.200 12.400A5 5 0 0 1 7.500 3.200a4 4 0 0 0 4.900 4.700")
+    val Fog = line(RAISED_CLOUD + "M4.500 18h15M7.500 21.500h9")
+    val Drizzle = line(RAISED_CLOUD + "M8 18v.6M12 20.500v.6M16 18v.6")
+    val Rain = line(RAISED_CLOUD + "M8.600 17.800l-1.200 3.500M12.600 17.800l-1.200 3.500M16.600 17.800l-1.200 3.500")
+    val FreezingRain = line(RAISED_CLOUD + "M7.600 17.800l-1.200 3.500M17.600 17.800l-1.200 3.500M12 17.700v3.800M10.350 18.650l3.300 1.900M13.650 18.650l-3.300 1.900")
+    val Snow = line(RAISED_CLOUD + "M8 17.700v3.800M6.350 18.650l3.300 1.900M9.650 18.650l-3.300 1.900M16 17.700v3.800M14.350 18.650l3.300 1.900M17.650 18.650l-3.300 1.900")
+    val Thunder = line(RAISED_CLOUD + "M12.700 16.800l-2.700 2.900h4l-2.700 2.900")
 
     val NextTrack = solid("M3 6v12l8-6zM11 6v12l8-6zM19 6h2v12h-2z")
     val Pause = solid("M6 4h4v16H6zM14 4h4v16h-4z")
