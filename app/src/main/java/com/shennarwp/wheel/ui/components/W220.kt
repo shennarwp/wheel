@@ -961,8 +961,8 @@ internal fun ScreenTitle(title: String) {
 internal fun MonthBar(month: String, summary: String) {
     Row(Modifier.fillMaxWidth().background(ScreenColors.Month).padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.SpaceBetween) {
         val style = WheelType.Caption.copy(fontFamily = Arimo, color = ScreenColors.Ink)
-        Text(month, Modifier.semantics { heading() }, style = style.copy(fontWeight = FontWeight.Bold), maxLines = 1)
-        Text(summary, style = style, maxLines = 1)
+        Text(month, Modifier.alignByBaseline().semantics { heading() }, style = style.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), maxLines = 1)
+        Text(summary, Modifier.alignByBaseline(), style = style, maxLines = 1)
     }
 }
 

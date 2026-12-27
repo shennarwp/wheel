@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,9 +49,18 @@ internal fun ImportRow(onClick: () -> Unit) = Group(Modifier.padding(top = if (C
 
 private val EntryCard = RoundedCornerShape(18.dp)
 
-/** A row of a [MonthList] with small [lines] below its title, and [figure] on the right. */
+/** A row of a [MonthList] with small [lines] and [below] under its title, and [figure] on the right. */
 @Composable
-internal fun EntryRow(title: String, lines: List<String>, onClick: () -> Unit, modifier: Modifier, divider: Boolean, figure: @Composable () -> Unit) {
+internal fun EntryRow(
+    title: String,
+    lines: List<String>,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    divider: Boolean,
+    titleLines: Int = 1,
+    below: @Composable () -> Unit = {},
+    figure: @Composable () -> Unit,
+) {
     val face = when {
         ClusterStyle.isModern -> modifier.card(EntryCard).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp)
         ClusterStyle.isW220 ->
@@ -59,8 +69,9 @@ internal fun EntryRow(title: String, lines: List<String>, onClick: () -> Unit, m
     }
     Row(face.fillMaxWidth().heightIn(min = 82.dp).padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = WheelType.BodyBold.onSurface(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = WheelType.BodyBold.onSurface(), maxLines = titleLines, overflow = TextOverflow.Ellipsis)
             lines.forEach { EntryLine(it) }
+            below()
         }
         figure()
     }
@@ -68,13 +79,13 @@ internal fun EntryRow(title: String, lines: List<String>, onClick: () -> Unit, m
 
 /** A small line of an [EntryRow]. */
 @Composable
-internal fun EntryLine(text: String) {
+internal fun EntryLine(text: String, color: Color? = null, maxLines: Int = 1) {
     if (text.isEmpty()) return
     Text(
         text,
         style = WheelType.Caption.onSurface(),
-        color = if (LocalOnScreen.current) ScreenColors.Muted else WheelColors.Muted,
-        maxLines = 1,
+        color = color ?: if (LocalOnScreen.current) ScreenColors.Muted else WheelColors.Muted,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
 }

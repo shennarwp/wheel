@@ -74,6 +74,8 @@ import com.shennarwp.wheel.ui.screens.DashboardScreen
 import com.shennarwp.wheel.ui.screens.CostScreen
 import com.shennarwp.wheel.ui.screens.CostsScreen
 import com.shennarwp.wheel.ui.screens.FuelLogScreen
+import com.shennarwp.wheel.ui.screens.ReminderScreen
+import com.shennarwp.wheel.ui.screens.RemindersScreen
 import com.shennarwp.wheel.ui.screens.FuelingScreen
 import com.shennarwp.wheel.ui.screens.GpsScreen
 import com.shennarwp.wheel.ui.screens.ParkedCarScreen
@@ -113,6 +115,8 @@ object Routes {
     const val FUELING = "vehicle/{vehicleId}/fueling?id={id}"
     const val COSTS = "vehicle/{vehicleId}/costs"
     const val COST = "vehicle/{vehicleId}/cost?id={id}"
+    const val REMINDERS = "vehicle/{vehicleId}/reminders"
+    const val REMINDER = "vehicle/{vehicleId}/reminder?id={id}"
     const val RESTORE = "restore"
     const val TRIP_DETAIL = "trip/{tripId}"
     const val VEHICLE = "vehicle/{vehicleId}"
@@ -136,6 +140,12 @@ object Routes {
 
     /** The cost with this [id], or without it a new one. */
     fun cost(vehicleId: String, id: String? = null): String = if (id == null) "vehicle/$vehicleId/cost" else "vehicle/$vehicleId/cost?id=$id"
+
+    fun reminders(vehicleId: String): String = "vehicle/$vehicleId/reminders"
+
+    /** The reminder with this [id], or without it a new one. */
+    fun reminder(vehicleId: String, id: String? = null): String =
+        if (id == null) "vehicle/$vehicleId/reminder" else "vehicle/$vehicleId/reminder?id=$id"
 
     fun tripDetail(tripId: String): String = "trip/$tripId"
 
@@ -191,7 +201,7 @@ private fun NavHostController.openTab(route: String) {
 }
 
 @Composable
-fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
+fun WheelApp(repository: WheelRepository, initialAction: String? = null, initialVehicle: String? = null) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -200,14 +210,20 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
     val showTabs = bottomDestinations.any { it.route == currentRoute }
     val landscape = isLandscape()
 
-    if (initialAction == WheelActivity.ACTION_TRIPS) {
+    if (initialAction == WheelActivity.ACTION_TRIPS || initialAction == WheelActivity.ACTION_REMINDERS) {
         var isDone by rememberSaveable { mutableStateOf(false) }
         // There is nowhere to go until the first page is there.
         val isReady = currentRoute != null
         LaunchedEffect(isReady) {
             if (!isReady || isDone) return@LaunchedEffect
             isDone = true
-            navController.openTab(Routes.ALL_TRIPS)
+            if (initialAction == WheelActivity.ACTION_TRIPS) {
+                navController.openTab(Routes.ALL_TRIPS)
+            } else if (initialVehicle != null) {
+                navController.openTab(Routes.VEHICLES)
+                navController.navigate(Routes.vehicle(initialVehicle))
+                navController.navigate(Routes.reminders(initialVehicle))
+            }
         }
     }
 
@@ -378,6 +394,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                             onShowTrips = { navController.navigate(Routes.vehicleTrips(vehicleId)) },
                             onFuelLog = { navController.navigate(Routes.fuelLog(vehicleId)) },
                             onCosts = { navController.navigate(Routes.costs(vehicleId)) },
+                            onReminders = { navController.navigate(Routes.reminders(vehicleId)) },
                             onBack = { navController.popBackStack() },
                         )
                     }
@@ -413,6 +430,23 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null) {
                             vehicleId = entry.argument("vehicleId").orEmpty(),
                             costId = entry.argument("id"),
                             onBack = { navController.popBackStack(Routes.COST, inclusive = true) },
+                        )
+                    }
+                    composable(Routes.REMINDERS) { entry ->
+                        val vehicleId = entry.argument("vehicleId").orEmpty()
+                        RemindersScreen(
+                            repository = repository,
+                            vehicleId = vehicleId,
+                            onOpen = { navController.navigate(Routes.reminder(vehicleId, it)) { launchSingleTop = true } },
+                            onBack = { navController.popBackStack(Routes.REMINDERS, inclusive = true) },
+                        )
+                    }
+                    composable(Routes.REMINDER, listOf(optionalArgument("id"))) { entry ->
+                        ReminderScreen(
+                            repository = repository,
+                            vehicleId = entry.argument("vehicleId").orEmpty(),
+                            reminderId = entry.argument("id"),
+                            onBack = { navController.popBackStack(Routes.REMINDER, inclusive = true) },
                         )
                     }
                     composable(Routes.VEHICLE_EDIT, listOf(optionalArgument("vehicleId"))) { entry ->

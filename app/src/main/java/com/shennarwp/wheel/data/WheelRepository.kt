@@ -7,6 +7,7 @@ import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.Cost
 import com.shennarwp.wheel.core.model.Fueling
+import com.shennarwp.wheel.core.model.Reminder
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.NamedPlace
 import com.shennarwp.wheel.core.model.TrackPoint
@@ -311,6 +312,18 @@ class WheelRepository(
 
     suspend fun deleteCost(id: String) = withContext(Dispatchers.IO) {
         store.deleteCost(id)
+        notifyDataChanged()
+    }
+
+    suspend fun listReminders(vehicleId: String): List<Reminder> = withContext(Dispatchers.IO) { store.loadReminders(vehicleId) }
+
+    suspend fun saveReminder(reminder: Reminder) = withContext(Dispatchers.IO) {
+        store.saveReminder(reminder)
+        notifyDataChanged()
+    }
+
+    suspend fun deleteReminder(id: String) = withContext(Dispatchers.IO) {
+        store.deleteReminder(id)
         notifyDataChanged()
     }
 

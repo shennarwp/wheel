@@ -271,17 +271,7 @@ fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier)
                     modifier = Modifier.widthIn(min = if (ClusterStyle.isModern) 70.dp else 64.dp),
                 )
                 val fraction = if (max > 0.0) (seconds / max).toFloat() else 0f
-                when (ClusterStyle.design) {
-                    ClusterDesign.W201 -> HeaterSlider(
-                        fraction = fraction,
-                        color = if (index == busiest) WheelColors.Accent else WheelColors.Ink,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ClusterDesign.W204 -> BlockBar(fraction, Modifier.weight(1f))
-                    ClusterDesign.W206 -> GlowBar(fraction, Modifier.weight(1f))
-                    ClusterDesign.W220 -> ScreenBlocks(fraction, Modifier.weight(1f))
-                    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> PillBar(fraction, Modifier.weight(1f))
-                }
+                LevelBar(fraction, Modifier.weight(1f), if (index == busiest) WheelColors.Accent else WheelColors.Ink)
                 Text(
                     formatDuration(seconds),
                     style = WheelType.RowBold.onSurface(),
@@ -291,6 +281,16 @@ fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier)
             }
         }
     }
+}
+
+/** How much of something there is, from 0 to 1, in the style of the design. Only the slider of the W201 has a [knobColor]. */
+@Composable
+internal fun LevelBar(fraction: Float, modifier: Modifier = Modifier, knobColor: Color = WheelColors.Accent) = when (ClusterStyle.design) {
+    ClusterDesign.W201 -> HeaterSlider(fraction, knobColor, modifier)
+    ClusterDesign.W204 -> BlockBar(fraction, modifier)
+    ClusterDesign.W206 -> GlowBar(fraction, modifier)
+    ClusterDesign.W220 -> ScreenBlocks(fraction, modifier)
+    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> PillBar(fraction, modifier)
 }
 
 /** Widths of the marks under a slider, from min to max, relative to the gap between them. */

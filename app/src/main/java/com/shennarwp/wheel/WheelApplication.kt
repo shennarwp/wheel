@@ -9,6 +9,7 @@ import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.data.AutoBackup
 import com.shennarwp.wheel.data.MonthlySummary
+import com.shennarwp.wheel.data.ReminderNotices
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
@@ -16,10 +17,12 @@ import com.shennarwp.wheel.triggers.AutomationEvents
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.widget.WheelWidget
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -84,6 +87,14 @@ class WheelApplication : Application() {
             }
         }
         appScope.launch { MonthlySummary.schedule(this@WheelApplication) }
+        appScope.launch {
+            repository.dataVersion.collectLatest {
+                // An import or a trip changes the data several times.
+                delay(2_000)
+                runCatching { ReminderNotices.update(this@WheelApplication, repository, isLooking = isVisible) }
+                    .onFailure { error -> if (error is CancellationException) throw error else Log.w(TAG, "Could not look for due reminders", error) }
+            }
+        }
         appScope.launch { WheelWidget.keepUpdated(this@WheelApplication) }
         appScope.launch {
             RecordingController.status.map { it.isRecording || it.isFinalizing }.distinctUntilChanged().drop(1).collect { updateIcon() }

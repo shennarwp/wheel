@@ -56,7 +56,8 @@ class WheelActivity : ComponentActivity() {
             RecordingController.stop(this)
         }
         // The pages remember across a rotation that this was already done.
-        val initialAction = action.takeIf { it == ACTION_START || it == ACTION_TRIPS }
+        val initialAction = action.takeIf { it == ACTION_START || it == ACTION_TRIPS || it == ACTION_REMINDERS }
+        val initialVehicle = intent?.getStringExtra(EXTRA_VEHICLE)
         val repository = app.repository
         setContent {
             WheelTheme {
@@ -64,7 +65,7 @@ class WheelActivity : ComponentActivity() {
                 val page = WheelColors.Background.toArgb()
                 // Shows while the keyboard or the phone's rotation resizes the page.
                 LaunchedEffect(page) { window.setBackgroundDrawable(page.toDrawable()) }
-                if (ClusterStyle.isLoaded) WheelApp(repository = repository, initialAction = initialAction)
+                if (ClusterStyle.isLoaded) WheelApp(repository, initialAction, initialVehicle)
             }
         }
     }
@@ -76,5 +77,9 @@ class WheelActivity : ComponentActivity() {
 
         /** Opens the list of all trips. */
         const val ACTION_TRIPS = "trips"
+
+        /** Opens the reminders of the vehicle with the id in [EXTRA_VEHICLE]. */
+        const val ACTION_REMINDERS = "reminders"
+        const val EXTRA_VEHICLE = "wheel.vehicle"
     }
 }

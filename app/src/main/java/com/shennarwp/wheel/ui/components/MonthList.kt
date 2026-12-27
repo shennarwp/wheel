@@ -18,20 +18,28 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
+import com.shennarwp.wheel.ui.theme.WheelType
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -66,9 +74,27 @@ internal fun MonthHeading(month: String, summary: String) {
         MonthBar(month, summary)
         return
     }
-    Row(Modifier.fillMaxWidth().then(rowBackground()).padding(top = 6.dp, bottom = 4.dp), Arrangement.spacedBy(12.dp)) {
-        SectionTitle(month, Modifier.weight(1f).alignByBaseline())
-        Caption(summary, Modifier.alignByBaseline())
+    val accent = WheelColors.Accent
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(rowBackground())
+            .padding(top = 10.dp)
+            .drawBehind {
+                val line = 1.5.dp.toPx()
+                drawRect(accent.copy(alpha = 0.55f), Offset(0f, size.height - line), Size(size.width, line))
+            }
+            .padding(bottom = 6.dp),
+        Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            month,
+            Modifier.weight(1f).alignByBaseline().semantics { heading() },
+            color = accent,
+            style = WheelType.Section.copy(fontSize = 19.sp, lineHeight = 24.sp),
+            maxLines = 1,
+        )
+        Caption(summary, Modifier.alignByBaseline(), WheelColors.Ink)
     }
 }
 

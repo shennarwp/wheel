@@ -2,6 +2,7 @@ package com.shennarwp.wheel.core.storage
 
 import com.shennarwp.wheel.core.model.Cost
 import com.shennarwp.wheel.core.model.CostKind
+import com.shennarwp.wheel.core.model.Reminder
 import com.shennarwp.wheel.core.model.Vehicle
 import java.io.File
 import java.time.LocalDate
@@ -92,6 +93,8 @@ class CostStoreTest {
         val source = newStore("source")
         val mine = cost("a", today, repeatMonths = 12)
         source.saveCost(mine)
+        val reminder = Reminder("r", "car", "Oil", odometerKm = 20_000.0, createdEpochDay = 1)
+        source.saveReminder(reminder)
         val zip = File(temp.root, "costs.zip").also { source.exportBackup(it) }
         val target = newStore("target")
         target.saveCost(mine.copy(note = "Mine"))
@@ -100,7 +103,9 @@ class CostStoreTest {
         assertEquals(setOf("a" to "Mine", "b" to ""), target.costs().map { it.id to it.note }.toSet())
         target.importBackup(zip, BackupImportMode.REPLACE)
         assertEquals(listOf(mine), target.costs())
+        assertEquals(listOf(reminder), target.loadReminders("car"))
         target.saveVehicles(emptyList())
         assertEquals(emptyList(), target.costs())
+        assertEquals(emptyList(), target.loadReminders("car"))
     }
 }

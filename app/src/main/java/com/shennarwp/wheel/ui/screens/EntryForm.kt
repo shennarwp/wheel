@@ -84,12 +84,12 @@ internal fun Choice(label: String, keys: @Composable () -> Unit) {
     }
 }
 
-/** A wheel each for the day, month and year of a date up to [latest]. */
+/** A wheel each for the day, month and year of a date up to [latest], or of any date. */
 @Composable
-internal fun DateWheels(date: LocalDate, latest: LocalDate, onChange: (LocalDate) -> Unit) {
+internal fun DateWheels(date: LocalDate, latest: LocalDate?, onChange: (LocalDate) -> Unit) {
     @Composable
     fun Wheel(name: String, text: (LocalDate) -> String, step: (Long) -> LocalDate, position: Float, steps: Int, modifier: Modifier) {
-        val next = step(1).takeIf { it <= latest }
+        val next = step(1).takeIf { latest == null || it <= latest }
         Thumbwheel(
             description = name,
             previous = text(step(-1)),
@@ -103,9 +103,10 @@ internal fun DateWheels(date: LocalDate, latest: LocalDate, onChange: (LocalDate
             knobSteps = steps,
         )
     }
+    val lastYear = latest?.year ?: (LocalDate.now().year + 5)
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Wheel("Day", { it.dayOfMonth.toString() }, date::plusDays, (date.dayOfMonth - 1) / 30f, 30, Modifier.weight(1f))
         Wheel("Month", { it.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }, date::plusMonths, (date.monthValue - 1) / 11f, 11, Modifier.weight(1f))
-        Wheel("Year", { it.year.toString() }, date::plusYears, ((date.year - latest.year + 10) / 10f).coerceIn(0f, 1f), 10, Modifier.weight(1f))
+        Wheel("Year", { it.year.toString() }, date::plusYears, ((date.year - lastYear + 10) / 10f).coerceIn(0f, 1f), 10, Modifier.weight(1f))
     }
 }

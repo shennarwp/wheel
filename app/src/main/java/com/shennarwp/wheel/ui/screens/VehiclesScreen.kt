@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.Cost
+import com.shennarwp.wheel.core.model.Reminder
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.photo.PhotoCrop
 import com.shennarwp.wheel.core.stats.FuelLog
@@ -105,6 +106,7 @@ internal data class VehicleSummary(
     val isDefault: Boolean,
     val fuelLog: FuelLog = FuelLog(emptyList()),
     val costs: List<Cost> = emptyList(),
+    val reminders: List<Reminder> = emptyList(),
 )
 
 private suspend fun loadSummaries(repository: WheelRepository): List<VehicleSummary> {
@@ -120,6 +122,7 @@ private suspend fun loadSummaries(repository: WheelRepository): List<VehicleSumm
             isDefault = vehicle.id == defaultId,
             fuelLog = FuelLog(repository.listFuelings(vehicle.id)),
             costs = repository.listCosts(vehicle.id),
+            reminders = repository.listReminders(vehicle.id),
         )
     }
 }
@@ -335,6 +338,7 @@ fun VehicleScreen(
     onShowTrips: () -> Unit,
     onFuelLog: () -> Unit,
     onCosts: () -> Unit,
+    onReminders: () -> Unit,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -379,6 +383,7 @@ fun VehicleScreen(
         onBack = onBack,
         onFuelLog = onFuelLog,
         onCosts = onCosts,
+        onReminders = onReminders,
     )
 }
 
@@ -397,6 +402,7 @@ internal fun VehicleContent(
     onBack: () -> Unit,
     onFuelLog: () -> Unit = {},
     onCosts: () -> Unit = {},
+    onReminders: () -> Unit = {},
 ) {
     val vehicle = summary.vehicle
     var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
@@ -451,6 +457,7 @@ internal fun VehicleContent(
                 if (vehicle.notes.isNotBlank()) ValueRow("Notes", vehicle.notes)
                 LinkRow("Fuel log", fuelSummary(summary.fuelLog), onFuelLog, icon = WheelIcons.Fuel)
                 LinkRow("Costs", costSummary(summary.costs), onCosts, icon = WheelIcons.Receipt)
+                LinkRow("Reminders", reminderSummary(summary.reminders, vehicle, rememberToday()), onReminders, icon = WheelIcons.Bell)
                 DefaultSwitch(summary) { _, isDefault -> onDefaultChange(isDefault) }
             }
         }
