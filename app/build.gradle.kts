@@ -82,6 +82,15 @@ kotlin {
     }
 }
 
+// Without the key the app would install and run, but show no Google map. Debug builds may do that.
+val checkMapsKey = tasks.register("checkMapsKey") {
+    val hasKey = mapsApiKey.isNotBlank()
+    doLast {
+        if (!hasKey) throw GradleException("There is no Google Maps key. Add MAPS_API_KEY=<your key> to local.properties, or build the debug version.")
+    }
+}
+tasks.matching { it.name == "preFastBuild" || it.name == "preReleaseBuild" }.configureEach { dependsOn(checkMapsKey) }
+
 dependencies {
     implementation(project(":core"))
     implementation(libs.androidx.core.ktx)
