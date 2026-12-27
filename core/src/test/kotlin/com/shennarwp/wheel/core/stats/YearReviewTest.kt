@@ -2,6 +2,9 @@ package com.shennarwp.wheel.core.stats
 
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
+import com.shennarwp.wheel.core.model.TripWeather
+import com.shennarwp.wheel.core.model.WeatherKind
+import com.shennarwp.wheel.core.model.WeatherReading
 import java.time.Instant
 import java.time.LocalDate
 import org.junit.Test
@@ -38,6 +41,23 @@ class YearReviewTest {
         assertEquals(listOf(10_000.0, 660_000.0), listOf(review.metersByMonth[0], review.metersByMonth[6]))
         assertEquals(listOf("AT" to 3, "DE" to 2), review.countries)
         assertEquals(100_000.0, review.previousMeters)
+    }
+
+    @Test
+    fun countsTripsByWeather() {
+        fun weather(celsius: Double, vararg codes: Int) = TripWeather(codes.map { WeatherReading(0, celsius, 0.0, 0.0, 0.0, it) })
+        val some = trips.mapIndexed { index, trip ->
+            when (index) {
+                1 -> trip.copy(weather = weather(-3.0, 73, 61, 61))
+                2 -> trip.copy(weather = weather(28.0, 61))
+                else -> trip
+            }
+        }
+        val year = YearReview.of(2026, some).weather!!
+        assertEquals(2, year.known)
+        assertEquals(mapOf(WeatherKind.SNOW to 1, WeatherKind.RAIN to 2), year.tripsByKind)
+        assertEquals(some[1] to some[2], year.coldest to year.hottest)
+        assertNull(YearReview.of(2025, some).weather)
     }
 
     @Test

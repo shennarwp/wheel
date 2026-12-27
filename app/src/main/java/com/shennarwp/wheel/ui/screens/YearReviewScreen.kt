@@ -29,9 +29,11 @@ import com.shennarwp.wheel.core.model.Fueling
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.core.model.WeatherKind
 import com.shennarwp.wheel.core.stats.DatedValue
 import com.shennarwp.wheel.core.stats.YearReview
 import com.shennarwp.wheel.core.stats.YearSpending
+import com.shennarwp.wheel.core.stats.YearWeather
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
@@ -61,13 +63,16 @@ import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.formatConsumption
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatCountry
+import com.shennarwp.wheel.ui.formatDay
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatMoney
+import com.shennarwp.wheel.ui.formatTemperature
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
+import com.shennarwp.wheel.ui.tripTitle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -98,6 +103,21 @@ fun YearReviewScreen(repository: WheelRepository, year: Int?, onOpenTrip: (Strin
     }
     val (fuelings, costs) = spent
     YearReviewContent(trips, years, repository::loadRoutePreview, onOpenTrip, onBack, repository::pointsWhereMostDriven, fuelings, costs)
+}
+
+/** How many trips had bad weather, and the coldest and the hottest one. */
+@Composable
+private fun Weather(weather: YearWeather, trips: Int, onOpenTrip: (String) -> Unit) {
+    Section("Weather", Modifier.padding(top = 18.dp), titleOnCard = true) {
+        WeatherKind.entries.filter { it >= WeatherKind.FOG }.forEach { kind ->
+            weather.tripsByKind[kind]?.let { ValueRow(kind.label, formatCount(it, "trip")) }
+        }
+        fun figure(label: String, trip: Trip, celsius: Double?) =
+            RecordFigure(label, "${tripTitle(trip)}, ${formatDay(trip.localDate)}", formatTemperature(celsius ?: 0.0)) { onOpenTrip(trip.id) }
+        RecordRow(figure("Coldest trip", weather.coldest, weather.coldest.weather?.minTemperatureC), divider = true)
+        RecordRow(figure("Hottest trip", weather.hottest, weather.hottest.weather?.maxTemperatureC), divider = false)
+        if (weather.known < trips) Caption("The weather is known for ${weather.known} of ${formatCount(trips, "trip")}.", Modifier.padding(top = 2.dp, bottom = 6.dp))
+    }
 }
 
 /** The routes of a year, and the points of them that the map opens on. */
@@ -170,6 +190,7 @@ internal fun YearReviewContent(
                 MonthChart(review.metersByMonth)
             }
             remember(review.year, fuelings, costs) { YearSpending.of(review.year, fuelings, costs) }?.let { FuelAndCosts(it) }
+            review.weather?.let { Weather(it, review.trips.size, onOpenTrip) }
             review.longest?.let { trip ->
                 if (ClusterStyle.isW220) {
                     ScreenSection("Longest trip", Modifier.padding(top = 14.dp), inset = 0.dp) {

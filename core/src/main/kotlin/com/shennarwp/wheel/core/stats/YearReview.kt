@@ -1,7 +1,23 @@
 package com.shennarwp.wheel.core.stats
 
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.core.model.WeatherKind
 import java.time.LocalDate
+
+/** The weather of the [known] trips of a year. A trip counts for every kind of weather on its way. */
+data class YearWeather(val known: Int, val tripsByKind: Map<WeatherKind, Int>, val coldest: Trip, val hottest: Trip) {
+    companion object {
+        fun of(trips: List<Trip>): YearWeather? {
+            val known = trips.filter { it.weather != null }
+            return YearWeather(
+                known = known.size,
+                tripsByKind = known.flatMap { it.weather?.kinds.orEmpty() }.groupingBy { it }.eachCount(),
+                coldest = known.minByOrNull { it.weather?.minTemperatureC ?: 0.0 } ?: return null,
+                hottest = known.maxByOrNull { it.weather?.maxTemperatureC ?: 0.0 } ?: return null,
+            )
+        }
+    }
+}
 
 /** The trips of one calendar year, by the local date on which each trip started. */
 data class YearReview(
@@ -17,6 +33,8 @@ data class YearReview(
     val countries: List<Pair<String, Int>>,
     /** Distance of the year before, or null if it has no trips. */
     val previousMeters: Double?,
+    /** Null if no trip has its weather. */
+    val weather: YearWeather?,
 ) {
     companion object {
         private val Trip.meters: Double get() = stats?.distanceMeters ?: 0.0
@@ -50,6 +68,7 @@ data class YearReview(
                 countries = trips.flatMap { it.countries.distinct() }.groupingBy { it }.eachCount().toList()
                     .sortedByDescending { it.second },
                 previousMeters = previous.takeIf { it.isNotEmpty() }?.sumOf { it.meters },
+                weather = YearWeather.of(trips),
             )
         }
     }
