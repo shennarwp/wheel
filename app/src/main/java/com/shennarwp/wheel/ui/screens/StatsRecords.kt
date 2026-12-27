@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.core.model.TripWeather
 import com.shennarwp.wheel.core.stats.TripPeriod
 import com.shennarwp.wheel.core.stats.TripRecords
 import com.shennarwp.wheel.data.TripLookup
@@ -43,9 +44,12 @@ import com.shennarwp.wheel.ui.formatDay
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatShare
+import com.shennarwp.wheel.ui.formatSpeed
+import com.shennarwp.wheel.ui.formatTemperature
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelType
+import com.shennarwp.wheel.ui.tripTitle
 
 /** What was driven between sunset and sunrise. [reading] is the progress while older trips are being worked out. */
 @Composable
@@ -112,6 +116,13 @@ internal fun Records(trips: List<Trip>, loadRoute: suspend (String) -> List<Trac
             val countries = trip.countries.distinct()
             add(RecordFigure("Most countries in a trip", countries.joinToString { formatCountry(it) }, countries.size.toString()) { onOpenTrip(trip.id) })
         }
+        fun weather(label: String, trip: Trip?, value: (TripWeather) -> String) {
+            val found = trip?.weather ?: return
+            add(RecordFigure(label, "${tripTitle(trip)}, ${formatDay(trip.localDate)}", value(found)) { onOpenTrip(trip.id) })
+        }
+        weather("Coldest trip", records.coldest) { formatTemperature(it.minTemperatureC) }
+        weather("Hottest trip", records.hottest) { formatTemperature(it.maxTemperatureC) }
+        weather("Windiest trip", records.windiest) { formatSpeed(it.maxWindKmh) }
     }
     if (rows.isEmpty()) return
     Section("Records", Modifier.padding(top = 18.dp), titleOnCard = true) {
@@ -125,10 +136,10 @@ internal fun Records(trips: List<Trip>, loadRoute: suspend (String) -> List<Trac
     shown?.let { (title, period) -> PeriodSheet(title, period, loadRoute, onOpenTrip, onDismiss = { opened = null }) }
 }
 
-private class RecordFigure(val label: String, val detail: String, val value: String, val onClick: () -> Unit)
+internal class RecordFigure(val label: String, val detail: String, val value: String, val onClick: () -> Unit)
 
 @Composable
-private fun RecordRow(record: RecordFigure, divider: Boolean) {
+internal fun RecordRow(record: RecordFigure, divider: Boolean) {
     Row(
         Modifier
             .fillMaxWidth()

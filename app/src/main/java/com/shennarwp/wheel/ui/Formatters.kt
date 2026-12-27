@@ -3,7 +3,6 @@ package com.shennarwp.wheel.ui
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripWeather
 import com.shennarwp.wheel.core.model.Vehicle
-import com.shennarwp.wheel.core.model.WeatherKind
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -29,21 +28,12 @@ fun formatMoney(amount: Double, currency: String, decimals: Int = 2): String =
 
 /** "Rain, 7 to 9 °C", with the most severe weather of the trip. */
 fun formatWeather(weather: TripWeather): String {
-    val kind = when (weather.kind) {
-        WeatherKind.CLEAR -> "Clear"
-        WeatherKind.PARTLY_CLOUDY -> "Partly cloudy"
-        WeatherKind.OVERCAST -> "Overcast"
-        WeatherKind.FOG -> "Fog"
-        WeatherKind.DRIZZLE -> "Drizzle"
-        WeatherKind.RAIN -> "Rain"
-        WeatherKind.FREEZING_RAIN -> "Freezing rain"
-        WeatherKind.SNOW -> "Snow"
-        WeatherKind.THUNDERSTORM -> "Thunderstorm"
-    }
     val low = weather.minTemperatureC.roundToInt()
     val high = weather.maxTemperatureC.roundToInt()
-    return "$kind, " + if (low == high) "$low °C" else "$low to $high °C"
+    return "${weather.kind.label}, " + if (low == high) "$low °C" else "$low to $high °C"
 }
+
+fun formatTemperature(celsius: Double): String = "${celsius.roundToInt()} °C"
 
 fun formatShare(part: Double, all: Double): String = String.format(Locale.ROOT, "%.0f%%", if (all > 0.0) part / all * 100 else 0.0)
 

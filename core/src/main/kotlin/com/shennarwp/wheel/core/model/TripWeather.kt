@@ -3,7 +3,17 @@ package com.shennarwp.wheel.core.model
 import kotlinx.serialization.Serializable
 
 /** From harmless to severe. */
-enum class WeatherKind { CLEAR, PARTLY_CLOUDY, OVERCAST, FOG, DRIZZLE, RAIN, FREEZING_RAIN, SNOW, THUNDERSTORM }
+enum class WeatherKind(val label: String) {
+    CLEAR("Clear"),
+    PARTLY_CLOUDY("Partly cloudy"),
+    OVERCAST("Overcast"),
+    FOG("Fog"),
+    DRIZZLE("Drizzle"),
+    RAIN("Rain"),
+    FREEZING_RAIN("Freezing rain"),
+    SNOW("Snow"),
+    THUNDERSTORM("Thunderstorm"),
+}
 
 /** The weather around the car in the hour of [atUtcMs]. The [code] is one of the WMO. */
 @Serializable
@@ -34,8 +44,12 @@ data class WeatherReading(
 data class TripWeather(val readings: List<WeatherReading>) {
     val minTemperatureC: Double get() = readings.minOf { it.temperatureC }
     val maxTemperatureC: Double get() = readings.maxOf { it.temperatureC }
+    val averageTemperatureC: Double get() = readings.map { it.temperatureC }.average()
     val maxWindKmh: Double get() = readings.maxOf { it.windKmh }
 
     /** The most severe weather on the way. */
     val kind: WeatherKind get() = readings.maxOf { it.kind }
+
+    /** All kinds of weather on the way, the most severe first. */
+    val kinds: List<WeatherKind> get() = readings.map { it.kind }.distinct().sortedDescending()
 }

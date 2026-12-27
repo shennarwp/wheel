@@ -3,6 +3,8 @@ package com.shennarwp.wheel.core.stats
 import com.shennarwp.wheel.core.model.DriveFigures
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
+import com.shennarwp.wheel.core.model.TripWeather
+import com.shennarwp.wheel.core.model.WeatherReading
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -37,6 +39,18 @@ class TripRecordsTest {
         assertEquals(listOf("b", "c", "d"), records.longestWeek.trips.map { it.id })
         assertEquals("a", records.longestDrive?.id)
         assertEquals("b", records.mostCountries?.id)
+    }
+
+    @Test
+    fun findsTheMostExtremeWeather() {
+        fun weather(vararg readings: Pair<Double, Double>) = TripWeather(readings.map { (celsius, wind) -> WeatherReading(0, celsius, 0.0, 0.0, wind, 0) })
+        val a = trip("a", "2026-01-06T10:00:00Z", 9.0).copy(weather = weather(3.0 to 50.0, -7.0 to 5.0))
+        val b = trip("b", "2026-07-06T10:00:00Z", 9.0).copy(weather = weather(31.0 to 10.0))
+        val c = trip("c", "2026-07-07T10:00:00Z", 9.0)
+        val records = TripRecords.of(listOf(a, b, c))
+        assertEquals(listOf("a", "b", "a"), listOf(records.coldest, records.hottest, records.windiest).map { it?.id })
+        // Nothing to compare it with.
+        assertNull(TripRecords.of(listOf(a, c)).coldest)
     }
 
     @Test

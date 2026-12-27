@@ -2,6 +2,7 @@ package com.shennarwp.wheel.core.search
 
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.model.WeatherKind
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -11,7 +12,7 @@ import java.util.Locale
 data class TripMatch(val trip: Trip, val reason: String?)
 
 /**
- * Finds [trips] by their title, places, addresses, notes, tags, vehicle, countries and date.
+ * Finds [trips] by their title, places, addresses, notes, tags, vehicle, countries, weather and date.
  *
  * @param titleOf the title that lists show for a trip, also for one without a title of its own
  * @param places the names of the user's own places that a trip starts or ends at, by the id of the trip
@@ -41,6 +42,7 @@ class TripSearch(
                 val name = countryName(code)
                 add(SearchDetail(name, wordsOf(name) + code.lowercase(Locale.ROOT)))
             }
+            trip.weather?.kinds?.forEach { add(SearchDetail(it.label, wordsOf(it.label) + otherWords(it))) }
         }
     }
 
@@ -57,6 +59,13 @@ class TripSearch(
             val plate = plateParts.findAll(vehicle.plate).map { it.value }.toList()
             val joined = plate.indices.flatMap { from -> (from + 1..plate.size).map { plate.subList(from, it).joinToString("") } }
             return SearchDetail(text, wordsOf(text) + joined.flatMap(::spellings))
+        }
+
+        fun otherWords(kind: WeatherKind): Set<String> = when (kind) {
+            WeatherKind.OVERCAST -> setOf("cloudy")
+            WeatherKind.FOG -> setOf("foggy")
+            WeatherKind.FREEZING_RAIN -> setOf("ice", "icy")
+            else -> emptySet()
         }
 
         fun countryName(code: String): String =

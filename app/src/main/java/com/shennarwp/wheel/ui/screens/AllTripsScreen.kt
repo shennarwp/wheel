@@ -202,7 +202,7 @@ internal fun AllTripsContent(
     ) {
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
             query?.let { text ->
-                SearchBar("Search trips", "Place, note, car or date", text, { query = it }, onClose = { query = null }, takesFocus, onFocused = { takesFocus = false }, grid.isScrollInProgress)
+                SearchBar("Search trips", "Place, car, weather or date", text, { query = it }, onClose = { query = null }, takesFocus, onFocused = { takesFocus = false }, grid.isScrollInProgress)
                 return@Box
             }
             val selector = @Composable { modifier: Modifier ->

@@ -1,7 +1,9 @@
 package com.shennarwp.wheel.core.search
 
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.core.model.TripWeather
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.model.WeatherReading
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import kotlin.test.assertEquals
@@ -108,6 +110,27 @@ class TripSearchTest {
         assertEquals("Rocket, Volkswagen Golf, S-AB 123", reason("rocket"))
         assertEquals("…Golf, S-AB 123", reason("golf"))
         assertEquals("Grandma · business", reason("grandma business"))
+    }
+
+    @Test
+    fun findsAnyWeatherOnTheWay() {
+        fun weather(vararg codes: Int) = TripWeather(codes.map { WeatherReading(0, 1.0, 0.0, 0.0, 5.0, it) })
+        val search = TripSearch(
+            listOf(
+                trip("winter", "2026-01-10", "Skiing").copy(weather = weather(3, 73, 61)),
+                trip("ice", "2026-01-12", "Work").copy(weather = weather(66)),
+                trip("spring", "2026-04-12", "Lake").copy(weather = weather(2, 0)),
+                trip("unknown", "2026-04-13", "Lake"),
+            ),
+            emptyList(),
+        )
+        fun found(query: String) = search.find(query).map { it.trip.id }
+        assertEquals(listOf("winter"), found("snow"))
+        assertEquals(listOf("winter", "ice"), found("rain"))
+        assertEquals(listOf("ice"), found("icy"))
+        assertEquals(listOf("winter", "spring"), found("cloudy"))
+        assertEquals(listOf("spring"), found("clear april"))
+        assertEquals("Snow", search.find("snow").single().reason)
     }
 
     @Test
