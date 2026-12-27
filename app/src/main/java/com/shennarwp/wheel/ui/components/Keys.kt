@@ -454,11 +454,6 @@ fun <T> SelectorKeys(
     height: Dp = 52.dp,
 ) = SelectorKeys(options, setOf(selected), Role.RadioButton, onSelect, modifier, height)
 
-/** Keys like [SelectorKeys] that each stay in on their own. [onChange] gets all that are in after a tap. */
-@Composable
-fun <T> MultiSelectorKeys(options: List<Pair<T, String>>, selected: Set<T>, onChange: (Set<T>) -> Unit, modifier: Modifier = Modifier, height: Dp = 52.dp) =
-    SelectorKeys(options, selected, Role.Checkbox, { onChange(if (it in selected) selected - it else selected + it) }, modifier, height)
-
 @Composable
 private fun <T> SelectorKeys(options: List<Pair<T, String>>, selected: Set<T>, role: Role, onSelect: (T) -> Unit, modifier: Modifier, height: Dp) {
     if (ClusterStyle.isW206) {

@@ -2,11 +2,8 @@ package com.shennarwp.wheel.core.storage
 
 import com.shennarwp.wheel.core.model.Cost
 import com.shennarwp.wheel.core.model.CostKind
-import com.shennarwp.wheel.core.model.DrivingStyle
 import com.shennarwp.wheel.core.model.FuelGrade
 import com.shennarwp.wheel.core.model.Fueling
-import com.shennarwp.wheel.core.model.RoadKind
-import com.shennarwp.wheel.core.model.Tires
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -70,9 +67,6 @@ object SpritmonitorImporter {
             // Neither the first fill-up nor an invalid one says how much fuel was used before it.
             isStart = row.text("Type") != FULL && row.text("Type") != PARTIAL,
             fuel = Grades[row.text("Fuel")],
-            tires = Tires.entries.getOrNull((row.text("Tires").toIntOrNull() ?: 0) - 1),
-            roads = (row.text("Roads").toIntOrNull() ?: 0).let { flags -> RoadFlags.filterValues { flags and it != 0 }.keys },
-            style = DrivingStyle.entries.getOrNull((row.text("Driving style").toIntOrNull() ?: 0) - 1),
             station = listOf(row.text("Company"), row.text("Location")).filter { it.isNotEmpty() }.joinToString(", "),
             note = row.text("Note"),
         )
@@ -106,7 +100,6 @@ object SpritmonitorImporter {
     private const val PARTIAL = "2"
     private const val ELECTRICITY = "19"
     private val DateFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-    private val RoadFlags = mapOf(RoadKind.MOTORWAY to 2, RoadKind.CITY to 4, RoadKind.COUNTRY to 8)
 
     /** Spritmonitor has no public list of its numbers. Others are left open. */
     private val Grades = mapOf("1" to FuelGrade.DIESEL, "8" to FuelGrade.SUPER_98, "9" to FuelGrade.E10, "18" to FuelGrade.SUPER_95)

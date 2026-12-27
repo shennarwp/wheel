@@ -24,10 +24,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.shennarwp.wheel.core.model.Cost
+import com.shennarwp.wheel.core.model.Fueling
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.core.stats.DatedValue
 import com.shennarwp.wheel.core.stats.YearReview
+import com.shennarwp.wheel.core.stats.YearSpending
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
@@ -54,10 +58,12 @@ import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.framedPicture
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.wide
+import com.shennarwp.wheel.ui.formatConsumption
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatCountry
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
+import com.shennarwp.wheel.ui.formatMoney
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
@@ -86,7 +92,12 @@ fun YearReviewScreen(repository: WheelRepository, year: Int?, onOpenTrip: (Strin
         value = repository.listTripSummaries()
     }
     val years = remember(trips, year, today) { YearReview.years(trips.orEmpty()).filter { if (year != null) it == year else it < today.year } }
-    YearReviewContent(trips, years, repository::loadRoutePreview, onOpenTrip, onBack, repository::pointsWhereMostDriven)
+    val spent by produceState(emptyList<Fueling>() to emptyList<Cost>(), repository, dataVersion) {
+        val vehicles = repository.listVehicles()
+        value = vehicles.flatMap { repository.listFuelings(it.id) } to vehicles.flatMap { repository.listCosts(it.id) }
+    }
+    val (fuelings, costs) = spent
+    YearReviewContent(trips, years, repository::loadRoutePreview, onOpenTrip, onBack, repository::pointsWhereMostDriven, fuelings, costs)
 }
 
 /** The routes of a year, and the points of them that the map opens on. */
@@ -100,6 +111,8 @@ internal fun YearReviewContent(
     onOpenTrip: (String) -> Unit,
     onBack: () -> Unit,
     findFocus: suspend (List<List<TrackSegment>>) -> List<TrackPoint> = { emptyList() },
+    fuelings: List<Fueling> = emptyList(),
+    costs: List<Cost> = emptyList(),
 ) {
     var choosingYear by rememberSaveable { mutableStateOf(false) }
     var chosenYear by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -156,6 +169,7 @@ internal fun YearReviewContent(
             Section("Distance by month, km", Modifier.padding(top = 18.dp, bottom = 8.dp), titleOnCard = true) {
                 MonthChart(review.metersByMonth)
             }
+            remember(review.year, fuelings, costs) { YearSpending.of(review.year, fuelings, costs) }?.let { FuelAndCosts(it) }
             review.longest?.let { trip ->
                 if (ClusterStyle.isW220) {
                     ScreenSection("Longest trip", Modifier.padding(top = 14.dp), inset = 0.dp) {
@@ -194,6 +208,30 @@ internal fun YearReviewContent(
             }
             review.previousMeters?.let { ValueRow("All of ${review.year - 1}", formatDistance(it), divider = false) }
         }
+    }
+}
+
+/** What all vehicles used and cost in a year. */
+@Composable
+private fun FuelAndCosts(spending: YearSpending) {
+    fun money(amount: Double, decimals: Int = 2) = formatMoney(amount, spending.currency, decimals)
+    fun price(paid: DatedValue) = "${money(paid.value, 3)}/l on ${DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH).format(paid.date)}"
+    val rows = buildList {
+        if (spending.fillUps > 0) {
+            add("Fuel" to "${formatCount(spending.fillUps, "fill-up")}, ${String.format(Locale.ROOT, "%.0f l", spending.liters)}")
+            spending.litersPer100Km?.let { add("Consumption" to formatConsumption(it)) }
+            spending.cheapest?.let { add("Lowest price" to price(it)) }
+            spending.mostExpensive?.let { add("Highest price" to price(it)) }
+            add("Fuel costs" to money(spending.fuel))
+        }
+        if (spending.other != 0.0) {
+            add("Other costs" to money(spending.other))
+            if (spending.fillUps > 0) add("In total" to money(spending.fuel + spending.other))
+        }
+    }
+    if (rows.isEmpty()) return
+    Section("Fuel and costs", Modifier.padding(top = 18.dp), titleOnCard = true) {
+        Column { rows.forEachIndexed { index, (label, value) -> ValueRow(label, value, divider = index < rows.lastIndex) } }
     }
 }
 

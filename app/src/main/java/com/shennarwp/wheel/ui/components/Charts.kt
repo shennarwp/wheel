@@ -43,11 +43,13 @@ import com.shennarwp.wheel.core.geo.Geodesic
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.SpeedBucketHistogram
 import com.shennarwp.wheel.core.model.TrackSegment
+import com.shennarwp.wheel.core.stats.MonthSpending
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
+import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -244,6 +246,52 @@ fun ValueChart(
         draw.drawLine(ChartColors.Ink, Offset(point.x, 10f * unit), Offset(point.x, 116f * unit), unit)
         draw.drawCircle(ChartColors.Ink, 5.5f * unit, point)
         draw.drawCircle(ChartColors.Line, 3.5f * unit, point)
+    }
+}
+
+/** The two parts of each bar of a [SpendingChart]. */
+internal object SpendingColors {
+    val Fuel get() = if (ClusterStyle.isW220) ScreenColors.Gold else WheelColors.Accent
+    val Other get() = if (ClusterStyle.isW220) ScreenColors.Blue else if (ClusterStyle.isModern) ModernColors.Bar else WheelColors.Ink
+}
+
+/** What each of the [months] cost, fuel below everything else. Tap or drag to choose the [selected] one. */
+@Composable
+internal fun SpendingChart(months: List<MonthSpending>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val highest = months.maxOf { it.fuel + it.other.coerceAtLeast(0.0) }.coerceAtLeast(4.0)
+    val step = niceStep(highest, 3)
+    val top = ceil(highest / step) * step
+    val description = "Costs of the last ${months.size} months. The most in one month is ${months.maxOf { it.total }.roundToInt()}"
+    val touch = Modifier.pointerInput(months.size) {
+        detectTapGestures { currentOnSelect(nearest(it.x / size.width * 350f, 60f, 338f, months.size)) }
+    }.pointerInput(months.size) {
+        detectHorizontalDragGestures { change, _ ->
+            change.consume()
+            currentOnSelect(nearest(change.position.x / size.width * 350f, 60f, 338f, months.size))
+        }
+    }
+    Instrument(350f, description, modifier.fillMaxWidth().then(touch), aspectRatio = 350f / 150f) {
+        fun y(value: Double) = 118f - 105.6f * (value / top).toFloat()
+        for (index in 0..(top / step).roundToInt()) {
+            val value = index * step
+            draw.drawLine(ChartColors.Grid, Offset(46f * unit, y(value) * unit), Offset(350f * unit, y(value) * unit), unit)
+            label(value.roundToInt().toString(), 40f, y(value) + 5f, 13f, color = ChartColors.Label, align = 1f)
+        }
+        val gap = 278f / (months.size - 1).coerceAtLeast(1)
+        months.forEachIndexed { index, month ->
+            val center = 60f + index * gap
+            val isSelected = index == selected
+            val alpha = if (isSelected) 1f else 0.6f
+            fun part(from: Double, to: Double, color: Color) {
+                if (to <= from) return
+                draw.drawRect(color.copy(alpha = color.alpha * alpha), Offset((center - 7f) * unit, y(to) * unit), Size(14f * unit, (y(from) - y(to)) * unit))
+            }
+            part(0.0, month.fuel, SpendingColors.Fuel)
+            part(month.fuel, month.fuel + month.other, SpendingColors.Other)
+            val name = months[index].month.month.getDisplayName(TextStyle.NARROW, Locale.ENGLISH)
+            label(name, center, 140f, 14f, bold = isSelected, color = if (isSelected) ChartColors.Ink else ChartColors.Label)
+        }
     }
 }
 

@@ -20,20 +20,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.Cost
-import com.shennarwp.wheel.core.model.DrivingStyle
-import com.shennarwp.wheel.core.model.RoadKind
-import com.shennarwp.wheel.core.model.Tires
+import com.shennarwp.wheel.core.model.CostKind
 import com.shennarwp.wheel.core.stats.DatedValue
 import com.shennarwp.wheel.core.stats.FuelLog
 import com.shennarwp.wheel.core.stats.FuelRange
 import com.shennarwp.wheel.core.stats.FuelStats
-import com.shennarwp.wheel.core.stats.PerDistance
+import com.shennarwp.wheel.core.stats.MonthSpending
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.LevelBar
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SelectorKeys
+import com.shennarwp.wheel.ui.components.SpendingChart
+import com.shennarwp.wheel.ui.components.SpendingColors
 import com.shennarwp.wheel.ui.components.ValueChart
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPage
@@ -43,6 +43,7 @@ import com.shennarwp.wheel.ui.formatConsumption
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDay
 import com.shennarwp.wheel.ui.formatMoney
+import com.shennarwp.wheel.ui.formatMonth
 import com.shennarwp.wheel.ui.formatShortDay
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -120,9 +121,7 @@ internal fun FuelStatsContent(log: FuelLog, costs: List<Cost>, onBack: () -> Uni
             }
         },
         second = {
-            Comparison("By tyres", stats.byTires.mapKeys { it.key.label })
-            Comparison("By roads", stats.byRoads.mapKeys { it.key.label })
-            Comparison("By driving style", stats.byStyle.mapKeys { it.key.label })
+            MonthlyCosts(log, costs, stats.currency, today)
             Spending(stats)
         },
     ) {
@@ -190,6 +189,7 @@ private fun Averages(stats: FuelStats) {
             add("Fuel used" to String.format(Locale.ROOT, "%.1f l", it.total))
         }
         stats.fuelCosts?.let { add("Fuel cost" to "${formatMoney(it.per100Km, currency)}/100 km") }
+        stats.everything?.let { add("All costs" to "${formatMoney(it.per100Km, currency)}/100 km") }
         stats.pricePerLiter?.let { add("Price per litre" to formatMoney(it, currency, decimals = 3)) }
         stats.co2?.let {
             // Per 100 km in kg is per km in 10 g.
@@ -203,15 +203,21 @@ private fun Averages(stats: FuelStats) {
     }
 }
 
+/** The last twelve months, whatever range is chosen. Tapping a month shows its figures. */
 @Composable
-private fun Comparison(title: String, groups: Map<String, PerDistance>) {
-    if (groups.isEmpty()) return
-    val highest = groups.values.maxOf { it.per100Km }
-    Section(title, Modifier.padding(top = 18.dp, bottom = 4.dp), titleOnCard = true) {
+private fun MonthlyCosts(log: FuelLog, costs: List<Cost>, currency: String, today: LocalDate) {
+    val months = remember(log, costs, currency, today) { MonthSpending.lastYear(log.entries.map { it.fueling }, costs, currency, today) }
+    if (months.all { it.fuel == 0.0 && it.other == 0.0 }) return
+    var touched by remember(months) { mutableStateOf<Int?>(null) }
+    val selected = touched ?: months.lastIndex
+    val month = months[selected]
+    Section("Costs by month, ${currencySign(currency)}", Modifier.padding(top = 18.dp, bottom = 4.dp), titleOnCard = true) {
         Column {
-            groups.forEach { (label, figure) ->
-                BarRow(label, kilometres(figure.km), formatConsumption(figure.per100Km), figure.per100Km / highest)
-            }
+            SpendingChart(months, selected, onSelect = { touched = it })
+            ValueRow(formatMonth(month.month, today), formatMoney(month.total, currency))
+            ValueRow("Fuel", formatMoney(month.fuel, currency), marker = SpendingColors.Fuel)
+            ValueRow("Other costs", formatMoney(month.other, currency), divider = false, marker = SpendingColors.Other)
+            if (costs.any { it.kind == CostKind.PURCHASE }) Caption("Without the purchase of the vehicle.", Modifier.padding(top = 2.dp, bottom = 4.dp))
         }
     }
 }
@@ -224,7 +230,7 @@ private fun Spending(stats: FuelStats) {
     Section("Costs by kind", Modifier.padding(top = 18.dp, bottom = 4.dp), titleOnCard = true) {
         Column {
             stats.spending.forEach { (kind, amount) ->
-                BarRow(kind?.label ?: "Fuel", "", formatMoney(amount, stats.currency), if (amount > 0.0) amount / highest else null, WheelColors.Green.takeIf { amount < 0.0 })
+                BarRow(kind?.label ?: "Fuel", formatMoney(amount, stats.currency), if (amount > 0.0) amount / highest else null, WheelColors.Green.takeIf { amount < 0.0 })
             }
             ValueRow("In total", formatMoney(total, stats.currency), divider = false)
         }
@@ -233,11 +239,10 @@ private fun Spending(stats: FuelStats) {
 
 /** A figure above a bar, or without a bar if it has no [fraction]. */
 @Composable
-private fun BarRow(label: String, detail: String, value: String, fraction: Double?, color: Color? = null) {
+private fun BarRow(label: String, value: String, fraction: Double?, color: Color? = null) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) {}) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = WheelType.Row.onSurface(), maxLines = 1)
-            Caption(detail, Modifier.weight(1f))
+            Text(label, Modifier.weight(1f), style = WheelType.Row.onSurface(), maxLines = 1)
             Text(value, style = WheelType.RowBold.onSurface(), color = color ?: Color.Unspecified, maxLines = 1)
         }
         if (fraction != null) LevelBar(fraction.toFloat(), Modifier.fillMaxWidth().padding(top = 4.dp))
@@ -245,24 +250,3 @@ private fun BarRow(label: String, detail: String, value: String, fraction: Doubl
 }
 
 private fun kilometres(km: Double): String = String.format(Locale.ROOT, "%.0f km", km)
-
-internal val Tires.label: String
-    get() = when (this) {
-        Tires.SUMMER -> "Summer"
-        Tires.WINTER -> "Winter"
-        Tires.ALL_SEASON -> "All-season"
-    }
-
-internal val RoadKind.label: String
-    get() = when (this) {
-        RoadKind.CITY -> "City"
-        RoadKind.COUNTRY -> "Country"
-        RoadKind.MOTORWAY -> "Motorway"
-    }
-
-internal val DrivingStyle.label: String
-    get() = when (this) {
-        DrivingStyle.CALM -> "Calm"
-        DrivingStyle.NORMAL -> "Normal"
-        DrivingStyle.FAST -> "Fast"
-    }

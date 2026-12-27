@@ -2,11 +2,8 @@ package com.shennarwp.wheel.core.stats
 
 import com.shennarwp.wheel.core.model.Cost
 import com.shennarwp.wheel.core.model.CostKind
-import com.shennarwp.wheel.core.model.DrivingStyle
 import com.shennarwp.wheel.core.model.FuelGrade
 import com.shennarwp.wheel.core.model.Fueling
-import com.shennarwp.wheel.core.model.RoadKind
-import com.shennarwp.wheel.core.model.Tires
 import java.time.LocalDate
 
 /** Which fill-ups count: the last few, those of the last year, or all. */
@@ -68,12 +65,6 @@ class FuelStats(log: FuelLog, costs: List<Cost>, range: FuelRange, today: LocalD
     val pricePerLiter: Double? = entries.map { it.fueling }.filter { it.price != null && it.currency == currency && it.liters > 0.0 }
         .takeIf { it.isNotEmpty() }?.let { paid -> paid.sumOf { it.price ?: 0.0 } / paid.sumOf { it.liters } }
 
-    val byTires: Map<Tires, PerDistance> = consumptionBy(Tires.entries) { setOfNotNull(it.tires) }
-
-    /** A tank with several kinds of roads counts for each of them. */
-    val byRoads: Map<RoadKind, PerDistance> = consumptionBy(RoadKind.entries) { it.roads }
-    val byStyle: Map<DrivingStyle, PerDistance> = consumptionBy(DrivingStyle.entries) { setOfNotNull(it.style) }
-
     /** What was spent on fuel and on each kind of cost, with the most expensive first. Fuel has no kind. */
     val spending: List<Pair<CostKind?, Double>>
 
@@ -90,17 +81,25 @@ class FuelStats(log: FuelLog, costs: List<Cost>, range: FuelRange, today: LocalD
         spending = (byKind + listOfNotNull((null to fuel).takeIf { fuel > 0.0 })).sortedByDescending { it.second }
     }
 
-    private fun values(value: (FuelTank) -> Double?) = tanks.mapNotNull { (date, tank) -> value(tank)?.let { DatedValue(date, it) } }
-
-    private fun perDistance(tanks: List<FuelTank> = this.tanks.map { it.second }, amount: (FuelTank) -> Double?): PerDistance? {
-        val known = tanks.mapNotNull { tank -> amount(tank)?.let { it to tank.km } }
-        return if (known.isEmpty()) null else PerDistance(known.sumOf { it.first }, known.sumOf { it.second })
+    /**
+     * All costs but the purchase of the vehicle, over the distance from the first to the last of these fill-ups. Null
+     * without that distance.
+     */
+    val everything: PerDistance? = run {
+        val first = entries.firstOrNull()?.fueling ?: return@run null
+        val last = entries.last().fueling
+        val driven = entries.drop(1).map { it.km ?: return@run null }.sum()
+        if (driven <= 0.0) return@run null
+        val fuel = entries.drop(1).filter { it.fueling.currency == currency }.sumOf { it.fueling.price ?: 0.0 }
+        // The first day is part of the time before.
+        val other = costs.filter { it.currency == currency && it.kind != CostKind.PURCHASE && it.epochDay > first.epochDay && it.epochDay <= last.epochDay }
+        PerDistance(fuel + other.sumOf { it.amount }, driven)
     }
 
-    /** By what was entered when the tank was full again, which is about the way there. */
-    private fun <T> consumptionBy(all: List<T>, of: (Fueling) -> Set<T>): Map<T, PerDistance> = buildMap {
-        all.forEach { key ->
-            perDistance(tanks.map { it.second }.filter { key in of(it.fuelings.last()) }) { it.liters }?.let { put(key, it) }
-        }
+    private fun values(value: (FuelTank) -> Double?) = tanks.mapNotNull { (date, tank) -> value(tank)?.let { DatedValue(date, it) } }
+
+    private fun perDistance(amount: (FuelTank) -> Double?): PerDistance? {
+        val known = tanks.mapNotNull { (_, tank) -> amount(tank)?.let { it to tank.km } }
+        return if (known.isEmpty()) null else PerDistance(known.sumOf { it.first }, known.sumOf { it.second })
     }
 }

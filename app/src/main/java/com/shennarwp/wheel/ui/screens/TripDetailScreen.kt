@@ -60,7 +60,9 @@ import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.model.at
+import com.shennarwp.wheel.core.stats.FuelLog
 import com.shennarwp.wheel.core.stats.StatsCalculator
+import com.shennarwp.wheel.core.stats.estimate
 import com.shennarwp.wheel.core.storage.GpxCodec
 import com.shennarwp.wheel.data.SafFiles
 import com.shennarwp.wheel.data.SharedFiles
@@ -117,6 +119,8 @@ import com.shennarwp.wheel.ui.formatCountry
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatGpxFileName
+import com.shennarwp.wheel.ui.formatLiters
+import com.shennarwp.wheel.ui.formatMoney
 import com.shennarwp.wheel.ui.formatShare
 import com.shennarwp.wheel.ui.formatSignedDuration
 import com.shennarwp.wheel.ui.formatSpeed
@@ -165,6 +169,10 @@ fun TripDetailScreen(
     LaunchedEffect(repository, dataVersion) { repository.workOutFigures() }
     val newRoadMeters by produceState<Double?>(null, repository, shownId, dataVersion) {
         value = runCatching { repository.newRoadMeters(shownId) }.getOrNull()
+    }
+    val tripVehicleId = trip?.vehicleId
+    val fuelLog by produceState<FuelLog?>(null, repository, tripVehicleId, dataVersion) {
+        value = tripVehicleId?.let { id -> runCatching { FuelLog(repository.listFuelings(id)) }.getOrNull() }
     }
     val places by produceState(emptyList<NamedPlace>(), repository, dataVersion) {
         value = runCatching { repository.loadSettings().places }.getOrDefault(emptyList())
@@ -268,6 +276,7 @@ fun TripDetailScreen(
         isLookingUp = shownId in lookingUp,
         places = places,
         newRoadMeters = newRoadMeters,
+        fuelLog = fuelLog,
         onStar = { isStarred ->
             scope.launch {
                 runCatching { repository.setStarred(shownId, isStarred) }.onFailure { message = "Could not change the star: ${it.message}" }
@@ -307,6 +316,7 @@ internal fun TripDetailContent(
     isLookingUp: Boolean = false,
     places: List<NamedPlace> = emptyList(),
     newRoadMeters: Double? = null,
+    fuelLog: FuelLog? = null,
     onSavePlace: (NamedPlace) -> Unit = {},
     onDeletePlace: (NamedPlace) -> Unit = {},
     onStar: (Boolean) -> Unit = {},
@@ -409,7 +419,7 @@ internal fun TripDetailContent(
                     ValueRow("Standing still", "${formatDuration(standing)} (${formatShare(standing, stats.durationSeconds)})", divider = false)
                 }
             }
-            TripDetails(trip, stats, vehicles, startPlace, endPlace, isLookingUp, newRoadMeters, onEditPlace = { editingPlace = it })
+            TripDetails(trip, stats, vehicles, startPlace, endPlace, isLookingUp, newRoadMeters, fuelLog, onEditPlace = { editingPlace = it })
             OverspeedDetails(trip)
         },
         header = {
@@ -771,6 +781,7 @@ private fun TripDetails(
     endPlace: NamedPlace?,
     isLookingUp: Boolean,
     newRoadMeters: Double?,
+    fuelLog: FuelLog?,
     onEditPlace: (NamedPlace) -> Unit,
 ) {
     // Tapping an end of the trip names the place, or changes the one that is there.
@@ -794,6 +805,9 @@ private fun TripDetails(
             else -> vehicles.firstOrNull { it.id == id }?.let(::formatVehicleName) ?: "Deleted vehicle"
         }
         ValueRow("Vehicle", vehicle)
+        fuelLog?.estimate(stats.distanceMeters / 1_000, trip.localDate)?.let { fuel ->
+            ValueRow("Fuel, estimated", listOfNotNull(formatLiters(fuel.liters), fuel.price?.let { formatMoney(it, fuel.currency) }).joinToString(", "))
+        }
         val eta = trip.etaSeconds
         if (eta == null) {
             ValueRow("ETA", "Not computed", divider = false)

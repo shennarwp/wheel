@@ -134,7 +134,8 @@ internal fun TonalStrip(vararg figures: Pair<String, String>, modifier: Modifier
     Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).background(ModernColors.TonalPanel, CardShape).padding(vertical = 12.dp)) {
         figures.forEachIndexed { index, (label, value) ->
             if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(ModernColors.TonalTrack))
-            Column(Modifier.weight(1f).padding(start = 18.dp, end = 6.dp).semantics(mergeDescendants = true) {}) {
+            val padding = if (figures.size > 2) PaddingValues(start = 10.dp, end = 2.dp) else PaddingValues(start = 18.dp, end = 6.dp)
+            Column(Modifier.weight(1f).padding(padding).semantics(mergeDescendants = true) {}) {
                 Caption(label)
                 Text(value, style = WheelType.Figure, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

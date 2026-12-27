@@ -20,7 +20,7 @@ internal object CsvExporter {
     fun fuelings(fuelings: List<Fueling>): String = table(
         listOf(
             "Date", "Odometer", "Distance", "Litres", "Total price", "Currency", "Price per litre", "l/100 km", "Tank",
-            "Fuel", "Tyres", "Roads", "Driving style", "Station", "Note",
+            "Fuel", "Station", "Note",
         ),
         FuelLog(fuelings).entries.map { entry ->
             val fueling = entry.fueling
@@ -35,9 +35,6 @@ internal object CsvExporter {
                 number(entry.litersPer100Km, 2),
                 if (fueling.isFull) "Full" else "Partial",
                 fueling.fuel?.let(::fuelName).orEmpty(),
-                fueling.tires?.let(::words).orEmpty(),
-                fueling.roads.sorted().joinToString(", ", transform = ::words),
-                fueling.style?.let(::words).orEmpty(),
                 fueling.station,
                 fueling.note,
             )

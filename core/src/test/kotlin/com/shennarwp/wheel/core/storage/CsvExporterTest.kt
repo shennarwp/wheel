@@ -2,11 +2,8 @@ package com.shennarwp.wheel.core.storage
 
 import com.shennarwp.wheel.core.model.Cost
 import com.shennarwp.wheel.core.model.CostKind
-import com.shennarwp.wheel.core.model.DrivingStyle
 import com.shennarwp.wheel.core.model.FuelGrade
 import com.shennarwp.wheel.core.model.Fueling
-import com.shennarwp.wheel.core.model.RoadKind
-import com.shennarwp.wheel.core.model.Tires
 import com.shennarwp.wheel.core.model.Vehicle
 import java.io.File
 import java.time.LocalDate
@@ -22,7 +19,7 @@ class CsvExporterTest {
 
     private val day = LocalDate.of(2025, 3, 9).toEpochDay()
     private val fuelings = listOf(
-        Fueling("2", "car", day + 10, 42.5, 10_500.0, price = 76.46, fuel = FuelGrade.SUPER_95, tires = Tires.ALL_SEASON, roads = setOf(RoadKind.CITY, RoadKind.MOTORWAY), style = DrivingStyle.CALM, note = "Full; \"cheap\"\nagain"),
+        Fueling("2", "car", day + 10, 42.5, 10_500.0, price = 76.46, fuel = FuelGrade.SUPER_95, note = "Full; \"cheap\"\nagain"),
         Fueling("1", "car", day, 30.0, 10_000.0, isFull = false, isStart = true),
     )
     private val costs = listOf(Cost("b", "car", day + 1, CostKind.GHG_BONUS, -80.0), Cost("a", "car", day, CostKind.OIL_CHANGE, 129.999, odometerKm = 10_000.4, note = "Öl", repeatMonths = 12))
@@ -32,10 +29,10 @@ class CsvExporterTest {
     @Test
     fun writesFuelings() {
         val (header, first, second) = lines(CsvExporter.fuelings(fuelings))
-        assertEquals(15, header.size)
-        assertEquals(listOf("09.03.2025", "10000,0", "", "30,00", "", "EUR", "", "", "Partial", "", "", "", "", "", ""), first)
+        assertEquals(12, header.size)
+        assertEquals(listOf("09.03.2025", "10000,0", "", "30,00", "", "EUR", "", "", "Partial", "", "", ""), first)
         assertEquals(
-            listOf("19.03.2025", "10500,0", "500,0", "42,50", "76,46", "EUR", "1,799", "8,50", "Full", "Super E5", "All season", "Motorway, City", "Calm", "", "Full; \"cheap\"\nagain"),
+            listOf("19.03.2025", "10500,0", "500,0", "42,50", "76,46", "EUR", "1,799", "8,50", "Full", "Super E5", "", "Full; \"cheap\"\nagain"),
             second,
         )
     }

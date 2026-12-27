@@ -1,10 +1,7 @@
 package com.shennarwp.wheel.core.storage
 
-import com.shennarwp.wheel.core.model.DrivingStyle
 import com.shennarwp.wheel.core.model.FuelGrade
 import com.shennarwp.wheel.core.model.Fueling
-import com.shennarwp.wheel.core.model.RoadKind
-import com.shennarwp.wheel.core.model.Tires
 import com.shennarwp.wheel.core.model.Vehicle
 import java.io.File
 import java.time.LocalDate
@@ -43,7 +40,7 @@ class FuelStoreTest {
         assertEquals(
             Fueling(
                 second.id, "car", second.epochDay, 12.5, 10_200.0, 200.0, 25.0, "EUR", isFull = false, isStart = false, FuelGrade.SUPER_98,
-                Tires.WINTER, setOf(RoadKind.MOTORWAY, RoadKind.CITY, RoadKind.COUNTRY), DrivingStyle.NORMAL, "Aral, Bonn", "Cold; \"icy\"",
+                "Aral, Bonn", "Cold; \"icy\"",
             ),
             second,
         )
@@ -89,7 +86,7 @@ class FuelStoreTest {
     fun goesWithItsVehicleAndIsPartOfBackups() {
         val source = newStore("source")
         source.saveVehicles(listOf(Vehicle("car"), Vehicle("sold")))
-        val fueling = Fueling("a", "car", 20_000, 40.0, roads = setOf(RoadKind.CITY))
+        val fueling = Fueling("a", "car", 20_000, 40.0, station = "Aral")
         source.saveFueling(fueling)
         source.saveFueling(Fueling("b", "sold", 20_000, 40.0))
         source.saveVehicles(listOf(Vehicle("car")))

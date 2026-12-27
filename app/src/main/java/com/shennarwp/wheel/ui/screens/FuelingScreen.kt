@@ -16,11 +16,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.shennarwp.wheel.core.model.DrivingStyle
 import com.shennarwp.wheel.core.model.FuelGrade
 import com.shennarwp.wheel.core.model.Fueling
-import com.shennarwp.wheel.core.model.RoadKind
-import com.shennarwp.wheel.core.model.Tires
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.stats.FuelLog
 import com.shennarwp.wheel.data.WheelRepository
@@ -30,7 +27,6 @@ import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
-import com.shennarwp.wheel.ui.components.MultiSelectorKeys
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SwitchRow
 import com.shennarwp.wheel.ui.components.WheelPage
@@ -109,9 +105,6 @@ internal fun FuelingContent(
     var isStart by rememberSaveable { mutableStateOf(original?.isStart ?: false) }
     var trip by rememberSaveable { mutableStateOf(numberText(original?.tripKm, 1)) }
     var fuel by rememberSaveable { mutableStateOf(template?.fuel) }
-    var tires by rememberSaveable { mutableStateOf(template?.tires) }
-    var roads by rememberSaveable { mutableStateOf(template?.roads.orEmpty().toList()) }
-    var style by rememberSaveable { mutableStateOf(template?.style) }
     var station by rememberSaveable { mutableStateOf(original?.station.orEmpty()) }
     var note by rememberSaveable { mutableStateOf(original?.note.orEmpty()) }
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
@@ -141,9 +134,6 @@ internal fun FuelingContent(
                 isFull = isFull,
                 isStart = isStart,
                 fuel = fuel,
-                tires = tires,
-                roads = roads.toSet(),
-                style = style,
                 station = station.trim(),
                 note = note.trim(),
             ),
@@ -174,20 +164,6 @@ internal fun FuelingContent(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         grades.forEach { SelectorKeys(it, fuel, { chosen -> fuel = chosen }, Modifier.fillMaxWidth()) }
                     }
-                }
-                Choice("Tyres") {
-                    SelectorKeys(Tires.entries.map { it to it.label }, tires, { tires = it }, Modifier.fillMaxWidth())
-                }
-                Choice("Roads, one or more") {
-                    MultiSelectorKeys(
-                        listOf(RoadKind.CITY, RoadKind.COUNTRY, RoadKind.MOTORWAY).map { it to it.label },
-                        roads.toSet(),
-                        { roads = it.toList() },
-                        Modifier.fillMaxWidth(),
-                    )
-                }
-                Choice("Driving style") {
-                    SelectorKeys(DrivingStyle.entries.map { it to it.label }, style, { style = it }, Modifier.fillMaxWidth())
                 }
                 WheelTextField("Station", station, { station = it }, placeholder = "Optional")
                 WheelTextField("Note", note, { note = it }, placeholder = "Add a note", singleLine = false)

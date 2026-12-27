@@ -4,8 +4,6 @@ import com.shennarwp.wheel.core.model.Cost
 import com.shennarwp.wheel.core.model.CostKind
 import com.shennarwp.wheel.core.model.FuelGrade
 import com.shennarwp.wheel.core.model.Fueling
-import com.shennarwp.wheel.core.model.RoadKind
-import com.shennarwp.wheel.core.model.Tires
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import org.junit.Test
@@ -54,19 +52,6 @@ class FuelStatsTest {
         assertEquals(listOf(10, 20, 25, 13, 25), FuelRange.entries.map { stats(*fills, range = it).entries.size })
         // The first tank in the range counts, although it began before.
         assertEquals(PerDistance(145.0, 1000.0), stats(*fills, range = FuelRange.LAST_10).consumption)
-    }
-
-    @Test
-    fun comparesTiresAndRoads() {
-        val stats = stats(
-            fill(30, 50.0, null).copy(tires = Tires.WINTER),
-            fill(20, 40.0, 400.0).copy(tires = Tires.WINTER, roads = setOf(RoadKind.CITY)),
-            fill(10, 30.0, 500.0).copy(tires = Tires.SUMMER, roads = setOf(RoadKind.CITY, RoadKind.MOTORWAY)),
-            fill(5, 30.0, 500.0),
-        )
-        assertEquals(mapOf(Tires.SUMMER to PerDistance(30.0, 500.0), Tires.WINTER to PerDistance(40.0, 400.0)), stats.byTires)
-        assertEquals(mapOf(RoadKind.MOTORWAY to PerDistance(30.0, 500.0), RoadKind.CITY to PerDistance(70.0, 900.0)), stats.byRoads)
-        assertEquals(emptyMap(), stats.byStyle)
     }
 
     @Test

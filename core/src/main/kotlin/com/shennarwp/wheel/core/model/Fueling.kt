@@ -6,15 +6,6 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class FuelGrade { E10, SUPER_95, SUPER_98, PREMIUM_100, DIESEL, PREMIUM_DIESEL, LPG }
 
-@Serializable
-enum class Tires { SUMMER, WINTER, ALL_SEASON }
-
-@Serializable
-enum class RoadKind { MOTORWAY, CITY, COUNTRY }
-
-@Serializable
-enum class DrivingStyle { CALM, NORMAL, FAST }
-
 /** One stop at a filling station. */
 @Serializable
 data class Fueling(
@@ -33,9 +24,6 @@ data class Fueling(
     /** Whether this is the first fill-up on record, or the one before it is missing. Consumption counts from here. */
     val isStart: Boolean = false,
     val fuel: FuelGrade? = null,
-    val tires: Tires? = null,
-    val roads: Set<RoadKind> = emptySet(),
-    val style: DrivingStyle? = null,
     val station: String = "",
     val note: String = "",
 ) {
