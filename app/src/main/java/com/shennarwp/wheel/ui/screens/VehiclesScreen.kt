@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -37,6 +38,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.Cost
 import com.shennarwp.wheel.core.model.Reminder
+import com.shennarwp.wheel.core.model.ReminderStatus
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.photo.PhotoCrop
 import com.shennarwp.wheel.core.stats.FuelLog
@@ -61,6 +67,7 @@ import com.shennarwp.wheel.ui.components.Key
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.LocalKeysOnPicture
 import com.shennarwp.wheel.ui.components.NumberPlate
@@ -88,6 +95,7 @@ import com.shennarwp.wheel.ui.components.woodTrim
 import com.shennarwp.wheel.ui.formatConsumption
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
+import com.shennarwp.wheel.ui.formatShortDay
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.ModernColors
@@ -95,6 +103,8 @@ import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 import java.io.File
+import java.time.LocalDate
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 /** A vehicle with what the vehicle screens show about it. */
@@ -141,7 +151,7 @@ private fun costSummary(costs: List<Cost>): String =
 private fun wholeKilometres(vehicle: Vehicle): Long = (vehicle.odometerKm ?: 0.0).toLong()
 
 @Composable
-fun VehiclesScreen(repository: WheelRepository, onAdd: () -> Unit, onOpen: (String) -> Unit) {
+fun VehiclesScreen(repository: WheelRepository, onAdd: () -> Unit, onOpen: (String) -> Unit, onReminders: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
     var vehicles by remember { mutableStateOf<List<VehicleSummary>?>(null) }
@@ -154,6 +164,8 @@ fun VehiclesScreen(repository: WheelRepository, onAdd: () -> Unit, onOpen: (Stri
             vehicles = vehicles?.map { it.copy(isDefault = isDefault && it.vehicle.id == id) }
             scope.launch { repository.setDefaultVehicle(id.takeIf { isDefault }) }
         },
+        onReminders = onReminders,
+        today = rememberToday(),
     )
 }
 
@@ -163,6 +175,8 @@ internal fun VehiclesContent(
     onAdd: () -> Unit,
     onOpen: (String) -> Unit,
     onDefaultChange: (String, Boolean) -> Unit,
+    onReminders: (String) -> Unit = {},
+    today: LocalDate = LocalDate.now(),
 ) {
     WheelPage(
         header = {
@@ -176,7 +190,7 @@ internal fun VehiclesContent(
         },
     ) {
         Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            vehicles?.forEach { VehicleCard(it, onOpen, onDefaultChange) }
+            vehicles?.forEach { VehicleCard(it, today, onOpen, onReminders, onDefaultChange) }
             if (vehicles != null) {
                 Caption(
                     if (vehicles.isEmpty()) {
@@ -193,7 +207,9 @@ internal fun VehiclesContent(
 @Composable
 private fun VehicleCard(
     summary: VehicleSummary,
+    today: LocalDate,
     onOpen: (String) -> Unit,
+    onReminders: (String) -> Unit,
     onDefaultChange: (String, Boolean) -> Unit,
 ) {
     val vehicle = summary.vehicle
@@ -213,7 +229,7 @@ private fun VehicleCard(
                     Modifier.weight(1f).fillMaxHeight().then(openable).photoFrame(),
                 )
                 Column(Modifier.weight(1f).padding(start = if (carded) 0.dp else 24.dp)) {
-                    VehicleFigures(summary, openable)
+                    VehicleFigures(summary, today, { onReminders(vehicle.id) }, openable)
                     if (!ClusterStyle.isModern) RowDivider()
                     Box(Modifier.padding(horizontal = inset)) { DefaultSwitch(summary, onDefaultChange) }
                 }
@@ -222,7 +238,7 @@ private fun VehicleCard(
             Column(openable) {
                 val frame = (if (carded) Modifier else if (ClusterStyle.isW220) Modifier.wide() else Modifier.overMargins()).photoFrame()
                 VehiclePhoto(summary.photo, description, frame.fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO))
-                VehicleFigures(summary)
+                VehicleFigures(summary, today, { onReminders(vehicle.id) })
             }
             if (!ClusterStyle.isModern) RowDivider()
             Box(Modifier.padding(horizontal = inset)) { DefaultSwitch(summary, onDefaultChange) }
@@ -243,9 +259,10 @@ private fun Modifier.photoFrame(): Modifier = when (ClusterStyle.design) {
 private val cardInset get() = if (ClusterStyle.isW201) 20.dp else if (ClusterStyle.isModern) 16.dp else 0.dp
 
 @Composable
-private fun VehicleFigures(summary: VehicleSummary, modifier: Modifier = Modifier) {
+private fun VehicleFigures(summary: VehicleSummary, today: LocalDate, onReminders: () -> Unit, modifier: Modifier = Modifier) {
     val vehicle = summary.vehicle
     val inset = cardInset
+    val fuel = fuelFigures(summary.fuelLog, today)
     Column(modifier.padding(start = inset, end = inset, top = 16.dp, bottom = 14.dp)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -258,19 +275,22 @@ private fun VehicleFigures(summary: VehicleSummary, modifier: Modifier = Modifie
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            DueBadge(ReminderStatus.of(summary.reminders, today, vehicle.odometerKm).filter { it.isDue }, onReminders)
             Icon(WheelIcons.Chevron, null, Modifier.size(20.dp), WheelColors.Muted)
         }
         makeAndYear(vehicle).takeIf { it.isNotEmpty() }?.let { Caption(it) }
         if (ClusterStyle.isModern) {
             TonalStrip(
-                "Odometer" to "${wholeKilometres(vehicle)} km",
+                "Odometer, km" to wholeKilometres(vehicle).toString(),
                 "Trips" to summary.tripCount.toString(),
                 modifier = Modifier.padding(top = 12.dp),
             )
+            if (fuel.isNotEmpty()) TonalStrip(*fuel.toTypedArray(), modifier = Modifier.padding(top = 8.dp))
             return@Column
         }
         if (!ClusterStyle.isW201) {
             Odometer(summary, Modifier.padding(top = 12.dp))
+            FuelFigures(fuel)
             return@Column
         }
         Row(
@@ -292,6 +312,49 @@ private fun VehicleFigures(summary: VehicleSummary, modifier: Modifier = Modifie
                 )
             }
         }
+        FuelFigures(fuel)
+    }
+}
+
+/** What the fuel log says in short, as labels and values. */
+private fun fuelFigures(log: FuelLog, today: LocalDate): List<Pair<String, String>> = listOfNotNull(
+    log.litersPer100Km?.let { "l/100 km" to String.format(Locale.ROOT, "%.2f", it) },
+    log.entries.lastOrNull()?.let { "Last fill-up" to formatShortDay(it.fueling.date, today) },
+)
+
+@Composable
+private fun FuelFigures(figures: List<Pair<String, String>>) {
+    if (figures.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(12.dp)) {
+        figures.forEach { (label, value) -> LabeledFigure(label, value, Modifier.weight(1f)) }
+    }
+}
+
+/** A bell with the number of reminders that are [due], red once one of them is overdue. */
+@Composable
+private fun DueBadge(due: List<ReminderStatus>, onOpen: () -> Unit) {
+    if (due.isEmpty()) return
+    val color = if (due.any { it.isReached }) WheelColors.RedInk else WheelColors.Accent
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.14f))
+            .border(1.dp, color.copy(alpha = 0.6f), CircleShape)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .clearAndSetSemantics {
+                contentDescription = "${formatCount(due.size, "reminder")} due"
+                role = Role.Button
+                onClick {
+                    onOpen()
+                    true
+                }
+            }
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        Arrangement.spacedBy(5.dp),
+        Alignment.CenterVertically,
+    ) {
+        Icon(WheelIcons.Bell, null, Modifier.size(18.dp), color)
+        Text(due.size.toString(), style = WheelType.RowBold, color = color)
     }
 }
 

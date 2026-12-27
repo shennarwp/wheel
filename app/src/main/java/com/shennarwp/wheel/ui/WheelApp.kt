@@ -387,6 +387,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                             repository = repository,
                             onAdd = { navController.navigate(Routes.vehicleEdit()) },
                             onOpen = { navController.navigate(Routes.vehicle(it)) },
+                            onReminders = { navController.navigate(Routes.reminders(it)) { launchSingleTop = true } },
                         )
                     }
                     composable(Routes.VEHICLE) { entry ->

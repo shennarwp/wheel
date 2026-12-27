@@ -671,6 +671,11 @@ class TripStore(
             }
             putEntry(zip, "vehicles.json", JsonCodec.encodeVehicles(vehicles).toByteArray(Charsets.UTF_8))
             vehicleRecords.forEach { putEntry(zip, it.fileName, it.encodeAll().toByteArray(Charsets.UTF_8)) }
+            CsvExporter.fileNames(vehicles).forEach { (vehicleId, name) ->
+                fun putCsv(list: String, text: String) = putEntry(zip, "csv/$name - $list.csv", text.toByteArray(Charsets.UTF_8))
+                fuelings.of(vehicleId).takeIf { it.isNotEmpty() }?.let { putCsv("fuel", CsvExporter.fuelings(it)) }
+                costs.of(vehicleId).takeIf { it.isNotEmpty() }?.let { putCsv("costs", CsvExporter.costs(it)) }
+            }
             putEntry(zip, "settings.json", JsonCodec.encodeSettings(settings).toByteArray(Charsets.UTF_8))
             putEntry(zip, "manifest.json", ManifestCodec.encode(manifest).toByteArray(Charsets.UTF_8))
         }

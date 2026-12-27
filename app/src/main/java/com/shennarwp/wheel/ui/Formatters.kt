@@ -86,6 +86,9 @@ fun formatMoment(utcMs: Long, today: LocalDate = LocalDate.now()): String {
 fun formatDay(date: LocalDate, today: LocalDate = LocalDate.now()): String =
     DateTimeFormatter.ofPattern(if (date.year == today.year) "EEE d MMM" else "EEE d MMM yyyy", Locale.ENGLISH).format(date)
 
+/** A day without its weekday, where there is little room. */
+fun formatShortDay(date: LocalDate, today: LocalDate = LocalDate.now()): String = formatDay(date, today).substringAfter(' ')
+
 /** "12 min ago", in the largest unit that fits. */
 fun formatAgo(utcMs: Long, nowMs: Long = System.currentTimeMillis()): String {
     val minutes = (nowMs - utcMs).coerceAtLeast(0L) / 60_000

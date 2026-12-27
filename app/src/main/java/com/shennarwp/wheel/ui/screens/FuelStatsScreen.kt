@@ -43,6 +43,7 @@ import com.shennarwp.wheel.ui.formatConsumption
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDay
 import com.shennarwp.wheel.ui.formatMoney
+import com.shennarwp.wheel.ui.formatShortDay
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
 import java.time.LocalDate
@@ -169,8 +170,8 @@ private fun Chart(stats: FuelStats, today: LocalDate) {
                 average = average,
                 selected = selected,
                 onSelect = { touched = it },
-                firstLabel = formatDay(values.first().date, today).substringAfter(' '),
-                lastLabel = formatDay(values.last().date, today).substringAfter(' '),
+                firstLabel = formatShortDay(values.first().date, today),
+                lastLabel = formatShortDay(values.last().date, today),
                 description = "${figure.title}, ${formatCount(values.size, "value")} from ${figure.format(values.minOf { it.value }, stats.currency)}" +
                     " to ${figure.format(values.maxOf { it.value }, stats.currency)}",
             )

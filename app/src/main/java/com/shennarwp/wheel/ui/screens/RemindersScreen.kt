@@ -45,6 +45,7 @@ import com.shennarwp.wheel.ui.components.monthListColumns
 import com.shennarwp.wheel.ui.components.rowBackground
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDay
+import com.shennarwp.wheel.ui.formatShortDay
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
@@ -205,8 +206,7 @@ private fun OpenReminderRow(status: ReminderStatus, today: LocalDate, onClick: (
             EntryLine(timeLeft(status).replaceFirstChar { it.uppercase() }, color)
             reminder.date?.let { date ->
                 val repeat = reminder.repeatMonths.takeIf { it > 0 }?.let { if (it == 1) "month" else "$it months" }
-                // Without the day of the week, which has no room next to the key.
-                EntryLine(formatDay(date, today).substringAfter(' ') + everyText(repeat), maxLines = 2)
+                EntryLine(formatShortDay(date, today) + everyText(repeat), maxLines = 2)
             }
             reminder.odometerKm?.let { due ->
                 val repeat = reminder.repeatKm.takeIf { it > 0.0 }?.let { "${it.toLong()} km" }
