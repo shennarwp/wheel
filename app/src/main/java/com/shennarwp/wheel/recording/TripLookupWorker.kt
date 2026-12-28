@@ -32,7 +32,7 @@ class TripLookupWorker(context: Context, parameters: WorkerParameters) : Corouti
         return when {
             isComplete -> Result.success()
             runAttemptCount < MAX_ATTEMPTS - 1 -> Result.retry()
-            // What is still missing can be looked up in the settings.
+            // The daily lookup goes on with what is still missing.
             else -> Result.failure()
         }
     }

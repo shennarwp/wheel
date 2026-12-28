@@ -101,12 +101,13 @@ fun SettingsScreen(
     LaunchedEffect(repository) { settings = repository.loadSettings() }
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
     val lookup by repository.tripLookup.collectAsStateWithLifecycle()
-    val incomplete by produceState<Int?>(null, repository, dataVersion, lookup?.isRunning) {
+    val isLookingUp by repository.isLookingUpMissing.collectAsStateWithLifecycle()
+    val incomplete by produceState<Int?>(null, repository, dataVersion, isLookingUp) {
         value = runCatching { repository.countIncompleteTrips() }.getOrNull()
     }
 
     val weatherLookup by repository.weatherLookup.collectAsStateWithLifecycle()
-    val withoutWeather by produceState<Int?>(null, repository, dataVersion, weatherLookup?.isRunning) {
+    val withoutWeather by produceState<Int?>(null, repository, dataVersion, isLookingUp) {
         value = runCatching { repository.countTripsWithoutWeather() }.getOrNull()
     }
 
@@ -142,11 +143,11 @@ fun SettingsScreen(
         backupFailed = autoBackup.hasFailed,
         incompleteTrips = incomplete,
         lookup = lookup,
-        onLookup = repository::lookUpIncompleteTrips,
+        isLookingUp = isLookingUp,
+        onLookup = repository::lookUpMissing,
         onWeather = { on -> update { it.copy(weather = on) } },
         withoutWeather = withoutWeather,
         weatherLookup = weatherLookup,
-        onPastWeather = repository::lookUpPastWeather,
         onPlaces = onPlaces,
         tripCount = tripCount,
         renameMessage = renameMessage,
@@ -175,6 +176,7 @@ internal fun SettingsContent(
     backupFailed: Boolean = false,
     incompleteTrips: Int? = null,
     lookup: TripLookup? = null,
+    isLookingUp: Boolean = false,
     onLookup: () -> Unit = {},
     onPlaces: () -> Unit = {},
     tripCount: Int = 0,
@@ -186,10 +188,8 @@ internal fun SettingsContent(
     onWeather: (Boolean) -> Unit = {},
     withoutWeather: Int? = null,
     weatherLookup: WeatherLookup? = null,
-    onPastWeather: () -> Unit = {},
 ) {
     var confirmsRename by rememberSaveable { mutableStateOf(false) }
-    var confirmsWeather by rememberSaveable { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
     var choosingVehicle by remember { mutableStateOf(false) }
     WheelPage(
@@ -299,23 +299,10 @@ internal fun SettingsContent(
                 LinkRow("Backup and import", backupSummary, onBackup, divider = false, icon = WheelIcons.Upload)
             }
 
-            SectionTitle("Trip details", Modifier.padding(top = 18.dp))
-            Caption(lookupSummary(incompleteTrips, lookup), Modifier.padding(top = 2.dp, bottom = 10.dp))
-            KeyTray(Modifier.edgeToEdge().fillMaxWidth()) {
-                LabelKey(
-                    "Look up missing details",
-                    onLookup,
-                    Modifier.weight(1f),
-                    WheelIcons.Place,
-                    height = 50.dp,
-                    enabled = lookup?.isRunning != true && incompleteTrips != null && incompleteTrips > 0,
-                )
-            }
-
-            Section("Weather", Modifier.padding(top = 18.dp)) {
+            Section("Trip details", Modifier.padding(top = 18.dp)) {
                 SwitchRow(
-                    title = "Weather of new trips",
-                    subtitle = "Sends the date and rough location",
+                    title = "Weather",
+                    subtitle = "Sends dates and rough locations",
                     icon = WheelIcons.Cloud,
                     checked = settings.weather,
                     onCheckedChange = onWeather,
@@ -328,15 +315,19 @@ internal fun SettingsContent(
                     icon = WheelIcons.Share,
                 )
             }
-            Caption(weatherSummary(withoutWeather, weatherLookup), Modifier.padding(top = 8.dp, bottom = 10.dp))
+            val withoutWanted = if (settings.weather) withoutWeather else 0
+            Caption(
+                missingSummary(incompleteTrips, lookup, withoutWanted, weatherLookup.takeIf { settings.weather }, isLookingUp),
+                Modifier.padding(top = 8.dp, bottom = 10.dp),
+            )
             KeyTray(Modifier.edgeToEdge().fillMaxWidth()) {
                 LabelKey(
-                    "Look up past weather",
-                    { confirmsWeather = true },
+                    "Look up missing details",
+                    onLookup,
                     Modifier.weight(1f),
-                    WheelIcons.Cloud,
+                    WheelIcons.Place,
                     height = 50.dp,
-                    enabled = weatherLookup?.isRunning != true && withoutWeather != null && withoutWeather > 0,
+                    enabled = !isLookingUp && (incompleteTrips ?: 0) + (withoutWanted ?: 0) > 0,
                 )
             }
 
@@ -383,22 +374,6 @@ internal fun SettingsContent(
             onDismiss = { confirmsRename = false },
         )
     }
-    if (confirmsWeather) {
-        ConfirmDialog(
-            title = "Look up past weather?",
-            text = "The dates and rough locations of ${formatCount(withoutWeather ?: 0, "trip")} go to Open-Meteo.com. " +
-                "Locations are rounded to about 10 km. With many trips this takes minutes, so keep Wheel open.",
-            cancelLabel = "Cancel",
-            confirmLabel = "Look up",
-            icon = WheelIcons.Cloud,
-            tone = KeyTone.Primary,
-            onConfirm = {
-                confirmsWeather = false
-                onPastWeather()
-            },
-            onDismiss = { confirmsWeather = false },
-        )
-    }
     if (choosingVehicle) {
         WheelSheet("Default vehicle", onDismiss = { choosingVehicle = false }) {
             VehicleKeys(vehicles, settings.defaultVehicleId) {
@@ -418,35 +393,38 @@ private fun renameSummary(result: RenameResult): String {
     return if (result.unknown == 0) named else "$named ${formatCount(result.unknown, "trip")} without an address kept their name."
 }
 
-private fun lookupSummary(incomplete: Int?, lookup: TripLookup?): String {
-    if (lookup?.isRunning == true) return "Looking up trip ${lookup.done + 1} of ${lookup.total}"
-    val missing = when (incomplete) {
-        null -> return "Addresses, ETA and countries"
-        0 -> "All trips are complete."
-        1 -> "1 trip lacks an address, ETA or other details."
-        else -> "$incomplete trips lack an address, ETA or other details."
+private fun missingSummary(incomplete: Int?, lookup: TripLookup?, withoutWeather: Int?, weather: WeatherLookup?, isLookingUp: Boolean): String {
+    if (isLookingUp) {
+        return when {
+            weather?.isRunning == true -> "Looking up the weather of trip ${weather.done + 1} of ${weather.total}"
+            lookup?.isRunning == true -> "Looking up trip ${lookup.done + 1} of ${lookup.total}"
+            else -> "Looking up"
+        }
     }
-    return when {
-        lookup == null || lookup.total == 0 -> missing
-        lookup.changed == 0 && incomplete > 0 -> "Nothing found. Check your internet connection. $missing"
-        else -> "Updated ${formatCount(lookup.changed, "trip")}. $missing"
-    }
-}
-
-private fun weatherSummary(without: Int?, lookup: WeatherLookup?): String {
-    if (lookup?.isRunning == true) return "Looking up trip ${lookup.done + 1} of ${lookup.total}"
-    val missing = when (without) {
-        null -> return "Temperature, rain, snow and wind"
-        0 -> return "All trips have their weather."
-        1 -> "1 trip has no weather."
-        else -> "$without trips have no weather."
-    }
-    val added = if (lookup == null || lookup.added == 0) "" else "Added to ${formatCount(lookup.added, "trip")}. "
-    return added + when (lookup?.stop) {
-        WeatherStop.LIMIT -> "Open-Meteo takes no more requests for now. Go on later. "
-        WeatherStop.NO_CONNECTION -> "Open-Meteo can’t be reached. Check your internet connection. "
-        null -> ""
-    } + missing
+    if (incomplete == null || withoutWeather == null) return "Addresses, ETA, countries and weather"
+    val found = listOfNotNull(
+        lookup?.changed?.takeIf { it > 0 }?.let { "Updated ${formatCount(it, "trip")}." },
+        weather?.added?.takeIf { it > 0 }?.let { "Added the weather to ${formatCount(it, "trip")}." },
+        when (weather?.stop) {
+            WeatherStop.LIMIT -> "Open-Meteo takes no more requests for now."
+            WeatherStop.NO_CONNECTION -> "Open-Meteo can’t be reached. Check your internet connection."
+            null -> "Nothing found. Check your internet connection.".takeIf { lookup != null && lookup.total > 0 && lookup.changed == 0 && incomplete > 0 }
+        },
+    )
+    val missing = listOfNotNull(
+        when (incomplete) {
+            0 -> null
+            1 -> "1 trip lacks an address, ETA or other details."
+            else -> "$incomplete trips lack an address, ETA or other details."
+        },
+        when (withoutWeather) {
+            0 -> null
+            1 -> "1 trip has no weather."
+            else -> "$withoutWeather trips have no weather."
+        },
+    )
+    val rest = if (missing.isEmpty()) listOf("All trips are complete.") else missing + "Checked once a day."
+    return (found + rest).joinToString(" ")
 }
 
 private val ClusterDesign.label: String

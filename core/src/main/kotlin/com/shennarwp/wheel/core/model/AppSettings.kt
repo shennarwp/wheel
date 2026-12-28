@@ -128,7 +128,7 @@ data class AppSettings(
     /** Whether the suggestion on Home to download speed limits was closed. */
     val speedLimitHintClosed: Boolean = false,
     val places: List<NamedPlace> = emptyList(),
-    /** Whether the weather of new trips is looked up. */
+    /** Whether the weather of trips is looked up. */
     val weather: Boolean = false,
 ) {
     /** The vehicle for a new trip while the Bluetooth devices with these addresses are connected. */

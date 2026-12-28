@@ -8,6 +8,7 @@ import android.util.Log
 import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.data.AutoBackup
+import com.shennarwp.wheel.data.DailyLookup
 import com.shennarwp.wheel.data.MonthlySummary
 import com.shennarwp.wheel.data.ReminderNotices
 import com.shennarwp.wheel.data.WheelRepository
@@ -57,6 +58,7 @@ class WheelApplication : Application() {
             object : ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) {
                     startedActivities++
+                    if (startedActivities == 1) appScope.launch { lookUpMissing() }
                 }
 
                 override fun onActivityStopped(activity: Activity) {
@@ -99,6 +101,11 @@ class WheelApplication : Application() {
         appScope.launch {
             RecordingController.status.map { it.isRecording || it.isFinalizing }.distinctUntilChanged().drop(1).collect { updateIcon() }
         }
+    }
+
+    private suspend fun lookUpMissing() {
+        runCatching { DailyLookup.run(this, repository) }
+            .onFailure { if (it is CancellationException) throw it else Log.w(TAG, "Could not look up what trips are missing", it) }
     }
 
     /** Android closes the app when its icon changes, so this waits until the app is neither open nor in use. */
