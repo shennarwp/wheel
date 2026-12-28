@@ -606,7 +606,7 @@ private fun PermissionLamps() {
     PermissionStrip(permissions.missing, permissions.request)
 }
 
-/** Green lamps are granted. Amber ones are missing and can be tapped. All are white on a viewer, which only needs the location. */
+/** Green lamps are granted. Amber ones are missing and can be tapped. A viewer only needs the location, so its other lamps are white. */
 @Composable
 internal fun PermissionStrip(missing: List<PermissionLamp>, onRequest: (PermissionLamp) -> Unit) {
     val isViewer = LocalIsViewer.current
@@ -620,7 +620,8 @@ internal fun PermissionStrip(missing: List<PermissionLamp>, onRequest: (Permissi
     val tellTales = PermissionLamp.entries.map { lamp ->
         if (isViewer) {
             val state = if (lamp !in missing) "Granted" else if (lamp == PermissionLamp.Location) "Missing" else "Not needed"
-            TellTale(lamp.label, lamp.icon, TellTaleLight.White, state, if (state == "Missing") ({ onRequest(lamp) }) else null)
+            val light = if (lamp == PermissionLamp.Location && state == "Granted") TellTaleLight.Green else TellTaleLight.White
+            TellTale(lamp.label, lamp.icon, light, state, if (state == "Missing") ({ onRequest(lamp) }) else null)
         } else if (lamp in missing) {
             TellTale(lamp.label, lamp.icon, TellTaleLight.Amber, "Missing") { onRequest(lamp) }
         } else {

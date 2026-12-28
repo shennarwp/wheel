@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +61,7 @@ import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.framedPicture
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.produceKeptState
 import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.formatConsumption
@@ -178,7 +181,10 @@ internal fun YearReviewContent(
             onDismiss = { choosingYear = false },
         )
     }
+    // On a tablet held sideways, the map fills the column down to the figures below it.
+    val holdsMap = isLargeScreen() && isLandscape()
     WheelPage(
+        holdsContent = holdsMap,
         header = {
             BackHeader("Year in review", onBack) {
                 if (years.size > 1) IconKeyTray { IconKey(WheelIcons.Calendar, "Go to year", { choosingYear = true }) }
@@ -209,7 +215,7 @@ internal fun YearReviewContent(
             }
         },
     ) {
-        val mapModifier = mapFrame()
+        val mapModifier = if (holdsMap) mapFrame(Modifier.weight(1f)) else mapFrame()
         yearRoutes?.let { RoutesMap(it.routes, mapModifier, it.focus, onClick = { mapExpanded = true }) } ?: Row(mapModifier) {}
         Row(
             Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
@@ -255,15 +261,23 @@ private fun FuelAndCosts(spending: YearSpending) {
     }
 }
 
+/** How tall a map within a page is. A tablet has room for more of it. */
+@Composable
+private fun mapHeight(): Dp = when {
+    !isLargeScreen() -> 230.dp
+    isLandscape() -> (LocalConfiguration.current.screenHeightDp * 0.6f).dp
+    else -> 420.dp
+}
+
 /** The size and the edge of a map within a page. */
 @Composable
-internal fun mapFrame(): Modifier {
-    if (ClusterStyle.isW220) return Modifier.padding(top = 14.dp).wide().framedPicture().fillMaxWidth().height(230.dp)
+internal fun mapFrame(height: Modifier = Modifier.height(mapHeight())): Modifier {
+    if (ClusterStyle.isW220) return Modifier.padding(top = 14.dp).wide().framedPicture().fillMaxWidth().then(height)
     val shape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
     return Modifier
         .padding(top = 12.dp)
         .fillMaxWidth()
-        .height(230.dp)
+        .then(height)
         .clip(shape)
         .border(1.dp, WheelColors.Divider, shape)
 }

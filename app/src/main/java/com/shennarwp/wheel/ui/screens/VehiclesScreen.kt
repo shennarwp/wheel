@@ -196,7 +196,17 @@ internal fun VehiclesContent(
         },
     ) {
         Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            vehicles?.forEach { VehicleCard(it, today, onOpen, onReminders, onDefaultChange) }
+            if (isLargeScreen()) {
+                vehicles?.chunked(2)?.forEach { pair ->
+                    // Both cards of a row are as tall as the taller one.
+                    Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(24.dp)) {
+                        pair.forEach { VehicleCard(it, today, onOpen, onReminders, onDefaultChange, Modifier.weight(1f).fillMaxHeight(), inColumns = true) }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else {
+                vehicles?.forEach { VehicleCard(it, today, onOpen, onReminders, onDefaultChange) }
+            }
             if (vehicles != null && (vehicles.isEmpty() || !isViewer)) {
                 Caption(
                     if (isViewer) {
@@ -212,6 +222,7 @@ internal fun VehiclesContent(
     }
 }
 
+/** A vehicle with its photo above the figures, or beside them on a phone held sideways. On a tablet, two are [inColumns] next to each other. */
 @Composable
 private fun VehicleCard(
     summary: VehicleSummary,
@@ -219,18 +230,20 @@ private fun VehicleCard(
     onOpen: (String) -> Unit,
     onReminders: (String) -> Unit,
     onDefaultChange: (String, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    inColumns: Boolean = false,
 ) {
     val isViewer = LocalIsViewer.current
     val vehicle = summary.vehicle
     val carded = ClusterStyle.isW201 || ClusterStyle.isModern
     val shape = RoundedCornerShape(if (ClusterStyle.isModern) 24.dp else 14.dp)
     val card = Modifier.clip(shape).background(WheelColors.Panel).border(1.dp, WheelColors.PanelBorder, shape)
-    // In the W204 and W206 designs, photos span the screen.
+    // In the W204 and W206 designs, photos span an upright phone.
     val inset = cardInset
-    Column(Modifier.fillMaxWidth().then(if (carded) card else Modifier)) {
+    Column(modifier.fillMaxWidth().then(if (carded) card else Modifier)) {
         val openable = Modifier.clickable(role = Role.Button) { onOpen(vehicle.id) }
         val description = "Photo of ${formatVehicleName(vehicle)}"
-        if (isLandscape() || isLargeScreen()) {
+        if (isLandscape() && !inColumns) {
             Row(Modifier.height(IntrinsicSize.Min)) {
                 VehiclePhoto(
                     summary.photo,
@@ -245,8 +258,9 @@ private fun VehicleCard(
             }
         } else {
             Column(openable) {
-                val frame = (if (carded) Modifier else if (ClusterStyle.isW220) Modifier.wide() else Modifier.overMargins()).photoFrame()
-                VehiclePhoto(summary.photo, description, frame.fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO))
+                val frame = (if (carded) Modifier else if (ClusterStyle.isW220) Modifier.wide() else if (inColumns) Modifier else Modifier.overMargins()).photoFrame()
+                // Lower on a tablet held sideways, so that the figures fit below it.
+                VehiclePhoto(summary.photo, description, frame.fillMaxWidth().aspectRatio(if (isLandscape()) 2f else PhotoCrop.ASPECT_RATIO))
                 VehicleFigures(summary, today, { onReminders(vehicle.id) })
             }
             if (!ClusterStyle.isModern && !isViewer) RowDivider()
