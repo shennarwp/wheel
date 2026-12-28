@@ -366,6 +366,7 @@ internal fun SettingsContent(
         },
     ) {
         if (isViewer) {
+            permissions()
             Section("Data of the main phone", Modifier.padding(top = 14.dp)) {
                 LinkRow("Sync", syncSummary, onSync, icon = WheelIcons.Automatic)
                 LinkRow("Backup", if (backupFailed) "Automatic backup failed" else "ZIP", onBackup, divider = false, icon = WheelIcons.Upload)
@@ -566,6 +567,7 @@ internal class PermissionRequests(val missing: List<PermissionLamp>, val request
 @Composable
 internal fun rememberPermissionRequests(): PermissionRequests {
     val context = LocalContext.current
+    val isViewer = LocalIsViewer.current
     fun missing() = PermissionLamp.entries.filterNot { it.isGranted(context) }
     var missing by remember { mutableStateOf(missing()) }
     LifecycleResumeEffect(Unit) {
@@ -579,8 +581,11 @@ internal fun rememberPermissionRequests(): PermissionRequests {
     }
     return PermissionRequests(missing) { lamp ->
         when (lamp) {
-            PermissionLamp.Location, PermissionLamp.Alerts ->
-                launcher.launch(WheelPermissions.missingForegroundPermissions(context).toTypedArray())
+            PermissionLamp.Location, PermissionLamp.Alerts -> {
+                // A viewer has no recording to notify about.
+                val wanted = if (isViewer) WheelPermissions.missingLocationPermissions(context) else WheelPermissions.missingForegroundPermissions(context)
+                launcher.launch(wanted.toTypedArray())
+            }
             PermissionLamp.Bluetooth ->
                 launcher.launch(WheelPermissions.missingBluetoothPermissions(context).toTypedArray())
             PermissionLamp.AlwaysOn -> when {
@@ -601,12 +606,22 @@ private fun PermissionLamps() {
     PermissionStrip(permissions.missing, permissions.request)
 }
 
-/** Green lamps are granted. Amber ones are missing and can be tapped. */
+/** Green lamps are granted. Amber ones are missing and can be tapped. All are white on a viewer, which only needs the location. */
 @Composable
 internal fun PermissionStrip(missing: List<PermissionLamp>, onRequest: (PermissionLamp) -> Unit) {
-    val help = if (missing.isEmpty()) "All permissions granted" else "${missing.first().help} Tap the amber lamp."
+    val isViewer = LocalIsViewer.current
+    val needsHelp = if (isViewer) PermissionLamp.Location in missing else missing.isNotEmpty()
+    val help = when {
+        isViewer && needsHelp -> "Allow location to see where you are on the map of the parked car. Tap the location lamp."
+        isViewer -> "Location is allowed. Only a phone that records needs the others."
+        needsHelp -> "${missing.first().help} Tap the amber lamp."
+        else -> "All permissions granted"
+    }
     val tellTales = PermissionLamp.entries.map { lamp ->
-        if (lamp in missing) {
+        if (isViewer) {
+            val state = if (lamp !in missing) "Granted" else if (lamp == PermissionLamp.Location) "Missing" else "Not needed"
+            TellTale(lamp.label, lamp.icon, TellTaleLight.White, state, if (state == "Missing") ({ onRequest(lamp) }) else null)
+        } else if (lamp in missing) {
             TellTale(lamp.label, lamp.icon, TellTaleLight.Amber, "Missing") { onRequest(lamp) }
         } else {
             TellTale(lamp.label, lamp.icon, TellTaleLight.Green, "Granted")
@@ -626,5 +641,5 @@ internal fun PermissionStrip(missing: List<PermissionLamp>, onRequest: (Permissi
         return
     }
     TellTaleStrip(tellTales, Modifier.padding(top = 6.dp))
-    Caption(help, Modifier.padding(top = 8.dp), if (missing.isEmpty()) WheelColors.Muted else WheelColors.Ink)
+    Caption(help, Modifier.padding(top = 8.dp), if (needsHelp) WheelColors.Ink else WheelColors.Muted)
 }

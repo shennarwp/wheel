@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -51,10 +52,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.maps.CameraUpdate
 import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.GoogleMapOptions
 import com.google.android.gms.maps.MapsInitializer
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.JointType
@@ -193,6 +196,14 @@ internal fun detailedMapStyle(): String {
     return mapStyle().removeSuffix("\n]") + details
 }
 
+/**
+ * What panels over a map on the whole screen leave of it. Routes, the logo and the middle of the map stay in the [free] part.
+ * Keys and dials are in the bottom corners, [cornerBottom] above the edge.
+ */
+internal class MapSpace(val free: PaddingValues, val cornerBottom: Dp)
+
+internal val LocalMapSpace = compositionLocalOf<MapSpace?> { null }
+
 @Composable
 private fun DarkMap(
     camera: CameraPositionState,
@@ -202,13 +213,16 @@ private fun DarkMap(
     content: @Composable @GoogleMapComposable () -> Unit,
 ) {
     val style = mapStyle()
+    val background = WheelColors.Tile.toArgb()
     val properties = remember(style) { MapProperties(mapStyleOptions = MapStyleOptions(style)) }
     GoogleMap(
         modifier = modifier.background(WheelColors.Tile),
         cameraPositionState = camera,
+        // Without it, the map is bright until it has loaded.
+        googleMapOptionsFactory = { GoogleMapOptions().backgroundColor(background) },
         properties = properties,
         uiSettings = hiddenControls,
-        contentPadding = padding,
+        contentPadding = LocalMapSpace.current?.free ?: padding,
         onMapClick = onClick?.let { action -> { action() } },
         content = content,
     )
@@ -428,7 +442,9 @@ internal fun RouteMap(
             // The expanded map can reach under the status bar and a camera hole.
             val edges = if (keysModifier == null) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Top))
             Box(Modifier.matchParentSize().padding(padding).then(edges).padding(horizontal = if (keysModifier == null) 8.dp else 16.dp, vertical = 8.dp)) {
-                if (showSpeeds) SpeedLegend(speeds.thresholdsKmh, Modifier.align(Alignment.TopStart))
+                // Below the title, if that is over the map.
+                val top = if (LocalMapSpace.current == null) 0.dp else 88.dp
+                if (showSpeeds) SpeedLegend(speeds.thresholdsKmh, Modifier.align(Alignment.TopStart).padding(top = top))
                 CompositionLocalProvider(LocalKeysOnPicture provides true) {
                     IconKey(
                         WheelIcons.Dial,
@@ -741,7 +757,9 @@ fun PlaceMap(camera: CameraPositionState, radiusMeters: Int, onCentre: () -> Uni
                 strokeWidth = 4f,
             )
         }
-        Canvas(Modifier.align(Alignment.Center).size(1.dp)) { drawPin(center, 1.3f) }
+        Box(Modifier.matchParentSize().padding(LocalMapSpace.current?.free ?: PaddingValues()), Alignment.Center) {
+            Canvas(Modifier.size(1.dp)) { drawPin(center, 1.3f) }
+        }
         MapKeys(
             camera,
             WheelIcons.Gps,
@@ -892,7 +910,7 @@ private fun MapKeys(camera: CameraPositionState, centreIcon: ImageVector, centre
     val scope = rememberCoroutineScope()
     val w201 = ClusterStyle.isW201
     Column(
-        modifier = modifier.then(if (w201) Modifier.well().padding(4.dp) else Modifier),
+        modifier = modifier.padding(bottom = LocalMapSpace.current?.cornerBottom ?: 0.dp).then(if (w201) Modifier.well().padding(4.dp) else Modifier),
         verticalArrangement = Arrangement.spacedBy(if (w201) 3.dp else 10.dp),
     ) {
         CompositionLocalProvider(LocalKeysOnPicture provides true) {

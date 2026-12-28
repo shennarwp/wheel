@@ -803,13 +803,16 @@ internal fun W220TripSpeedDial(
 @Composable
 internal fun W220StartHours(tripsByHour: List<Int>, busiest: Int, description: String, modifier: Modifier) {
     val max = tripsByHour.max()
-    Instrument(330f, description, modifier.fillMaxWidth(), aspectRatio = 3.3f) {
+    val stretch = chartStretch() / 2
+    Chart(100f + stretch, description, modifier, units = 330f) {
+        val gap = width / 24
+        val bottom = 76f + stretch
         tripsByHour.forEachIndexed { hour, count ->
-            val left = 2f + hour * 13.75f
-            val height = if (count == 0) 2f else (68.4f * count / max).coerceAtLeast(4f)
+            val left = 2f + hour * gap
+            val height = if (count == 0) 2f else ((68.4f + stretch) * count / max).coerceAtLeast(4f)
             val color = if (count == 0) Color(0xFF59636A) else if (hour == busiest) ScreenColors.Gold else ScreenColors.Blue
-            draw.drawRect(color, Offset(left * unit, (if (count == 0) 76f else 76f - height) * unit), Size(11f * unit, height * unit))
-            if (hour % 6 == 0) label(hour.toString(), left + 5.5f, 95f, 14f, color = ScreenColors.Muted)
+            draw.drawRect(color, Offset(left * unit, (if (count == 0) bottom else bottom - height) * unit), Size((gap - 2.75f) * unit, height * unit))
+            if (hour % 6 == 0) label(hour.toString(), left + gap / 2 - 1.375f, bottom + 19f, 14f, color = ScreenColors.Muted)
         }
     }
 }

@@ -50,7 +50,7 @@ private val TellTaleLight.colors: LampColors
             TellTaleLight.Red -> if (w220) W220RedLamp else RedLamp
             TellTaleLight.Amber -> if (w220) W220AmberLamp else AmberLamp
             TellTaleLight.Green -> if (w220) W220GreenLamp else GreenLamp
-            TellTaleLight.Neutral -> if (w220) W220CreamLamp else WhiteLamp
+            TellTaleLight.Neutral, TellTaleLight.White -> if (w220) W220CreamLamp else WhiteLamp
         }
     }
 

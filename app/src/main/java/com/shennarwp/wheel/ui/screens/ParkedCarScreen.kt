@@ -39,7 +39,6 @@ import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.ParkedCar
 import com.shennarwp.wheel.data.WheelRepository
-import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.KeyTone
@@ -47,6 +46,7 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.ParkedMap
+import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.VehiclePhoto
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.formatAgo
@@ -78,17 +78,20 @@ fun ParkedCarScreen(repository: WheelRepository, onBack: () -> Unit) {
         val vehicle = car.vehicleId?.let { id -> repository.listVehicles().firstOrNull { it.id == id } }
         parked = ParkedVehicle(car, vehicle, vehicle?.let { repository.vehiclePhoto(it.id) })
     }
+    val permissions = rememberPermissionRequests()
+    val canLocate = PermissionLamp.Location !in permissions.missing
     ParkedCarContent(
         parked = parked ?: return,
-        position = rememberPosition(),
-        canLocate = WheelPermissions.hasForegroundLocation(context),
+        position = rememberPosition(canLocate),
+        canLocate = canLocate,
+        onAllowLocation = { permissions.request(PermissionLamp.Location) },
         onWalk = { walkTo(context, it) },
         onBack = onBack,
     )
 }
 
 @Composable
-internal fun ParkedCarContent(parked: ParkedVehicle, position: GeoPoint?, canLocate: Boolean, onWalk: (GeoPoint) -> Unit, onBack: () -> Unit) {
+internal fun ParkedCarContent(parked: ParkedVehicle, position: GeoPoint?, canLocate: Boolean, onAllowLocation: () -> Unit, onWalk: (GeoPoint) -> Unit, onBack: () -> Unit) {
     val car = parked.car
     val now by produceState(System.currentTimeMillis(), car) {
         while (true) {
@@ -116,7 +119,12 @@ internal fun ParkedCarContent(parked: ParkedVehicle, position: GeoPoint?, canLoc
                     LabeledFigure("Parked", formatAgo(car.sinceUtcMs, now), Modifier.weight(1f))
                     LabeledFigure("Distance", position?.let { formatDistance(Geodesic.distanceMeters(it, car.point)) } ?: "–", Modifier.weight(1f))
                 }
-                if (!canLocate) Caption("Allow Wheel to use your location to see where you are.")
+                if (!canLocate) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                        Caption("Allow Wheel to use your location to see where you are.", Modifier.weight(1f))
+                        SmallKey("Allow", onAllowLocation)
+                    }
+                }
                 KeyTray(Modifier.edgeToEdge().fillMaxWidth()) {
                     LabelKey("Navigate", { onWalk(car.point) }, Modifier.weight(1f), WheelIcons.Navigation, KeyTone.Primary, height = 52.dp)
                 }
@@ -127,16 +135,16 @@ internal fun ParkedCarContent(parked: ParkedVehicle, position: GeoPoint?, canLoc
 
 /** Where the phone is, followed for as long as the page is visible. */
 @Composable
-private fun rememberPosition(): GeoPoint? {
+private fun rememberPosition(canLocate: Boolean): GeoPoint? {
     val context = LocalContext.current
     var latest by remember { mutableStateOf<Location?>(null) }
-    LifecycleStartEffect(context) {
+    LifecycleStartEffect(context, canLocate) {
         val listener = LocationListenerCompat { if (isBetter(it, latest)) latest = it }
         val manager = context.getSystemService(LocationManager::class.java)
         if (manager != null) requestPosition(manager, listener)
         onStopOrDispose { manager?.removeUpdates(listener) }
     }
-    val first = remember { lastKnownPosition(context) }
+    val first = remember(canLocate) { lastKnownPosition(context) }
     return latest?.let { GeoPoint(it.latitude, it.longitude) } ?: first
 }
 

@@ -52,7 +52,7 @@ internal fun W206Lamp(
         TellTaleLight.Red -> Color(0xFFFF2036)
         TellTaleLight.Amber -> Color(0xFFFFCB2E)
         TellTaleLight.Green -> Color(0xFF2FD84A)
-        TellTaleLight.Neutral -> Color(0xFFF1EFEA)
+        TellTaleLight.Neutral, TellTaleLight.White -> Color(0xFFF1EFEA)
     }
     TellTaleKey(tellTale, index, labels, modifier, labelGap, labelAbove) {
         Icon(flatSymbol(tellTale.icon), contentDescription = null, Modifier.size(size), color)

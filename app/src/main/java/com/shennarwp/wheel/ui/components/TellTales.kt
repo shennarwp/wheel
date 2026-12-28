@@ -73,6 +73,8 @@ internal enum class TellTaleLight(val hot: Color, val near: Color, val glass: Co
     Green(Color(0xFF74E078), Color(0xFF33BE58), Color(0xFF17A043), Color(0xFF066227), Color(0x4D1EB94B), Color(0xFF021A09)),
     /** For something that is neither good nor bad. White or grey in all other designs. */
     Neutral(Color(0xFF62C2F2), Color(0xFF2F9FDC), Color(0xFF167FC2), Color(0xFF08457A), Color(0x57238CDC), Color(0xFF021322)),
+    /** For something that does not matter here. */
+    White(Color(0xFFFFFFFF), Color(0xFFEDEBE4), Color(0xFFD3D1CA), Color(0xFF85847F), Color(0x40F1EFEA), Color(0xFF17181A)),
 }
 
 /** A warning lamp. It is off without a [light]. A tap shows the [label], and runs [onClick] if there is one. */

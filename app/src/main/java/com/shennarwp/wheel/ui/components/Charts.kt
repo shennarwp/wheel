@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -38,6 +40,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.core.geo.Geodesic
 import com.shennarwp.wheel.core.model.ClusterDesign
@@ -79,6 +82,60 @@ private object ChartColors {
     val Line get() = if (ClusterStyle.isW220) ScreenColors.Blue else WheelColors.Route
 }
 
+/** The size of a unit of a chart on a tablet, in dp. */
+private const val LARGE_UNIT = 1.1f
+
+/** How much taller a chart is on a tablet, in units. */
+@Composable
+internal fun chartStretch(): Float = if (isLargeScreen()) 40f else 0f
+
+/**
+ * A drawing as wide as the page. On a phone it is [units] wide. On a tablet it gets more units instead of bigger ones,
+ * so that text and lines are about as large as on a phone.
+ */
+@Composable
+internal fun Chart(
+    height: Float,
+    description: String,
+    modifier: Modifier = Modifier,
+    units: Float = 350f,
+    face: Still? = null,
+    onDraw: InstrumentScope.() -> Unit,
+) {
+    val lettering = if (LocalOnScreen.current) Lettering.Screen else Lettering.Text
+    val isLarge = isLargeScreen()
+    val shape = if (isLarge) Modifier.height((height * LARGE_UNIT).dp) else Modifier.aspectRatio(units / height)
+    InstrumentCanvas(description, modifier.fillMaxWidth().then(shape), { chartUnit(size.width, isLarge, units) }, lettering, face = face, onDraw = onDraw)
+}
+
+/** The size of a unit in pixels, in a chart that is [width] pixels wide. */
+private fun Density.chartUnit(width: Float, isLarge: Boolean, units: Float = 350f): Float = if (isLarge) LARGE_UNIT.dp.toPx() else width / units
+
+/** The width of a chart in units. */
+internal val InstrumentScope.width: Float get() = draw.size.width / unit
+
+/** How much wider bars are in a wide chart. */
+private fun InstrumentScope.barScale(): Float = (width / 350f).coerceIn(1f, 1.5f)
+
+/** Reports where a chart is touched, in units, and how wide it is. */
+@Composable
+private fun Modifier.chartTouch(onTouch: (at: Offset, width: Float) -> Unit): Modifier {
+    val isLarge = isLargeScreen()
+    val currentOnTouch by rememberUpdatedState(onTouch)
+    fun PointerInputScope.touch(at: Offset) {
+        val unit = chartUnit(size.width.toFloat(), isLarge)
+        currentOnTouch(at / unit, size.width / unit)
+    }
+    return pointerInput(isLarge) {
+        detectTapGestures { touch(it) }
+    }.pointerInput(isLarge) {
+        detectHorizontalDragGestures { change, _ ->
+            change.consume()
+            touch(change.position)
+        }
+    }
+}
+
 /** A line over trip time in seconds, with a ruler of minutes below it. */
 @Composable
 fun TimeChart(
@@ -100,16 +157,18 @@ fun TimeChart(
     val maxY = (ceil(rawMax / step) * step).coerceAtLeast(minY + step)
     val maxX = points.maxOf { it.x }.coerceAtLeast(60.0)
     val minutes = maxX / 60.0
-    val majorMinutes = listOf(1, 5, 10, 15, 30, 60, 120, 240).firstOrNull { minutes / it <= 4.5 } ?: 480
+    val stretch = chartStretch()
+    val bottom = 116f + stretch
 
-    fun x(seconds: Double) = 36f + 308f * (seconds / maxX).toFloat()
+    fun InstrumentScope.x(seconds: Double) = 36f + (width - 42f) * (seconds / maxX).toFloat()
     // While replaying, only the cursor moves over the finished chart.
     val chart = Still(series, minY, maxY) {
-        fun y(value: Double) = 116f - 106f * ((value - minY) / (maxY - minY)).toFloat()
+        fun y(value: Double) = bottom - (106f + stretch) * ((value - minY) / (maxY - minY)).toFloat()
+        val majorMinutes = listOf(1, 5, 10, 15, 30, 60, 120, 240).firstOrNull { minutes / it <= 4.5 * barScale() } ?: 480
 
         for (index in 0..((maxY - minY) / step).roundToInt()) {
             val value = minY + index * step
-            draw.drawLine(ChartColors.Grid, Offset(36f * unit, y(value) * unit), Offset(344f * unit, y(value) * unit), unit)
+            draw.drawLine(ChartColors.Grid, Offset(36f * unit, y(value) * unit), Offset((width - 6f) * unit, y(value) * unit), unit)
             label(value.roundToInt().toString(), 28f, y(value) + 5f, 13f, color = ChartColors.Label, align = 1f)
         }
         val shaded = ClusterStyle.isW206 || ClusterStyle.isW220 || ClusterStyle.isModern
@@ -120,13 +179,13 @@ fun TimeChart(
             val tickX = x(index * tickSeconds)
             if (!shaded) draw.drawLine(
                 WheelColors.Ink,
-                Offset(tickX * unit, 116f * unit),
-                Offset(tickX * unit, (if (major) 125f else 121f) * unit),
+                Offset(tickX * unit, bottom * unit),
+                Offset(tickX * unit, (bottom + if (major) 9f else 5f) * unit),
                 (if (major) 2.5f else 1f) * unit,
             )
-            if (major && tickX < 326f) {
+            if (major && tickX < width - 24f) {
                 val text = if (index == 0) "0" else "${index / ticksPerMajor * majorMinutes} min"
-                label(text, tickX, 140f, 13f, color = ChartColors.Label)
+                label(text, tickX, bottom + 24f, 13f, color = ChartColors.Label)
             }
         }
         for (line in series) {
@@ -137,13 +196,13 @@ fun TimeChart(
                 val py = y(point.y) * unit
                 if (index == 0) path.moveTo(px, py) else path.lineTo(px, py)
             }
-            if (shaded) fillBelow(path, x(line.first().x), x(line.last().x), 116f)
+            if (shaded) fillBelow(path, x(line.first().x), x(line.last().x), bottom)
             draw.drawPath(path, ChartColors.Line, style = Stroke(2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
-    Instrument(350f, description, modifier.fillMaxWidth(), aspectRatio = 350f / 142f, face = chart) {
-        val cursor = cursorX()?.takeIf { it in 0.0..maxX }?.let(::x) ?: return@Instrument
-        draw.drawLine(ChartColors.Ink, Offset(cursor * unit, 10f * unit), Offset(cursor * unit, 116f * unit), 1.5f * unit)
+    Chart(142f + stretch, description, modifier, face = chart) {
+        val cursor = cursorX()?.takeIf { it in 0.0..maxX }?.let { x(it) } ?: return@Chart
+        draw.drawLine(ChartColors.Ink, Offset(cursor * unit, 10f * unit), Offset(cursor * unit, bottom * unit), 1.5f * unit)
     }
 }
 
@@ -158,14 +217,15 @@ fun EtaTrendChart(minutes: List<Double>, modifier: Modifier = Modifier) {
     val maxY = (ceil(rawMax / step) * step).coerceAtLeast(minY + step)
     val description = "Difference from the ETA over ${minutes.size} trips. Latest ${minutes.last().roundToInt()} minutes"
 
-    Instrument(350f, description, modifier.fillMaxWidth(), aspectRatio = 350f / 126f) {
-        fun x(index: Int) = 36f + 308f * index / minutes.lastIndex
-        fun y(value: Double) = 116f - 106f * ((value - minY) / (maxY - minY)).toFloat()
+    val stretch = chartStretch()
+    Chart(126f + stretch, description, modifier) {
+        fun x(index: Int) = 36f + (width - 42f) * index / minutes.lastIndex
+        fun y(value: Double) = 116f + stretch - (106f + stretch) * ((value - minY) / (maxY - minY)).toFloat()
 
         for (index in 0..((maxY - minY) / step).roundToInt()) {
             val value = minY + index * step
             val color = if (value.roundToInt() == 0) (if (ClusterStyle.isW220) Color(0xFF8FA3B0) else WheelColors.Ink) else ChartColors.Grid
-            draw.drawLine(color, Offset(36f * unit, y(value) * unit), Offset(344f * unit, y(value) * unit), unit)
+            draw.drawLine(color, Offset(36f * unit, y(value) * unit), Offset((width - 6f) * unit, y(value) * unit), unit)
             label(value.roundToInt().toString(), 28f, y(value) + 5f, 13f, color = ChartColors.Label, align = 1f)
         }
         val path = Path()
@@ -195,22 +255,14 @@ fun ValueChart(
     val minY = floor(all.min() / step) * step
     val maxY = (ceil(all.max() / step) * step).coerceAtLeast(minY + step)
     val decimals = if (step >= 1.0) 0 else if (step >= 0.1) 1 else 2
-    val currentOnSelect by rememberUpdatedState(onSelect)
     val left = 44f
-    val right = 340f
+    val stretch = chartStretch()
+    val bottom = 116f + stretch
 
-    fun x(index: Int) = if (values.size == 1) (left + right) / 2 else left + (right - left) * index / values.lastIndex
-
-    val touch = Modifier.pointerInput(values.size) {
-        detectTapGestures { currentOnSelect(nearest(it.x / size.width * 350f, left, right, values.size)) }
-    }.pointerInput(values.size) {
-        detectHorizontalDragGestures { change, _ ->
-            change.consume()
-            currentOnSelect(nearest(change.position.x / size.width * 350f, left, right, values.size))
-        }
-    }
-    Instrument(350f, description, modifier.fillMaxWidth().then(touch), aspectRatio = 350f / 146f) {
-        fun y(value: Double) = 116f - 106f * ((value - minY) / (maxY - minY)).toFloat()
+    Chart(146f + stretch, description, modifier.chartTouch { at, width -> onSelect(nearest(at.x, left, width - 10f, values.size)) }) {
+        val right = width - 10f
+        fun x(index: Int) = if (values.size == 1) (left + right) / 2 else left + (right - left) * index / values.lastIndex
+        fun y(value: Double) = bottom - (106f + stretch) * ((value - minY) / (maxY - minY)).toFloat()
 
         for (index in 0..((maxY - minY) / step).roundToInt()) {
             val value = minY + index * step
@@ -218,17 +270,17 @@ fun ValueChart(
             label(String.format(Locale.ROOT, "%.${decimals}f", value), 36f, y(value) + 5f, 13f, color = ChartColors.Label, align = 1f)
         }
         if (values.size == 1) {
-            label(firstLabel, x(0), 138f, 13f, color = ChartColors.Label)
+            label(firstLabel, x(0), bottom + 22f, 13f, color = ChartColors.Label)
         } else {
-            label(firstLabel, left, 138f, 13f, color = ChartColors.Label, align = 0f)
-            label(lastLabel, right, 138f, 13f, color = ChartColors.Label, align = 1f)
+            label(firstLabel, left, bottom + 22f, 13f, color = ChartColors.Label, align = 0f)
+            label(lastLabel, right, bottom + 22f, 13f, color = ChartColors.Label, align = 1f)
         }
         val path = Path()
         values.forEachIndexed { index, value ->
             if (index == 0) path.moveTo(x(index) * unit, y(value) * unit) else path.lineTo(x(index) * unit, y(value) * unit)
         }
         if (values.size > 1) {
-            if (ClusterStyle.isW206 || ClusterStyle.isW220 || ClusterStyle.isModern) fillBelow(path, x(0), x(values.lastIndex), 116f)
+            if (ClusterStyle.isW206 || ClusterStyle.isW220 || ClusterStyle.isModern) fillBelow(path, x(0), x(values.lastIndex), bottom)
             draw.drawPath(path, ChartColors.Line, style = Stroke(2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         if (average != null) {
@@ -244,7 +296,7 @@ fun ValueChart(
         if (values.size <= 30) values.forEachIndexed { index, value -> draw.drawCircle(ChartColors.Line, 3f * unit, Offset(x(index) * unit, y(value) * unit)) }
         val index = selected.coerceIn(values.indices)
         val point = Offset(x(index) * unit, y(values[index]) * unit)
-        draw.drawLine(ChartColors.Ink, Offset(point.x, 10f * unit), Offset(point.x, 116f * unit), unit)
+        draw.drawLine(ChartColors.Ink, Offset(point.x, 10f * unit), Offset(point.x, bottom * unit), unit)
         draw.drawCircle(ChartColors.Ink, 5.5f * unit, point)
         draw.drawCircle(ChartColors.Line, 3.5f * unit, point)
     }
@@ -264,29 +316,22 @@ internal fun TemperatureChart(consumption: TemperatureConsumption, selected: Int
     val minX = floor(degrees.min() / stepX) * stepX
     val maxX = (ceil(degrees.max() / stepX) * stepX).coerceAtLeast(minX + stepX)
     val left = 44f
-    val right = 334f
     val top = 10f
-    val bottom = 146f
+    val stretch = chartStretch()
+    val bottom = 146f + stretch
 
-    fun x(celsius: Double) = left + (right - left) * ((celsius - minX) / (maxX - minX)).toFloat()
+    fun x(celsius: Double, width: Float) = left + (width - 16f - left) * ((celsius - minX) / (maxX - minX)).toFloat()
     fun y(value: Double) = bottom - (bottom - top) * ((value - minY) / (maxY - minY)).toFloat()
-    val points = tanks.map { Offset(x(it.temperatureC), y(it.litersPer100Km)) }
+    fun points(width: Float) = tanks.map { Offset(x(it.temperatureC, width), y(it.litersPer100Km)) }
 
-    val currentPoints by rememberUpdatedState(points)
-    val currentOnSelect by rememberUpdatedState(onSelect)
-    fun choose(at: Offset, width: Int) =
-        currentOnSelect(currentPoints.indices.minBy { (currentPoints[it] - at * (350f / width)).getDistanceSquared() })
-
-    val touch = Modifier.pointerInput(Unit) {
-        detectTapGestures { choose(it, size.width) }
-    }.pointerInput(Unit) {
-        detectHorizontalDragGestures { change, _ ->
-            change.consume()
-            choose(change.position, size.width)
-        }
+    val touch = modifier.chartTouch { at, width ->
+        val points = points(width)
+        onSelect(points.indices.minBy { (points[it] - at).getDistanceSquared() })
     }
     val description = "Consumption by temperature, ${tanks.size} ${if (tanks.size == 1) "tank" else "tanks"} between ${degrees.min().roundToInt()} and ${degrees.max().roundToInt()} °C"
-    Instrument(350f, description, modifier.fillMaxWidth().then(touch), aspectRatio = 350f / 176f) {
+    Chart(176f + stretch, description, touch) {
+        val right = width - 16f
+        val points = points(width)
         for (index in 0..((maxY - minY) / stepY).roundToInt()) {
             val value = minY + index * stepY
             draw.drawLine(ChartColors.Grid, Offset(left * unit, y(value) * unit), Offset(right * unit, y(value) * unit), unit)
@@ -294,14 +339,14 @@ internal fun TemperatureChart(consumption: TemperatureConsumption, selected: Int
         }
         for (index in 0..((maxX - minX) / stepX).roundToInt()) {
             val value = minX + index * stepX
-            label("${value.roundToInt()}°", x(value), 168f, 13f, color = ChartColors.Label)
+            label("${value.roundToInt()}°", x(value, width), bottom + 22f, 13f, color = ChartColors.Label)
         }
         consumption.trend?.let { trend ->
             draw.clipRect(left * unit, top * unit, right * unit, bottom * unit) {
                 drawLine(
                     ChartColors.Label,
-                    Offset(x(degrees.min()) * unit, y(trend.litersAt(degrees.min())) * unit),
-                    Offset(x(degrees.max()) * unit, y(trend.litersAt(degrees.max())) * unit),
+                    Offset(x(degrees.min(), width) * unit, y(trend.litersAt(degrees.min())) * unit),
+                    Offset(x(degrees.max(), width) * unit, y(trend.litersAt(degrees.max())) * unit),
                     1.5f * unit,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f * unit, 4f * unit)),
                 )
@@ -324,39 +369,32 @@ internal object SpendingColors {
 /** What each of the [months] cost, fuel below everything else. Tap or drag to choose the [selected] one. */
 @Composable
 internal fun SpendingChart(months: List<MonthSpending>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val currentOnSelect by rememberUpdatedState(onSelect)
     val highest = months.maxOf { it.fuel + it.other.coerceAtLeast(0.0) }.coerceAtLeast(4.0)
     val step = niceStep(highest, 3)
     val top = ceil(highest / step) * step
     val description = "Costs of the last ${months.size} months. The most in one month is ${months.maxOf { it.total }.roundToInt()}"
-    val touch = Modifier.pointerInput(months.size) {
-        detectTapGestures { currentOnSelect(nearest(it.x / size.width * 350f, 60f, 338f, months.size)) }
-    }.pointerInput(months.size) {
-        detectHorizontalDragGestures { change, _ ->
-            change.consume()
-            currentOnSelect(nearest(change.position.x / size.width * 350f, 60f, 338f, months.size))
-        }
-    }
-    Instrument(350f, description, modifier.fillMaxWidth().then(touch), aspectRatio = 350f / 150f) {
-        fun y(value: Double) = 118f - 105.6f * (value / top).toFloat()
+    val stretch = chartStretch()
+    Chart(150f + stretch, description, modifier.chartTouch { at, width -> onSelect(nearest(at.x, 60f, width - 12f, months.size)) }) {
+        fun y(value: Double) = 118f + stretch - (105.6f + stretch) * (value / top).toFloat()
         for (index in 0..(top / step).roundToInt()) {
             val value = index * step
-            draw.drawLine(ChartColors.Grid, Offset(46f * unit, y(value) * unit), Offset(350f * unit, y(value) * unit), unit)
+            draw.drawLine(ChartColors.Grid, Offset(46f * unit, y(value) * unit), Offset(width * unit, y(value) * unit), unit)
             label(value.roundToInt().toString(), 40f, y(value) + 5f, 13f, color = ChartColors.Label, align = 1f)
         }
-        val gap = 278f / (months.size - 1).coerceAtLeast(1)
+        val gap = (width - 72f) / (months.size - 1).coerceAtLeast(1)
+        val barWidth = 14f * barScale()
         months.forEachIndexed { index, month ->
             val center = 60f + index * gap
             val isSelected = index == selected
             val alpha = if (isSelected) 1f else 0.6f
             fun part(from: Double, to: Double, color: Color) {
                 if (to <= from) return
-                draw.drawRect(color.copy(alpha = color.alpha * alpha), Offset((center - 7f) * unit, y(to) * unit), Size(14f * unit, (y(from) - y(to)) * unit))
+                draw.drawRect(color.copy(alpha = color.alpha * alpha), Offset((center - barWidth / 2) * unit, y(to) * unit), Size(barWidth * unit, (y(from) - y(to)) * unit))
             }
             part(0.0, month.fuel, SpendingColors.Fuel)
             part(month.fuel, month.fuel + month.other, SpendingColors.Other)
             val name = months[index].month.month.getDisplayName(TextStyle.NARROW, Locale.ENGLISH)
-            label(name, center, 140f, 14f, bold = isSelected, color = if (isSelected) ChartColors.Ink else ChartColors.Label)
+            label(name, center, 140f + stretch, 14f, bold = isSelected, color = if (isSelected) ChartColors.Ink else ChartColors.Label)
         }
     }
 }
@@ -390,11 +428,11 @@ private fun InstrumentScope.fillBelow(line: Path, from: Float, to: Float, base: 
 /** One bar of a chart. The leading one stands out. [gap] is the distance to the next one, from middle to middle. */
 private fun InstrumentScope.chartBar(center: Float, top: Float, bottom: Float, leads: Boolean, gap: Float) {
     if (ClusterStyle.isModern) {
-        val width = minOf(24f, gap * 0.62f)
+        val width = minOf(24f * barScale(), gap * 0.62f)
         if (bottom > top) roundBar(center, top, bottom, width, if (leads) WheelColors.Accent else ModernColors.Bar)
         return
     }
-    val width = if (ClusterStyle.isW206) 14f else if (ClusterStyle.isW220) minOf(18f, gap * 0.7f) else 12f
+    val width = if (ClusterStyle.isW220) minOf(18f * barScale(), gap * 0.7f) else (if (ClusterStyle.isW206) 14f else 12f) * barScale()
     val brush = when {
         ClusterStyle.isW220 -> SolidColor(if (leads) ScreenColors.Gold else ScreenColors.Blue)
         ClusterStyle.isW206 -> barBrush(leads, top * unit, bottom * unit)
@@ -569,20 +607,22 @@ fun WeekdayChart(tripsByWeekday: List<Int>, modifier: Modifier = Modifier) {
     val max = tripsByWeekday.max()
     val busiest = if (max > 0) tripsByWeekday.indexOf(max) else -1
     val description = if (max > 0) "Trips by weekday. ${weekdays[busiest]} leads with $max" else "Trips by weekday. No trips"
-    Instrument(350f, description, modifier.fillMaxWidth(), aspectRatio = 350f / 150f) {
+    val stretch = chartStretch()
+    Chart(150f + stretch, description, modifier) {
         val top = max.coerceAtLeast(4)
-        fun y(count: Int) = 118f - 105.6f * count / top
+        val gap = (width - 74f) / 6
+        fun y(count: Int) = 118f + stretch - (105.6f + stretch) * count / top
         val step = niceStep(top.toDouble(), 3).toInt()
         for (value in 0..top step step) {
-            draw.drawLine(ChartColors.Grid, Offset(26f * unit, y(value) * unit), Offset(350f * unit, y(value) * unit), unit)
+            draw.drawLine(ChartColors.Grid, Offset(26f * unit, y(value) * unit), Offset(width * unit, y(value) * unit), unit)
             label(value.toString(), 18f, y(value) + 5f, 13f, color = ChartColors.Label, align = 1f)
         }
         tripsByWeekday.forEachIndexed { index, count ->
-            val center = 50f + index * 46f
+            val center = 50f + index * gap
             val leads = index == busiest
-            chartBar(center, y(count), 118f, leads, gap = 46f)
-            label(weekdays[index], center, 140f, 14f, bold = leads, color = if (leads) ChartColors.Ink else ChartColors.Label)
-            if (leads) label(count.toString(), center + if (ClusterStyle.isModern) 17f else 12f, y(count) + 12f, 15f, bold = true, align = 0f)
+            chartBar(center, y(count), 118f + stretch, leads, gap)
+            label(weekdays[index], center, 140f + stretch, 14f, bold = leads, color = if (leads) ChartColors.Ink else ChartColors.Label)
+            if (leads) label(count.toString(), center + (if (ClusterStyle.isModern) 17f else 12f) * barScale(), y(count) + 12f, 15f, bold = true, align = 0f)
         }
     }
 }
@@ -596,20 +636,22 @@ fun MonthChart(metersByMonth: List<Double>, modifier: Modifier = Modifier, first
     val km = metersByMonth.map { it / 1_000.0 }
     val busiest = km.indices.maxByOrNull { km[it] }?.takeIf { km[it] > 0.0 }
     val description = "$title." + busiest?.let { " ${months[it]} leads with ${km[it].roundToInt()} km" }.orEmpty()
-    Instrument(350f, description, modifier.fillMaxWidth(), aspectRatio = 350f / 150f) {
+    val stretch = chartStretch()
+    Chart(150f + stretch, description, modifier) {
+        val gap = (width - 64f) / 11
         val step = niceStep(km.max().coerceAtLeast(4.0), 3)
         val top = ceil(km.max().coerceAtLeast(4.0) / step) * step
-        fun y(value: Double) = 118f - 105.6f * (value / top).toFloat()
+        fun y(value: Double) = 118f + stretch - (105.6f + stretch) * (value / top).toFloat()
         for (index in 0..(top / step).roundToInt()) {
             val value = index * step
-            draw.drawLine(ChartColors.Grid, Offset(38f * unit, y(value) * unit), Offset(350f * unit, y(value) * unit), unit)
+            draw.drawLine(ChartColors.Grid, Offset(38f * unit, y(value) * unit), Offset(width * unit, y(value) * unit), unit)
             label(value.roundToInt().toString(), 32f, y(value) + 5f, 13f, color = ChartColors.Label, align = 1f)
         }
         km.forEachIndexed { index, value ->
-            val center = 52f + index * 26f
+            val center = 52f + index * gap
             val leads = index == busiest
-            chartBar(center, y(value), 118f, leads, gap = 26f)
-            label(months[index].take(1), center, 140f, 14f, bold = leads, color = if (leads) ChartColors.Ink else ChartColors.Label)
+            chartBar(center, y(value), 118f + stretch, leads, gap)
+            label(months[index].take(1), center, 140f + stretch, 14f, bold = leads, color = if (leads) ChartColors.Ink else ChartColors.Label)
         }
     }
 }
@@ -652,21 +694,22 @@ private val ScreenHeatLevels = listOf(
 @Composable
 fun WeekdayHourGrid(trips: List<List<Int>>, modifier: Modifier = Modifier) {
     val max = trips.maxOf { it.max() }
-    Instrument(350f, "Trips by weekday and start hour", modifier.fillMaxWidth(), aspectRatio = 350f / 154f) {
+    Chart(154f, "Trips by weekday and start hour", modifier) {
+        val gap = (width - 38f) / 24
         trips.forEachIndexed { day, hours ->
             label(weekdays[day], 0f, 12f + day * 18f, 13f, color = ChartColors.Label, align = 0f)
             hours.forEachIndexed { hour, count ->
                 val level = if (count == 0) 0 else ceil(count * 5.0 / max).toInt()
                 draw.drawRoundRect(
                     heatLevels[level],
-                    Offset((38f + hour * 13f) * unit, day * 18f * unit),
-                    Size(11f * unit, 15f * unit),
+                    Offset((38f + hour * gap) * unit, day * 18f * unit),
+                    Size((gap - 2f) * unit, 15f * unit),
                     CornerRadius((if (ClusterStyle.isModern) 3f else 1.5f) * unit),
                 )
             }
         }
         for (hour in 0 until 24 step 3) {
-            val x = 43.5f + hour * 13f
+            val x = 37f + (hour + 0.5f) * gap
             val major = hour % 6 == 0
             if (!ClusterStyle.isW206 && !ClusterStyle.isW220 && !ClusterStyle.isModern) draw.drawLine(
                 WheelColors.Ink,

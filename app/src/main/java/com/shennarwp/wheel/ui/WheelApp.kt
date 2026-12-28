@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -67,6 +68,7 @@ import com.shennarwp.wheel.ui.components.TabKey
 import com.shennarwp.wheel.ui.components.TripHighlight
 import com.shennarwp.wheel.ui.components.chromeBar
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.well
 import com.shennarwp.wheel.ui.components.woodConsole
@@ -74,18 +76,18 @@ import com.shennarwp.wheel.ui.components.woodRail
 import com.shennarwp.wheel.ui.screens.AllTripsScreen
 import com.shennarwp.wheel.ui.screens.AutomaticRecordingScreen
 import com.shennarwp.wheel.ui.screens.BackupScreen
-import com.shennarwp.wheel.ui.screens.DashboardScreen
 import com.shennarwp.wheel.ui.screens.CostScreen
 import com.shennarwp.wheel.ui.screens.CostsScreen
+import com.shennarwp.wheel.ui.screens.DashboardScreen
 import com.shennarwp.wheel.ui.screens.FuelLogScreen
 import com.shennarwp.wheel.ui.screens.FuelStatsScreen
-import com.shennarwp.wheel.ui.screens.ReminderScreen
-import com.shennarwp.wheel.ui.screens.RemindersScreen
 import com.shennarwp.wheel.ui.screens.FuelingScreen
 import com.shennarwp.wheel.ui.screens.GpsScreen
 import com.shennarwp.wheel.ui.screens.ParkedCarScreen
 import com.shennarwp.wheel.ui.screens.PlacesScreen
 import com.shennarwp.wheel.ui.screens.RecordingScreen
+import com.shennarwp.wheel.ui.screens.ReminderScreen
+import com.shennarwp.wheel.ui.screens.RemindersScreen
 import com.shennarwp.wheel.ui.screens.RestoreScreen
 import com.shennarwp.wheel.ui.screens.SettingsScreen
 import com.shennarwp.wheel.ui.screens.SetupCheckScreen
@@ -221,7 +223,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
     val startFromShortcut = remember { initialAction == "start" && !isViewer }
 
     val showTabs = bottomDestinations.any { it.route == currentRoute }
-    val landscape = isLandscape()
+    val hasRail = isLandscape() && !hasCentredTabs()
 
     if (initialAction == WheelActivity.ACTION_TRIPS || initialAction == WheelActivity.ACTION_REMINDERS) {
         var isDone by rememberSaveable { mutableStateOf(false) }
@@ -259,14 +261,14 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                 // Held sideways, the camera cutout and the navigation buttons can be at the sides.
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         ) {
-            if (showTabs && landscape) TabRail(currentRoute, onSelect = { navController.openTab(it) })
+            if (showTabs && hasRail) TabRail(currentRoute, onSelect = { navController.openTab(it) })
             Scaffold(
                 modifier = Modifier.weight(1f),
                 containerColor = Color.Transparent,
                 contentColor = WheelColors.Ink,
                 contentWindowInsets = WindowInsets(0),
                 bottomBar = {
-                    val hasTabs = showTabs && !landscape
+                    val hasTabs = showTabs && !hasRail
                     Column {
                         deletion?.let { change ->
                             DeletionNotice(
@@ -527,6 +529,13 @@ private fun DeletionNotice(change: Long, onUndo: () -> Unit, onTimeout: () -> Un
     NoticeBar("Trip deleted", "Undo", WheelIcons.Undo, onUndo, modifier.padding(horizontal = 20.dp, vertical = if (isLandscape()) 3.dp else 8.dp))
 }
 
+/** Whether the tabs are a row in the middle of the bottom. The keys of the W201 and W204 designs belong side by side, and a tablet has the height for it. */
+@Composable
+private fun hasCentredTabs(): Boolean = isLandscape() && isLargeScreen() && (ClusterStyle.isW201 || ClusterStyle.isW204)
+
+/** The width of a key in a centred row. */
+private val CentredTabWidth = 112.dp
+
 @Composable
 private fun BottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
     if (ClusterStyle.isW220) {
@@ -567,17 +576,23 @@ private fun BottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
     }
     if (ClusterStyle.isW204) {
         KeyTray(Modifier.navigationBarsPadding().padding(top = 6.dp, bottom = 10.dp).fillMaxWidth().selectableGroup()) {
-            bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).height(68.dp)) }
+            // The bar itself goes from edge to edge.
+            val isCentred = hasCentredTabs()
+            if (isCentred) Spacer(Modifier.weight(1f))
+            bottomDestinations.forEach { Tab(it, currentRoute, onSelect, (if (isCentred) Modifier.width(CentredTabWidth) else Modifier.weight(1f)).height(68.dp)) }
+            if (isCentred) Spacer(Modifier.weight(1f))
         }
         return
     }
     Box(
         Modifier
+            .fillMaxWidth()
             .background(WheelColors.Background)
             .navigationBarsPadding()
             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        KeyTray(Modifier.fillMaxWidth().selectableGroup()) {
+        KeyTray((if (hasCentredTabs()) Modifier.width(CentredTabWidth * bottomDestinations.size) else Modifier.fillMaxWidth()).selectableGroup()) {
             bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).height(64.dp)) }
         }
     }

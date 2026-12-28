@@ -45,9 +45,9 @@ import kotlinx.coroutines.launch
 
 /** How many rows of a [MonthList] are next to each other. */
 @Composable
-internal fun monthListColumns(): Int = if (isLandscape()) 2 else 1
+internal fun monthListColumns(): Int = if (isLandscape() || isLargeScreen()) 2 else 1
 
-/** A long list of rows below their months, in two columns if held sideways. In the W220 design, one that is not [isEmpty] is on a screen. */
+/** A long list of rows below their months, in two columns if held sideways or on a tablet. In the W220 design, one that is not [isEmpty] is on a screen. */
 @Composable
 internal fun ColumnScope.MonthList(state: LazyGridState, isEmpty: Boolean, content: LazyGridScope.() -> Unit) {
     val list = @Composable {

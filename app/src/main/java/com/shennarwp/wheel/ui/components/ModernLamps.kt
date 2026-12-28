@@ -30,7 +30,7 @@ internal fun ModernLamps(
                 TellTaleLight.Red -> ModernColors.RedLamp
                 TellTaleLight.Amber -> ModernColors.YellowLamp
                 TellTaleLight.Green -> ModernColors.GreenLamp
-                TellTaleLight.Neutral -> ModernColors.PlainLamp
+                TellTaleLight.Neutral, TellTaleLight.White -> ModernColors.PlainLamp
             }
             val shape = if (raised) Modifier.shadow(2.dp, CircleShape) else Modifier
             TellTaleKey(tellTale, index, labels, shape.size(44.dp).background(spot, CircleShape), labelGap = 6.dp) {

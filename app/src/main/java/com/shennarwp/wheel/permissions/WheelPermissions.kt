@@ -44,11 +44,11 @@ object WheelPermissions {
         return powerManager.isIgnoringBatteryOptimizations(context.packageName)
     }
 
+    fun missingLocationPermissions(context: Context): List<String> =
+        if (hasForegroundLocation(context)) emptyList() else listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
     fun missingForegroundPermissions(context: Context): List<String> = buildList {
-        if (!hasForegroundLocation(context)) {
-            add(Manifest.permission.ACCESS_FINE_LOCATION)
-            add(Manifest.permission.ACCESS_COARSE_LOCATION)
-        }
+        addAll(missingLocationPermissions(context))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission(context)) {
             add(Manifest.permission.POST_NOTIFICATIONS)
         }

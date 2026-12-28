@@ -53,10 +53,11 @@ import com.shennarwp.wheel.ui.components.SearchBar
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SwipeKeys
 import com.shennarwp.wheel.ui.components.TripRow
-import com.shennarwp.wheel.ui.components.WheelSheet
+import com.shennarwp.wheel.ui.components.WheelPopup
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.hasNarrowColumns
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.monthListColumns
 import com.shennarwp.wheel.ui.components.rowBackground
 import com.shennarwp.wheel.ui.formatCount
@@ -365,7 +366,7 @@ private fun MonthSheet(tripCounts: Map<YearMonth, Int>, current: YearMonth, onSe
     var year by rememberSaveable { mutableIntStateOf(current.year) }
     val earlier = years.lastOrNull { it < year }
     val later = years.firstOrNull { it > year }
-    WheelSheet("Go to month", onDismiss) {
+    WheelPopup("Go to month", onDismiss) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             IconKeyTray {
                 IconKey(WheelIcons.ChevronBack, "Earlier year", { earlier?.let { year = it } }, enabled = earlier != null)
@@ -379,7 +380,7 @@ private fun MonthSheet(tripCounts: Map<YearMonth, Int>, current: YearMonth, onSe
             }
         }
         Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(10.dp)) {
-            Month.entries.chunked(if (isLandscape()) 6 else 4).forEach { row ->
+            Month.entries.chunked(if (isLandscape() && !isLargeScreen()) 6 else 4).forEach { row ->
                 KeyTray(Modifier.fillMaxWidth()) {
                     row.forEach { name ->
                         val month = YearMonth.of(year, name)

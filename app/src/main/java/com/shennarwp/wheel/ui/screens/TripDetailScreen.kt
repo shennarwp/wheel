@@ -15,16 +15,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -34,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -48,6 +52,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -55,6 +62,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.model.LatLng
@@ -94,7 +102,9 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LocalIsViewer
+import com.shennarwp.wheel.ui.components.LocalMapSpace
 import com.shennarwp.wheel.ui.components.MapCamera
+import com.shennarwp.wheel.ui.components.MapSpace
 import com.shennarwp.wheel.ui.components.MapSpeedometer
 import com.shennarwp.wheel.ui.components.MapWeather
 import com.shennarwp.wheel.ui.components.ReplayBar
@@ -121,6 +131,7 @@ import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.elevationChartSeries
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.mutedInk
 import com.shennarwp.wheel.ui.components.onSurface
 import com.shennarwp.wheel.ui.components.pageBackground
@@ -375,9 +386,13 @@ internal fun TripDetailContent(
 
     val scrollState = rememberScrollState()
     val hasHero = ClusterStyle.isW206 && !isLandscape()
+    val isLarge = isLargeScreen()
+    val heroHeight = if (isLarge) 460.dp else 300.dp
+    // Sideways on a tablet, the map and the replay stay in place, beside the speeds.
+    val holdsMap = isLarge && isLandscape()
     // Over a hero map, the title moves to the header just before it slides under the keys.
-    val titleHeight = with(LocalDensity.current) { (if (hasHero) HeroHeight - 100.dp else 60.dp).roundToPx() }
-    val titleHidden by remember(titleHeight) { derivedStateOf { scrollState.value > titleHeight } }
+    val titleHeight = with(LocalDensity.current) { (if (hasHero) heroHeight - 100.dp else 60.dp).roundToPx() }
+    val titleHidden by remember(titleHeight, holdsMap) { derivedStateOf { !holdsMap && scrollState.value > titleHeight } }
 
     var mapExpanded by rememberSaveable { mutableStateOf(false) }
     val fastest = remember(trip.segments) { StatsCalculator.fastestPoint(trip.segments)?.let { LatLng(it.lat, it.lng) } }
@@ -428,15 +443,22 @@ internal fun TripDetailContent(
         }
     }
 
+    val speedPanel = @Composable { SpeedPanel(stats) { frame()?.speedKmh } }
+
     WheelPage(
         scrollState = scrollState,
+        holdsContent = holdsMap,
         hero = if (hasHero) {
-            { map(Modifier.fillMaxWidth().height(HeroHeight).photoFade(), PaddingValues(start = 12.dp, end = 12.dp, top = 84.dp, bottom = 26.dp), null) }
+            { map(Modifier.fillMaxWidth().height(heroHeight).photoFade(), PaddingValues(start = 12.dp, end = 12.dp, top = 84.dp, bottom = 26.dp), null) }
         } else {
             null
         },
         coversHero = titleHidden,
         second = {
+            if (holdsMap) {
+                speedPanel()
+                if (trip.notes.isNotBlank()) Text(trip.notes, Modifier.padding(top = 12.dp))
+            }
             Section("Speed, km/h", Modifier.padding(top = 12.dp, bottom = 4.dp), titleOnCard = true) {
                 TimeChart(speedSeries, "Speed over trip time", fixedMinY = 0.0, cursorX = { frame()?.realSeconds })
             }
@@ -495,7 +517,7 @@ internal fun TripDetailContent(
             }
             DistanceDrums(stats.distanceMeters, digits = 4, size = DrumSize.Medium)
         }
-        if (trip.notes.isNotBlank()) Text(trip.notes, Modifier.padding(top = 8.dp))
+        if (trip.notes.isNotBlank() && !holdsMap) Text(trip.notes, Modifier.padding(top = 8.dp))
         message?.let {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Caption(it, Modifier.weight(1f), WheelColors.Ink)
@@ -504,17 +526,18 @@ internal fun TripDetailContent(
         }
 
         if (ClusterStyle.isW220) {
-            Column(Modifier.padding(top = 14.dp).wide().fillMaxWidth().bezel()) {
-                map(Modifier.fillMaxWidth().height(180.dp).clip(FrameScreenShape), PaddingValues(), null)
+            Column(Modifier.then(if (holdsMap) Modifier.weight(1f) else Modifier).padding(top = 14.dp).wide().fillMaxWidth().bezel()) {
+                map(Modifier.fillMaxWidth().then(if (holdsMap) Modifier.weight(1f) else Modifier.height(if (isLarge) 420.dp else 180.dp)).clip(FrameScreenShape), PaddingValues(), null)
                 replayControls()
             }
         } else if (!hasHero) {
             val mapShape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
             map(
                 Modifier
+                    .then(if (holdsMap) Modifier.weight(1f) else Modifier)
                     .padding(top = 12.dp)
                     .fillMaxWidth()
-                    .height(188.dp)
+                    .then(if (holdsMap) Modifier else Modifier.height(if (isLarge) 420.dp else 188.dp))
                     .clip(mapShape)
                     .border(1.dp, WheelColors.Divider, mapShape),
                 PaddingValues(),
@@ -522,39 +545,7 @@ internal fun TripDetailContent(
             )
         }
         if (!ClusterStyle.isW220) replayControls()
-        val dialPanel = when {
-            ClusterStyle.isModern -> Modifier.padding(top = 12.dp).card().padding(horizontal = 14.dp, vertical = 10.dp)
-            ClusterStyle.isW220 -> Modifier.padding(top = 14.dp).wide().blackPanel().padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)
-            else -> Modifier.padding(top = 16.dp)
-        }
-        Row(
-            dialPanel,
-            horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ReplayingDial(stats, { frame()?.speedKmh }, Modifier.weight(1f))
-            // The colours of the needles. The W201 design shows them on the dial alone.
-            val (averageInk, maximumInk) = when (ClusterStyle.design) {
-                ClusterDesign.W201 -> null to null
-                ClusterDesign.W204 -> WheelColors.Ink to WheelColors.Accent
-                ClusterDesign.W206 -> WheelColors.Yellow to WheelColors.Green
-                ClusterDesign.W220 -> Color(0xFFEDE6DA) to WheelColors.Accent
-                ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> WheelColors.Accent to ModernColors.Second
-            }
-            // Speeds of three digits stay on one line at a width of 360 dp.
-            val figuresWeight = when {
-                ClusterStyle.isW201 -> 1f
-                ClusterStyle.isW206 -> 1.35f
-                ClusterStyle.isModern -> 1.65f
-                else -> 1.2f
-            }
-            Column(Modifier.weight(figuresWeight)) {
-                ValueRow("Average", formatSpeed(stats.avgSpeedKmh), marker = averageInk)
-                ValueRow("Maximum", formatSpeed(stats.maxSpeedKmh), marker = maximumInk)
-                ValueRow("Climb", "${stats.elevationGainMeters.toInt()} m")
-                ValueRow("Descent", "${stats.elevationLossMeters.toInt()} m", divider = false)
-            }
-        }
+        if (!holdsMap) speedPanel()
     }
 
     editingPlace?.let { place ->
@@ -577,6 +568,7 @@ internal fun TripDetailContent(
             ExpandedMap(
                 title = tripTitle(trip),
                 onBack = { mapExpanded = false },
+                startCorner = if (totalReplaySeconds > 0.0) LargeSpeedometer + 12.dp else 0.dp,
                 map = { modifier ->
                     Box(modifier) {
                         map(Modifier.matchParentSize(), PaddingValues(), Modifier.padding(end = 16.dp, bottom = 16.dp))
@@ -587,8 +579,8 @@ internal fun TripDetailContent(
                                     .align(Alignment.BottomStart)
                                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
                                     // Above the logo of the map, which has to stay visible.
-                                    .padding(start = 12.dp, bottom = 30.dp)
-                                    .size(if (isLandscape()) 116.dp else 132.dp),
+                                    .padding(start = 12.dp, bottom = LocalMapSpace.current?.cornerBottom?.plus(24.dp) ?: 30.dp)
+                                    .size(if (isLarge) LargeSpeedometer else if (isLandscape()) 116.dp else 132.dp),
                             )
                         }
                     }
@@ -659,8 +651,6 @@ internal fun TripDetailContent(
     }
 }
 
-private val HeroHeight = 300.dp
-
 /** How long the map for the picture of a trip may take. */
 private const val MAP_PATIENCE_MS = 12_000L
 
@@ -702,6 +692,44 @@ private fun SharedPicture(trip: Trip, onShare: (Bitmap) -> Unit) {
     }
 }
 
+/** The speeds of the trip on a dial, which follows a replay, and the most important figures beside it. */
+@Composable
+private fun SpeedPanel(stats: TripStats, replayKmh: () -> Double?) {
+    val dialPanel = when {
+        ClusterStyle.isModern -> Modifier.padding(top = 12.dp).card().padding(horizontal = 14.dp, vertical = 10.dp)
+        ClusterStyle.isW220 -> Modifier.padding(top = 14.dp).wide().blackPanel().padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)
+        else -> Modifier.padding(top = 16.dp)
+    }
+    Row(
+        dialPanel,
+        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ReplayingDial(stats, replayKmh, Modifier.weight(1f))
+        // The colours of the needles. The W201 design shows them on the dial alone.
+        val (averageInk, maximumInk) = when (ClusterStyle.design) {
+            ClusterDesign.W201 -> null to null
+            ClusterDesign.W204 -> WheelColors.Ink to WheelColors.Accent
+            ClusterDesign.W206 -> WheelColors.Yellow to WheelColors.Green
+            ClusterDesign.W220 -> Color(0xFFEDE6DA) to WheelColors.Accent
+            ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> WheelColors.Accent to ModernColors.Second
+        }
+        // Speeds of three digits stay on one line at a width of 360 dp.
+        val figuresWeight = when {
+            ClusterStyle.isW201 -> 1f
+            ClusterStyle.isW206 -> 1.35f
+            ClusterStyle.isModern -> 1.65f
+            else -> 1.2f
+        }
+        Column(Modifier.weight(figuresWeight)) {
+            ValueRow("Average", formatSpeed(stats.avgSpeedKmh), marker = averageInk)
+            ValueRow("Maximum", formatSpeed(stats.maxSpeedKmh), marker = maximumInk)
+            ValueRow("Climb", "${stats.elevationGainMeters.toInt()} m")
+            ValueRow("Descent", "${stats.elevationLossMeters.toInt()} m", divider = false)
+        }
+    }
+}
+
 @Composable
 private fun ReplayingDial(stats: TripStats, replayKmh: () -> Double?, modifier: Modifier) =
     TripSpeedDial(stats.avgSpeedKmh, stats.maxSpeedKmh, replayKmh(), modifier)
@@ -717,7 +745,12 @@ private fun ReplayingSpeedometer(frame: () -> ReplayFrame?, modifier: Modifier) 
 @Composable
 private fun ReplayTime(seconds: () -> Double, color: Color = mutedInk()) = Caption(formatDuration(seconds()), color = color)
 
-/** A map on the whole screen, with the [controls] below it, or beside it in landscape. */
+private val LargeSpeedometer = 200.dp
+
+/**
+ * A map on the whole screen, with the [controls] below it, or beside it in landscape. On a tablet, the title and the controls
+ * are on panels over the map, and [startCorner] is the width of what the map has in its lower left corner.
+ */
 @Composable
 internal fun ExpandedMap(
     title: String,
@@ -725,8 +758,11 @@ internal fun ExpandedMap(
     map: @Composable (Modifier) -> Unit,
     controls: @Composable () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
+    startCorner: Dp = 0.dp,
 ) {
-    if (isLandscape()) {
+    if (isLargeScreen()) {
+        LargeExpandedMap(title, onBack, map, controls, trailing, startCorner)
+    } else if (isLandscape()) {
         Row(Modifier.fillMaxSize().pageBackground()) {
             map(Modifier.weight(1.5f).fillMaxHeight())
             Column(
@@ -748,6 +784,69 @@ internal fun ExpandedMap(
             Box(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) { controls() }
         }
     }
+}
+
+@Composable
+private fun LargeExpandedMap(
+    title: String,
+    onBack: () -> Unit,
+    map: @Composable (Modifier) -> Unit,
+    controls: @Composable () -> Unit,
+    trailing: (@Composable () -> Unit)?,
+    startCorner: Dp,
+) {
+    var titleHeight by remember { mutableStateOf(0.dp) }
+    var controlsHeight by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+    // Whether the panel with the controls leaves the lower corners free.
+    val hasCorners = LocalConfiguration.current.screenWidthDp.dp >= ControlsWidth + (LargeSpeedometer + 40.dp) * 2
+    val barHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val space = MapSpace(
+        free = PaddingValues(
+            start = if (hasCorners) startCorner else 0.dp,
+            top = titleHeight,
+            end = if (hasCorners) 80.dp else 0.dp,
+            bottom = controlsHeight,
+        ),
+        cornerBottom = if (hasCorners) barHeight else controlsHeight,
+    )
+    Box(Modifier.fillMaxSize().pageBackground()) {
+        // The map shows its whole route once, so it has to know its space from the start.
+        if (titleHeight > 0.dp && controlsHeight > 0.dp) {
+            CompositionLocalProvider(LocalMapSpace provides space) { map(Modifier.matchParentSize()) }
+        }
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .onSizeChanged { titleHeight = with(density) { it.height.toDp() } }
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                .padding(start = 16.dp, top = 8.dp)
+                .widthIn(max = 440.dp)
+                .mapPanel()
+                .padding(8.dp),
+        ) { BackHeader(title, onBack, trailing) }
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .onSizeChanged { controlsHeight = with(density) { it.height.toDp() } }
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .padding(16.dp)
+                .widthIn(max = ControlsWidth)
+                .fillMaxWidth()
+                .mapPanel()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+        ) { controls() }
+    }
+}
+
+private val ControlsWidth = 720.dp
+
+/** A panel over a map, which gets no touches from it. */
+@Composable
+private fun Modifier.mapPanel(): Modifier {
+    val shape = RoundedCornerShape(if (ClusterStyle.isModern) 24.dp else 16.dp)
+    return clip(shape).pageBackground().border(1.dp, WheelColors.PanelBorder, shape).pointerInput(Unit) {}
 }
 
 @Composable

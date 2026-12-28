@@ -6,6 +6,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -37,11 +39,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
@@ -84,6 +90,11 @@ import com.shennarwp.wheel.ui.theme.WheelType
 @Composable
 @ReadOnlyComposable
 fun isLandscape(): Boolean = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+/** True on a tablet, held either way. */
+@Composable
+@ReadOnlyComposable
+fun isLargeScreen(): Boolean = LocalConfiguration.current.smallestScreenWidthDp >= 600
 
 /** Whether the two columns of a sideways page are narrower than an upright page. */
 @Composable
@@ -137,6 +148,7 @@ internal fun Modifier.raised(distance: Dp) = layout { measurable, constraints ->
  * Both columns scroll together. The content scrolls unless [scrolls] is false, in which case it has to fit the space it is given.
  * A [hero] is a picture at the very top of an upright page that scrolls along. The header floats over it, and gets a
  * background once [coversHero] is true.
+ * With [holdsContent], the content of a sideways page stays in place and gets the full height, and only [second] scrolls.
  */
 @Composable
 fun WheelPage(
@@ -147,6 +159,7 @@ fun WheelPage(
     scrolls: Boolean = true,
     hero: (@Composable () -> Unit)? = null,
     coversHero: Boolean = false,
+    holdsContent: Boolean = false,
     second: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -156,6 +169,7 @@ fun WheelPage(
 
     fun Modifier.scrolling(column: Int = 0) = when {
         !scrolls -> this
+        twoColumns && holdsContent -> if (column == 0) padding(bottom = 8.dp) else verticalScroll(scrollState).padding(bottom = 20.dp)
         twoColumns -> scrollsWith(columns, column).padding(bottom = 20.dp)
         else -> verticalScroll(scrollState).padding(bottom = 20.dp)
     }
@@ -516,6 +530,42 @@ fun WheelSheet(title: String, onDismiss: () -> Unit, content: @Composable Column
             Text(title, style = WheelType.ScreenTitle, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(16.dp))
             content()
+        }
+    }
+}
+
+/** A [WheelSheet], which on a tablet is a panel below the keys at the top right instead, close to the key that opened it. */
+@Composable
+fun WheelPopup(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    if (!isLargeScreen()) {
+        WheelSheet(title, onDismiss, content)
+        return
+    }
+    val shape = RoundedCornerShape(if (ClusterStyle.isModern) 28.dp else 18.dp)
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        (LocalView.current.parent as? DialogWindowProvider)?.let {
+            SystemBarIcons(it.window)
+            SideEffect { it.window.setDimAmount(if (ClusterStyle.isLight) 0.45f else 0.72f) }
+        }
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } }.safeDrawingPadding()) {
+            Column(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(start = 20.dp, end = 20.dp, top = 72.dp, bottom = 20.dp)
+                    .widthIn(max = 420.dp)
+                    .clip(shape)
+                    .background(if (ClusterStyle.isModern) WheelColors.Background else WheelColors.Panel)
+                    .border(1.dp, if (ClusterStyle.isModern) WheelColors.PanelBorder else WheelColors.WellBorder, shape)
+                    .pointerInput(Unit) { detectTapGestures {} }
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+            ) {
+                CompositionLocalProvider(LocalContentColor provides WheelColors.Ink) {
+                    Text(title, style = WheelType.ScreenTitle, modifier = Modifier.semantics { heading() })
+                    Spacer(Modifier.height(16.dp))
+                    content()
+                }
+            }
         }
     }
 }

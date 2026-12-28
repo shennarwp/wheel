@@ -86,6 +86,7 @@ import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.chromeBar
 import com.shennarwp.wheel.ui.components.framedPicture
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
@@ -229,7 +230,7 @@ private fun VehicleCard(
     Column(Modifier.fillMaxWidth().then(if (carded) card else Modifier)) {
         val openable = Modifier.clickable(role = Role.Button) { onOpen(vehicle.id) }
         val description = "Photo of ${formatVehicleName(vehicle)}"
-        if (isLandscape()) {
+        if (isLandscape() || isLargeScreen()) {
             Row(Modifier.height(IntrinsicSize.Min)) {
                 VehiclePhoto(
                     summary.photo,
@@ -595,7 +596,8 @@ internal fun VehicleContent(
                             .then(if (ClusterStyle.isW220) Modifier.woodTrim() else Modifier.photoFrame())
                             .then(if (ClusterStyle.isModern) HeroClip else Modifier)
                             .fillMaxWidth()
-                            .aspectRatio(PhotoCrop.ASPECT_RATIO),
+                            // Otherwise it would fill half of an upright tablet.
+                            .aspectRatio(if (isLargeScreen()) 2f else PhotoCrop.ASPECT_RATIO),
                         photoVersion,
                     )
                     CompositionLocalProvider(LocalKeysOnPicture provides true, content = keys)
