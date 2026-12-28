@@ -175,6 +175,24 @@ private suspend fun CameraPositionState.animateTo(context: Context, update: () -
     if (MapsInitializer.initialize(context) == ConnectionResult.SUCCESS) animate(update())
 }
 
+private fun mapStyle(): String = when (ClusterStyle.design) {
+    ClusterDesign.W201, ClusterDesign.W204 -> DARK_MAP_STYLE
+    ClusterDesign.W206 -> BLUE_MAP_STYLE
+    ClusterDesign.W220 -> SCREEN_MAP_STYLE
+    ClusterDesign.LIGHT_BLUE -> LIGHT_MAP_STYLE
+    ClusterDesign.DARK_GREEN -> GREEN_MAP_STYLE
+}
+
+/** The map for a picture, which cannot be zoomed: with the names of towns and clearer roads. */
+internal fun detailedMapStyle(): String {
+    val lightness = if (ClusterStyle.design == ClusterDesign.LIGHT_BLUE) -15 else 15
+    val details = """,
+{"featureType":"administrative.locality","elementType":"labels","stylers":[{"visibility":"on"}]},
+{"featureType":"road","elementType":"geometry","stylers":[{"lightness":$lightness}]}
+]"""
+    return mapStyle().removeSuffix("\n]") + details
+}
+
 @Composable
 private fun DarkMap(
     camera: CameraPositionState,
@@ -183,13 +201,7 @@ private fun DarkMap(
     onClick: (() -> Unit)? = null,
     content: @Composable @GoogleMapComposable () -> Unit,
 ) {
-    val style = when (ClusterStyle.design) {
-        ClusterDesign.W201, ClusterDesign.W204 -> DARK_MAP_STYLE
-        ClusterDesign.W206 -> BLUE_MAP_STYLE
-        ClusterDesign.W220 -> SCREEN_MAP_STYLE
-        ClusterDesign.LIGHT_BLUE -> LIGHT_MAP_STYLE
-        ClusterDesign.DARK_GREEN -> GREEN_MAP_STYLE
-    }
+    val style = mapStyle()
     val properties = remember(style) { MapProperties(mapStyleOptions = MapStyleOptions(style)) }
     GoogleMap(
         modifier = modifier.background(WheelColors.Tile),
@@ -497,14 +509,17 @@ private fun WeatherMarker(weather: MapWeather, below: Boolean, onClick: (() -> U
     }
 }
 
-/** A pin that carries a speed, in the colour of the maximum on the trip's dial. */
+/** The colour of the maximum on the trip's dial. */
+internal fun speedPinColor(): Color = when (ClusterStyle.design) {
+    ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W220 -> WheelColors.Accent
+    ClusterDesign.W206 -> WheelColors.Green
+    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> ModernColors.Second
+}
+
+/** A pin that carries a speed. The picture of a trip draws the same one. */
 @Composable
 internal fun SpeedPin(text: String) {
-    val color = when (ClusterStyle.design) {
-        ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W220 -> WheelColors.Accent
-        ClusterDesign.W206 -> WheelColors.Green
-        ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> ModernColors.Second
-    }
+    val color = speedPinColor()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +74,8 @@ import com.shennarwp.wheel.core.storage.GpxCodec
 import com.shennarwp.wheel.data.SafFiles
 import com.shennarwp.wheel.data.SharedFiles
 import com.shennarwp.wheel.data.WheelRepository
+import com.shennarwp.wheel.ui.MapPicture
+import com.shennarwp.wheel.ui.PICTURE_MAP_SIDE
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.BackKey
 import com.shennarwp.wheel.ui.components.CancelAndSaveKeys
@@ -90,6 +93,7 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.MapCamera
 import com.shennarwp.wheel.ui.components.MapSpeedometer
 import com.shennarwp.wheel.ui.components.MapWeather
 import com.shennarwp.wheel.ui.components.ReplayBar
@@ -654,17 +658,40 @@ internal fun TripDetailContent(
 
 private val HeroHeight = 300.dp
 
+/** How long the map for the picture of a trip may take. */
+private const val MAP_PATIENCE_MS = 12_000L
+
 /** The picture of a trip as others will see it, and a key to share it. */
 @Composable
 private fun SharedPicture(trip: Trip, onShare: (Bitmap) -> Unit) {
     val context = LocalContext.current
-    val picture by produceState<Bitmap?>(null, trip) {
-        value = withContext(Dispatchers.Default) { runCatching { tripPicture(context, trip) }.getOrNull() }
+    var map by remember(trip) { mutableStateOf<MapPicture?>(null) }
+    // Without a connection, the picture has the route alone.
+    var isMapMissing by remember(trip) { mutableStateOf(trip.allPoints.isEmpty()) }
+    LaunchedEffect(trip) {
+        delay(MAP_PATIENCE_MS)
+        if (map == null) isMapMissing = true
+    }
+    val picture by produceState<Bitmap?>(null, trip, map, isMapMissing) {
+        if (map == null && !isMapMissing) return@produceState
+        value = withContext(Dispatchers.Default) { runCatching { tripPicture(context, trip, map) }.getOrNull() }
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        val frame = Modifier.size(240.dp, 300.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, WheelColors.Divider, RoundedCornerShape(12.dp))
-        picture?.let { Image(it.asImageBitmap(), "Picture of the trip", frame) } ?: Box(frame)
-        Caption("Without streets, saved places and the time of day.", Modifier.padding(top = 8.dp))
+        val shape = RoundedCornerShape(12.dp)
+        Box(Modifier.size(240.dp, 356.dp), Alignment.Center) {
+            if (map == null && !isMapMissing) {
+                Box(Modifier.matchParentSize().clip(shape)) { MapCamera(trip.allPoints.map { it.geoPoint }, PICTURE_MAP_SIDE) { map = it } }
+            }
+            // Covers the map while its picture is taken.
+            Box(Modifier.matchParentSize().background(if (ClusterStyle.isModern) WheelColors.Background else WheelColors.Panel))
+            picture?.let { Image(it.asImageBitmap(), "Picture of the trip", Modifier.clip(shape).border(1.dp, WheelColors.Divider, shape)) } ?: Caption("Loading the map")
+        }
+        val note = when {
+            map != null -> "The map shows where the trip starts and ends."
+            isMapMissing -> "The map could not be loaded."
+            else -> ""
+        }
+        Caption(note, Modifier.padding(top = 8.dp))
     }
     Spacer(Modifier.height(12.dp))
     KeyTray(Modifier.fillMaxWidth()) {
