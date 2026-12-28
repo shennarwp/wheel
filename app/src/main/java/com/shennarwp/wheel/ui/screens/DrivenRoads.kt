@@ -18,12 +18,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.data.DrivenRoads
 import com.shennarwp.wheel.data.TripLookup
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.FullScreenDialog
+import com.shennarwp.wheel.ui.components.KeptValues
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.MonthChart
 import com.shennarwp.wheel.ui.components.NewRoadsLegend
@@ -45,10 +47,17 @@ private const val TITLE = "Where you’ve driven"
 internal fun DrivenRoadsSection(trips: List<Trip>, newRoads: List<List<GeoPoint>>, load: (List<Trip>) -> Flow<DrivenRoads>) {
     var wasSeen by rememberSaveable { mutableStateOf(false) }
     var isExpanded by rememberSaveable { mutableStateOf(false) }
-    val driven by produceState<DrivenRoads?>(null, trips, wasSeen) {
+    // Kept with their trips, so that the page is as long as before when one comes back to it.
+    val kept = viewModel<KeptValues>()
+    val driven by produceState(kept.get<Pair<List<Trip>, DrivenRoads>>(TITLE)?.takeIf { it.first == trips }?.second, trips, wasSeen) {
         if (!wasSeen) return@produceState
-        value = null
-        load(trips).catch { emit(DrivenRoads.Failed) }.collect { value = it }
+        val last = kept.get<Pair<List<Trip>, DrivenRoads>>(TITLE)?.takeIf { it.first == trips }?.second
+        value = last
+        if (last != null) return@produceState
+        load(trips).catch { emit(DrivenRoads.Failed) }.collect {
+            value = it
+            if (it.map != null && it.done == it.total) kept[TITLE] = trips to it
+        }
     }
     val roads = driven?.map
     val figures = @Composable {

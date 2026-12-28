@@ -58,6 +58,7 @@ import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.hasNarrowColumns
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.overMargins
+import com.shennarwp.wheel.ui.components.produceKeptState
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatCountry
 import com.shennarwp.wheel.ui.formatDistance
@@ -83,20 +84,16 @@ private enum class StatsPeriod(val label: String, val days: Long?) {
 @Composable
 fun StatsScreen(repository: WheelRepository, onYearReview: () -> Unit, onOpenTrip: (String) -> Unit) {
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
-    val trips by produceState<List<Trip>?>(initialValue = null, repository, dataVersion) {
-        value = repository.listTripSummaries()
-    }
-    val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository, dataVersion) {
-        value = repository.listVehicles()
-    }
+    val trips by produceKeptState<List<Trip>?>("trips", null, repository, dataVersion) { repository.listTripSummaries() }
+    val vehicles by produceKeptState("vehicles", emptyList<Vehicle>(), repository, dataVersion) { repository.listVehicles() }
     val thresholds by produceState(SpeedThresholds(), repository) {
         value = runCatching { repository.loadSettings().speedThresholds }.getOrDefault(SpeedThresholds())
     }
     val reading by repository.driveFigures.collectAsStateWithLifecycle()
     LaunchedEffect(repository, dataVersion) { repository.workOutFigures() }
     val readingRoads by repository.roadFigures.collectAsStateWithLifecycle()
-    val newRoads by produceState(NewRoadFigures(), repository, dataVersion) {
-        value = runCatching { repository.newRoads() }.getOrDefault(NewRoadFigures())
+    val newRoads by produceKeptState("newRoads", NewRoadFigures(), repository, dataVersion) {
+        runCatching { repository.newRoads() }.getOrDefault(NewRoadFigures())
     }
     val today = rememberToday()
     val hasReview = remember(trips, today) {

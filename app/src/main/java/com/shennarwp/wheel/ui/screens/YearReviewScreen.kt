@@ -59,6 +59,7 @@ import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.framedPicture
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.produceKeptState
 import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.formatConsumption
 import com.shennarwp.wheel.ui.formatCount
@@ -93,13 +94,11 @@ internal fun rememberToday(): LocalDate {
 fun YearReviewScreen(repository: WheelRepository, year: Int?, onOpenTrip: (String) -> Unit, onBack: () -> Unit) {
     val today = rememberToday()
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
-    val trips by produceState<List<Trip>?>(initialValue = null, repository, dataVersion) {
-        value = repository.listTripSummaries()
-    }
+    val trips by produceKeptState<List<Trip>?>("trips", null, repository, dataVersion) { repository.listTripSummaries() }
     val years = remember(trips, year, today) { YearReview.years(trips.orEmpty()).filter { if (year != null) it == year else it < today.year } }
-    val spent by produceState(emptyList<Fueling>() to emptyList<Cost>(), repository, dataVersion) {
+    val spent by produceKeptState("spent", emptyList<Fueling>() to emptyList<Cost>(), repository, dataVersion) {
         val vehicles = repository.listVehicles()
-        value = vehicles.flatMap { repository.listFuelings(it.id) } to vehicles.flatMap { repository.listCosts(it.id) }
+        vehicles.flatMap { repository.listFuelings(it.id) } to vehicles.flatMap { repository.listCosts(it.id) }
     }
     val (fuelings, costs) = spent
     YearReviewContent(trips, years, repository::loadRoutePreview, onOpenTrip, onBack, repository::pointsWhereMostDriven, fuelings, costs)
