@@ -77,6 +77,19 @@ object TripNamer {
         return fromLabel + ARROW + toLabel
     }
 
+    /**
+     * A name of [trip] for others to see: the one the user gave it, or else its cities. Names made here can hold streets
+     * and named places, so they are not used. Null if the cities are unknown.
+     */
+    fun publicName(trip: Trip): String? {
+        trip.title.trim().takeIf { it.isNotEmpty() && ARROW.trim() !in it }?.let { return it }
+        val from = trip.startAddress?.let(AddressParts::of) ?: return null
+        val to = trip.endAddress?.let(AddressParts::of) ?: return null
+        val isAbroad = from.countryCode != null && to.countryCode != null && from.countryCode != to.countryCode
+        fun label(parts: AddressParts) = parts.city?.ifBlank { null }?.let { if (isAbroad) "$it, ${parts.countryCode}" else it }
+        return listOf(label(from) ?: return null, label(to) ?: return null).distinct().joinToString(ARROW)
+    }
+
     /** [trip] with a name, if it has none yet. */
     fun nameUntitled(trip: Trip, places: List<NamedPlace>): Trip =
         if (trip.title.isNotBlank()) trip else trip.copy(title = name(trip, places).orEmpty())

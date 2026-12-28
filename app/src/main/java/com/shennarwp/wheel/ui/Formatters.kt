@@ -1,8 +1,11 @@
 package com.shennarwp.wheel.ui
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripWeather
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.model.WeatherKind
+import com.shennarwp.wheel.ui.theme.WheelIcons
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -31,6 +34,19 @@ fun formatWeather(weather: TripWeather): String {
     val low = weather.minTemperatureC.roundToInt()
     val high = weather.maxTemperatureC.roundToInt()
     return "${weather.kind.label}, " + if (low == high) "$low °C" else "$low to $high °C"
+}
+
+/** Clear skies show the moon at night. */
+internal fun weatherIcon(kind: WeatherKind, isNight: Boolean): ImageVector = when (kind) {
+    WeatherKind.CLEAR -> if (isNight) WheelIcons.Moon else WheelIcons.Sun
+    WeatherKind.PARTLY_CLOUDY -> if (isNight) WheelIcons.MoonCloud else WheelIcons.SunCloud
+    WeatherKind.OVERCAST -> WheelIcons.Cloud
+    WeatherKind.FOG -> WheelIcons.Fog
+    WeatherKind.DRIZZLE -> WheelIcons.Drizzle
+    WeatherKind.RAIN -> WheelIcons.Rain
+    WeatherKind.FREEZING_RAIN -> WheelIcons.FreezingRain
+    WeatherKind.SNOW -> WheelIcons.Snow
+    WeatherKind.THUNDERSTORM -> WheelIcons.Thunder
 }
 
 fun formatTemperature(celsius: Double): String = "${celsius.roundToInt()} °C"

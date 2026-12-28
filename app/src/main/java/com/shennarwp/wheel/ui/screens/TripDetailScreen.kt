@@ -1,7 +1,9 @@
 package com.shennarwp.wheel.ui.screens
 
+import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -62,7 +64,6 @@ import com.shennarwp.wheel.core.model.NamedPlace
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
-import com.shennarwp.wheel.core.model.WeatherKind
 import com.shennarwp.wheel.core.model.at
 import com.shennarwp.wheel.core.provider.weatherAlongRoute
 import com.shennarwp.wheel.core.stats.FuelLog
@@ -140,7 +141,9 @@ import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import com.shennarwp.wheel.ui.tripPicture
 import com.shennarwp.wheel.ui.tripTitle
+import com.shennarwp.wheel.ui.weatherIcon
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -259,6 +262,12 @@ fun TripDetailScreen(
                 }.onFailure { message = "Could not share the trip: ${it.message}" }
             }
         },
+        onSharePicture = { picture ->
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { SharedFiles.sharePicture(context, "trip-${current.localDate}.png", picture) } }
+                    .onFailure { message = "Could not share the picture: ${it.message}" }
+            }
+        },
         onSaveGpx = { exportLauncher.launch(formatGpxFileName(current)) },
         onSave = { updated ->
             scope.launch {
@@ -329,6 +338,7 @@ internal fun TripDetailContent(
     onSavePlace: (NamedPlace) -> Unit = {},
     onDeletePlace: (NamedPlace) -> Unit = {},
     onStar: (Boolean) -> Unit = {},
+    onSharePicture: (Bitmap) -> Unit = {},
 ) {
     var editingPlace by remember { mutableStateOf<NamedPlace?>(null) }
     val startPlace = places.at(trip.startPoint?.geoPoint)
@@ -585,7 +595,11 @@ internal fun TripDetailContent(
 
     when (panel) {
         TripPanel.Share -> WheelSheet("Share trip", onDismiss = { panel = null }) {
-            Caption("A GPX file holds the full route with its times and speeds.")
+            SharedPicture(trip) {
+                panel = null
+                onSharePicture(it)
+            }
+            Caption("A GPX file holds the full route with its times and speeds.", Modifier.padding(top = 20.dp))
             Spacer(Modifier.height(16.dp))
             KeyTray(Modifier.fillMaxWidth()) {
                 LabelKey(
@@ -598,14 +612,13 @@ internal fun TripDetailContent(
                     WheelIcons.Download,
                 )
                 LabelKey(
-                    "Share",
+                    "Share file",
                     {
                         panel = null
                         onShare()
                     },
                     Modifier.weight(1f),
                     WheelIcons.Share,
-                    KeyTone.Primary,
                 )
             }
         }
@@ -640,6 +653,24 @@ internal fun TripDetailContent(
 }
 
 private val HeroHeight = 300.dp
+
+/** The picture of a trip as others will see it, and a key to share it. */
+@Composable
+private fun SharedPicture(trip: Trip, onShare: (Bitmap) -> Unit) {
+    val context = LocalContext.current
+    val picture by produceState<Bitmap?>(null, trip) {
+        value = withContext(Dispatchers.Default) { runCatching { tripPicture(context, trip) }.getOrNull() }
+    }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val frame = Modifier.size(240.dp, 300.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, WheelColors.Divider, RoundedCornerShape(12.dp))
+        picture?.let { Image(it.asImageBitmap(), "Picture of the trip", frame) } ?: Box(frame)
+        Caption("Without streets, saved places and the time of day.", Modifier.padding(top = 8.dp))
+    }
+    Spacer(Modifier.height(12.dp))
+    KeyTray(Modifier.fillMaxWidth()) {
+        LabelKey("Share picture", { picture?.let(onShare) }, Modifier.weight(1f), WheelIcons.Share, KeyTone.Primary, enabled = picture != null)
+    }
+}
 
 @Composable
 private fun ReplayingDial(stats: TripStats, replayKmh: () -> Double?, modifier: Modifier) =
@@ -848,18 +879,6 @@ private fun TripDetails(
             ValueRow("Against the ETA", formatSignedDuration(difference) + percent, divider = false)
         }
     }
-}
-
-private fun weatherIcon(kind: WeatherKind, isNight: Boolean): ImageVector = when (kind) {
-    WeatherKind.CLEAR -> if (isNight) WheelIcons.Moon else WheelIcons.Sun
-    WeatherKind.PARTLY_CLOUDY -> if (isNight) WheelIcons.MoonCloud else WheelIcons.SunCloud
-    WeatherKind.OVERCAST -> WheelIcons.Cloud
-    WeatherKind.FOG -> WheelIcons.Fog
-    WeatherKind.DRIZZLE -> WheelIcons.Drizzle
-    WeatherKind.RAIN -> WheelIcons.Rain
-    WeatherKind.FREEZING_RAIN -> WheelIcons.FreezingRain
-    WeatherKind.SNOW -> WheelIcons.Snow
-    WeatherKind.THUNDERSTORM -> WheelIcons.Thunder
 }
 
 @Composable

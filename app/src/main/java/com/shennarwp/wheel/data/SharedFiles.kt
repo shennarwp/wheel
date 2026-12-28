@@ -3,6 +3,7 @@ package com.shennarwp.wheel.data
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
@@ -16,12 +17,19 @@ object SharedFiles {
 
     fun cameraUri(context: Context): Uri = uriFor(context, File(directory(context), "camera.jpg"))
 
-    fun shareGpx(context: Context, fileName: String, gpx: String) {
-        directory(context).listFiles { file -> file.name.endsWith(".gpx") }?.forEach { it.delete() }
-        val file = File(directory(context), fileName).apply { writeText(gpx) }
+    fun shareGpx(context: Context, fileName: String, gpx: String) = share(context, fileName, "application/gpx+xml") { it.writeText(gpx) }
+
+    fun sharePicture(context: Context, fileName: String, picture: Bitmap) = share(context, fileName, "image/png") { file ->
+        file.outputStream().use { check(picture.compress(Bitmap.CompressFormat.PNG, 100, it)) { "the picture could not be written" } }
+    }
+
+    private fun share(context: Context, fileName: String, type: String, write: (File) -> Unit) {
+        val ending = fileName.substringAfterLast('.')
+        directory(context).listFiles { file -> file.extension == ending }?.forEach { it.delete() }
+        val file = File(directory(context), fileName).also(write)
         val uri = uriFor(context, file)
         val send = Intent(Intent.ACTION_SEND)
-            .setType("application/gpx+xml")
+            .setType(type)
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = ClipData.newRawUri(fileName, uri)

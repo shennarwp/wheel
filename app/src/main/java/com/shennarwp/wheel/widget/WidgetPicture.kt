@@ -106,6 +106,20 @@ internal fun widgetPicture(context: Context, state: WidgetState, size: DpSize): 
     return image.asAndroidBitmap()
 }
 
+/** Draws an icon of the app in a square of [side]. */
+internal fun DrawScope.drawIcon(icon: ImageVector, color: Color, x: Float, y: Float, side: Float) {
+    val unit = side / icon.viewportWidth
+    translate(x, y) {
+        scale(unit, unit, Offset.Zero) {
+            icon.root.filterIsInstance<VectorPath>().forEach {
+                val path = it.pathData.toPath()
+                if (it.fill != null) drawPath(path, color)
+                if (it.stroke != null) drawPath(path, color, style = Stroke(it.strokeLineWidth, cap = it.strokeLineCap, join = StrokeJoin.Round))
+            }
+        }
+    }
+}
+
 private class WidgetPainter(
     private val state: WidgetState,
     private val measurer: TextMeasurer,
@@ -115,19 +129,7 @@ private class WidgetPainter(
 
     private fun show(text: TextLayoutResult, color: Color, x: Float, y: Float) = draw.drawText(text, color, Offset(x, y))
 
-    /** Draws an icon of the app in a square of [side]. */
-    private fun icon(icon: ImageVector, color: Color, x: Float, y: Float, side: Float) = with(draw) {
-        val unit = side / icon.viewportWidth
-        translate(x, y) {
-            scale(unit, unit, Offset.Zero) {
-                icon.root.filterIsInstance<VectorPath>().forEach {
-                    val path = it.pathData.toPath()
-                    if (it.fill != null) drawPath(path, color)
-                    if (it.stroke != null) drawPath(path, color, style = Stroke(it.strokeLineWidth, cap = it.strokeLineCap, join = StrokeJoin.Round))
-                }
-            }
-        }
-    }
+    private fun icon(icon: ImageVector, color: Color, x: Float, y: Float, side: Float) = draw.drawIcon(icon, color, x, y, side)
 
     /** Draws with its origin in the corner of [area], and with its size. */
     private fun inside(area: DpRect, block: DrawScope.() -> Unit) = with(draw) {

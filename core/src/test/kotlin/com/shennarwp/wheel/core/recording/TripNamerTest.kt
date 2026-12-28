@@ -37,6 +37,17 @@ class TripNamerTest {
     }
 
     @Test
+    fun keepsStreetsAndPlacesOutOfPublicNames() {
+        val munich = "Leopoldstraße 12, 80802 München, Germany"
+        fun name(title: String, to: String?) = TripNamer.publicName(Trip(id = "a", startUtcMs = 0, title = title, startAddress = munich, endAddress = to))
+        assertEquals("München", name("Leopoldstraße → Karlsplatz", "Karlsplatz 3a, 80335 München, Germany"))
+        assertEquals("München → Augsburg", name("Home → Augsburg", "Bahnhofstraße 1-3, 86150 Augsburg, Germany"))
+        assertEquals("München, DE → Salzburg, AT", name("", "Getreidegasse 9, 5020 Salzburg, Austria"))
+        assertEquals("Ski trip", name("Ski trip", "Getreidegasse 9, 5020 Salzburg, Austria"))
+        assertNull(name("Home → Work", null))
+    }
+
+    @Test
     fun namesOnlyUntitledTrips() {
         val trip = Trip(id = "a", startUtcMs = 0, startAddress = "A-Weg 1, 80802 München, Germany", endAddress = "B-Weg 1, 80802 München, Germany")
         assertEquals("A-Weg → B-Weg", TripNamer.nameUntitled(trip, emptyList()).title)
