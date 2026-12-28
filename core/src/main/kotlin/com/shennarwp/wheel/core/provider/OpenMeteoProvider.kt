@@ -12,8 +12,6 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToLong
 
 /** The service takes no more requests for now. */
 class WeatherLimitException : Exception("Too many weather requests")
@@ -28,7 +26,7 @@ class OpenMeteoProvider(
 ) {
     /** Null if the service has no weather for the trip. Fails without a connection. */
     fun weatherOf(trip: Trip): TripWeather? {
-        val stops = stopsOf(trip)
+        val stops = WeatherStop.of(trip)
         if (stops.isEmpty()) return null
         val places = stops.map { it.place }.distinct()
         val from = stops.minOf { it.hourUtcMs }
@@ -56,26 +54,10 @@ class OpenMeteoProvider(
         return if (answer is JsonArray) answer.map { json.decodeFromJsonElement(it) } else listOf(json.decodeFromJsonElement(answer))
     }
 
-    private data class Stop(val place: GeoPoint, val hourUtcMs: Long)
-
-    private fun stopsOf(trip: Trip): List<Stop> {
-        val points = trip.allPoints
-        if (points.isEmpty()) return emptyList()
-        val middleMs = points.first().timestampMs / 2 + points.last().timestampMs / 2
-        val middle = points.minBy { abs(it.timestampMs - middleMs) }
-        return listOf(points.first(), middle, points.last()).map {
-            Stop(GeoPoint(round(it.lat), round(it.lng)), Math.floorDiv(it.timestampMs + HOUR_MS / 2, HOUR_MS) * HOUR_MS)
-        }.distinct()
-    }
-
-    // Adding zero turns -0.0 into 0.0.
-    private fun round(degrees: Double) = (degrees * 10).roundToLong() / 10.0 + 0.0
-
     private fun dateOf(utcMs: Long) = Instant.ofEpochMilli(utcMs).atOffset(ZoneOffset.UTC).toLocalDate()
 
     private companion object {
-        const val HOUR_MS = 3_600_000L
-        const val DAY_MS = 24 * HOUR_MS
+        const val DAY_MS = 24 * WeatherStop.HOUR_MS
         const val ARCHIVED_AFTER_MS = 10 * DAY_MS
 
         /** 1940-01-01, where the archive starts. */

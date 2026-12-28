@@ -64,6 +64,7 @@ import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.model.WeatherKind
 import com.shennarwp.wheel.core.model.at
+import com.shennarwp.wheel.core.provider.weatherAlongRoute
 import com.shennarwp.wheel.core.stats.FuelLog
 import com.shennarwp.wheel.core.stats.StatsCalculator
 import com.shennarwp.wheel.core.stats.estimate
@@ -89,6 +90,7 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.MapSpeedometer
+import com.shennarwp.wheel.ui.components.MapWeather
 import com.shennarwp.wheel.ui.components.ReplayBar
 import com.shennarwp.wheel.ui.components.ReplayFrame
 import com.shennarwp.wheel.ui.components.ReplayRuler
@@ -129,6 +131,7 @@ import com.shennarwp.wheel.ui.formatMoney
 import com.shennarwp.wheel.ui.formatShare
 import com.shennarwp.wheel.ui.formatSignedDuration
 import com.shennarwp.wheel.ui.formatSpeed
+import com.shennarwp.wheel.ui.formatTemperature
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.formatWeather
@@ -365,7 +368,14 @@ internal fun TripDetailContent(
     val thresholds = stats.timeInSpeedBuckets.thresholdsKmh
     val speeds = remember(trip.segments, thresholds) { RouteSpeeds(trip.segments, thresholds).takeIf { it.isKnown } }
     var showSpeeds by rememberSaveable(trip.id) { mutableStateOf(false) }
-    // The keys to zoom belong to the expanded map. A tap on the small one expands it.
+    val weather = remember(trip) {
+        trip.weatherAlongRoute().map { (point, reading) ->
+            val temperature = formatTemperature(reading.temperatureC)
+            val icon = weatherIcon(reading.kind, Sun.isDown(point.timestampMs, point.geoPoint))
+            MapWeather(LatLng(point.lat, point.lng), icon, temperature, "${reading.kind.label}, $temperature")
+        }
+    }
+    // The keys to zoom and the weather belong to the expanded map. A tap on the small one expands it.
     val map = @Composable { modifier: Modifier, padding: PaddingValues, keysModifier: Modifier? ->
         RouteMap(
             segments = trip.segments,
@@ -381,6 +391,7 @@ internal fun TripDetailContent(
             speeds = speeds,
             showSpeeds = showSpeeds,
             onShowSpeeds = { showSpeeds = it },
+            weather = if (keysModifier == null) emptyList() else weather,
         )
     }
 

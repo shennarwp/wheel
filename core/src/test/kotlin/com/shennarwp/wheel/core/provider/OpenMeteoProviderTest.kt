@@ -3,7 +3,9 @@ package com.shennarwp.wheel.core.provider
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.core.model.TripWeather
 import com.shennarwp.wheel.core.model.WeatherKind
+import com.shennarwp.wheel.core.model.WeatherReading
 import org.junit.Test
 import java.time.Instant
 import kotlin.test.assertEquals
@@ -64,6 +66,27 @@ class OpenMeteoProviderTest {
         val url = requests.single()
         assertTrue(url.startsWith("https://api.open-meteo.com/v1/forecast?latitude=52.5,51.3,50.1&longitude=13.4,12.4,0.0&"), url)
         assertTrue("start_date=2024-01-15&end_date=2024-01-16" in url, url)
+    }
+
+    @Test
+    fun knowsWhereOnTheRouteTheWeatherIsFrom() {
+        fun reading(time: String, code: Int) = WeatherReading(ms(time), 1.0, 0.0, 0.0, 0.0, code)
+        fun found(trip: Trip) = trip.weatherAlongRoute().map { (point, reading) -> point.lat to reading.code }
+        val long = trip(
+            Triple("2024-01-15T08:00:00Z", 52.51, 13.4),
+            Triple("2024-01-15T08:40:00Z", 52.0, 13.0),
+            Triple("2024-01-15T09:00:00Z", 51.33, 12.4),
+            Triple("2024-01-15T10:00:00Z", 50.12, 11.0),
+        )
+        val all = listOf(reading("2024-01-15T08:00:00Z", 0), reading("2024-01-15T09:00:00Z", 61), reading("2024-01-15T10:00:00Z", 73))
+        assertEquals(listOf(52.51 to 0, 51.33 to 61, 50.12 to 73), found(long.copy(weather = TripWeather(all))))
+        assertEquals(listOf(52.51 to 0, 50.12 to 73), found(long.copy(weather = TripWeather(all - all[1]))))
+        // The middle and the end are one place, so one reading stands for both.
+        val short = trip(Triple("2024-01-15T08:00:00Z", 52.51, 13.4), Triple("2024-01-15T08:10:00Z", 52.41, 13.4), Triple("2024-01-15T08:20:00Z", 52.42, 13.4))
+        assertEquals(listOf(52.51 to 0, 52.41 to 61), found(short.copy(weather = TripWeather(listOf(all[0], all[0].copy(code = 61))))))
+        // Two places in the same hour, but the weather of only one of them.
+        assertEquals(emptyList(), found(short.copy(weather = TripWeather(all.take(1)))))
+        assertEquals(emptyList(), found(long))
     }
 
     @Test
