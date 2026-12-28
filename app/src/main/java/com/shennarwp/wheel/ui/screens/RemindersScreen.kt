@@ -37,6 +37,7 @@ import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.LevelBar
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.MonthHeading
 import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.SmallKey
@@ -101,6 +102,7 @@ internal fun RemindersContent(
     today: LocalDate = LocalDate.now(),
     onAllowNotifications: (() -> Unit)? = null,
 ) {
+    val isViewer = LocalIsViewer.current
     var deleting by remember { mutableStateOf<Reminder?>(null) }
     var finishing by remember { mutableStateOf<Reminder?>(null) }
     val km = vehicle.odometerKm
@@ -110,16 +112,16 @@ internal fun RemindersContent(
     Column(Modifier.fillMaxSize().then(rowBackground()).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
             BackHeader("Reminders", onBack) {
-                IconKeyTray { IconKey(WheelIcons.Plus, "Add a reminder", onAdd) }
+                if (!isViewer) IconKeyTray { IconKey(WheelIcons.Plus, "Add a reminder", onAdd) }
             }
         }
         message?.let { Caption(it, Modifier.padding(vertical = 6.dp), WheelColors.RedInk) }
         if (reminders.isEmpty()) {
             Caption(
-                "No reminders yet. Add one with the plus, such as an oil change every 15000 km or the next inspection.",
+                if (isViewer) "No reminders yet." else "No reminders yet. Add one with the plus, such as an oil change every 15000 km or the next inspection.",
                 Modifier.padding(top = 12.dp),
             )
-        } else if (onAllowNotifications != null) {
+        } else if (onAllowNotifications != null && !isViewer) {
             Group(Modifier.padding(bottom = 8.dp)) {
                 LinkRow("Notifications are off", "Tap to allow them", onAllowNotifications, divider = false, icon = WheelIcons.Bell)
             }
@@ -149,7 +151,7 @@ internal fun RemindersContent(
                     onClick = { onOpen(reminder) },
                     modifier = modifier,
                     divider = divider,
-                ) { SmallKey("Undo", { onSave(reminder.copy(doneEpochDay = null)) }) }
+                ) { if (!isViewer) SmallKey("Undo", { onSave(reminder.copy(doneEpochDay = null)) }) }
             }
         }
     }
@@ -214,7 +216,7 @@ private fun OpenReminderRow(status: ReminderStatus, today: LocalDate, onClick: (
             }
             if (!status.isDue) LevelBar(status.progress.toFloat(), Modifier.fillMaxWidth().padding(top = 6.dp))
         },
-    ) { SmallKey("Done", onDone) }
+    ) { if (!LocalIsViewer.current) SmallKey("Done", onDone) }
 }
 
 private val Reminder.noteLines: List<String> get() = note.lines().map { it.trim() }.filter { it.isNotEmpty() }

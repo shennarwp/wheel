@@ -70,6 +70,7 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.LocalKeysOnPicture
 import com.shennarwp.wheel.ui.components.NumberPlate
 import com.shennarwp.wheel.ui.components.OdometerReadout
@@ -180,9 +181,11 @@ internal fun VehiclesContent(
     onReminders: (String) -> Unit = {},
     today: LocalDate = LocalDate.now(),
 ) {
+    val isViewer = LocalIsViewer.current
     WheelPage(
         header = {
             PageTitle("Vehicles") {
+                if (isViewer) return@PageTitle
                 if (ClusterStyle.isW206 || ClusterStyle.isW220 || ClusterStyle.isModern) {
                     SmallKey("Add", onAdd, icon = WheelIcons.Plus)
                 } else {
@@ -193,9 +196,11 @@ internal fun VehiclesContent(
     ) {
         Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             vehicles?.forEach { VehicleCard(it, today, onOpen, onReminders, onDefaultChange) }
-            if (vehicles != null) {
+            if (vehicles != null && (vehicles.isEmpty() || !isViewer)) {
                 Caption(
-                    if (vehicles.isEmpty()) {
+                    if (isViewer) {
+                        "No vehicles yet."
+                    } else if (vehicles.isEmpty()) {
                         "Add your car to track its odometer and trips."
                     } else {
                         "You can change the vehicle on any trip."
@@ -214,6 +219,7 @@ private fun VehicleCard(
     onReminders: (String) -> Unit,
     onDefaultChange: (String, Boolean) -> Unit,
 ) {
+    val isViewer = LocalIsViewer.current
     val vehicle = summary.vehicle
     val carded = ClusterStyle.isW201 || ClusterStyle.isModern
     val shape = RoundedCornerShape(if (ClusterStyle.isModern) 24.dp else 14.dp)
@@ -232,7 +238,7 @@ private fun VehicleCard(
                 )
                 Column(Modifier.weight(1f).padding(start = if (carded) 0.dp else 24.dp)) {
                     VehicleFigures(summary, today, { onReminders(vehicle.id) }, openable)
-                    if (!ClusterStyle.isModern) RowDivider()
+                    if (!ClusterStyle.isModern && !isViewer) RowDivider()
                     Box(Modifier.padding(horizontal = inset)) { DefaultSwitch(summary, onDefaultChange) }
                 }
             }
@@ -242,7 +248,7 @@ private fun VehicleCard(
                 VehiclePhoto(summary.photo, description, frame.fillMaxWidth().aspectRatio(PhotoCrop.ASPECT_RATIO))
                 VehicleFigures(summary, today, { onReminders(vehicle.id) })
             }
-            if (!ClusterStyle.isModern) RowDivider()
+            if (!ClusterStyle.isModern && !isViewer) RowDivider()
             Box(Modifier.padding(horizontal = inset)) { DefaultSwitch(summary, onDefaultChange) }
         }
     }
@@ -394,6 +400,7 @@ private fun Odometer(summary: VehicleSummary, modifier: Modifier) =
 
 @Composable
 private fun DefaultSwitch(summary: VehicleSummary, onDefaultChange: (String, Boolean) -> Unit) {
+    if (LocalIsViewer.current) return
     SwitchRow(
         title = "Default vehicle",
         subtitle = "Used for new trips",
@@ -481,6 +488,7 @@ internal fun VehicleContent(
     onReminders: () -> Unit = {},
     onStats: () -> Unit = {},
 ) {
+    val isViewer = LocalIsViewer.current
     val vehicle = summary.vehicle
     var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
@@ -492,7 +500,7 @@ internal fun VehicleContent(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             BackKey(onBack)
-            IconKeyTray {
+            if (!isViewer) IconKeyTray {
                 IconKey(WheelIcons.Camera, "Vehicle photo", { showPhotoSheet = true })
                 IconKey(WheelIcons.Edit, "Edit vehicle", onEdit)
                 IconKey(

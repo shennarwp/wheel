@@ -68,7 +68,9 @@ object ReminderNotices {
         isLooking: Boolean = false,
         today: LocalDate = LocalDate.now(),
     ): Boolean = mutex.withLock {
-        val open = repository.listVehicles().flatMap { vehicle ->
+        // Those of a viewer are shown by the main phone.
+        val vehicles = if (DeviceSync.isViewer) emptyList() else repository.listVehicles()
+        val open = vehicles.flatMap { vehicle ->
             ReminderStatus.of(repository.listReminders(vehicle.id), today, vehicle.odometerKm).map { vehicle to it }
         }
         val due = open.filter { (_, status) -> status.isDue }

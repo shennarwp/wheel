@@ -36,6 +36,7 @@ import com.shennarwp.wheel.core.storage.CsvImportResult
 import com.shennarwp.wheel.core.storage.FuelioImportResult
 import com.shennarwp.wheel.core.storage.GpxImportResult
 import com.shennarwp.wheel.core.storage.RecordingCheckpointStore
+import com.shennarwp.wheel.core.storage.SyncResult
 import com.shennarwp.wheel.core.storage.TripChangeRecord
 import com.shennarwp.wheel.core.storage.TripStore
 import java.io.File
@@ -671,6 +672,11 @@ class WheelRepository(
             notifyDataChanged()
             lookUpMissing()
         }
+    }
+
+    /** Takes over the data of the main phone. It looks up what is missing itself. */
+    suspend fun importSynced(file: File, readsAll: Boolean): SyncResult = withContext(settingsDispatcher) {
+        store.importSynced(file, readsAll).also { notifyDataChanged() }
     }
 
     suspend fun importGpxFiles(files: List<File>): GpxImportResult = withContext(Dispatchers.IO) {

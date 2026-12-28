@@ -93,6 +93,7 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
+import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.MapCamera
 import com.shennarwp.wheel.ui.components.MapSpeedometer
 import com.shennarwp.wheel.ui.components.MapWeather
@@ -344,6 +345,7 @@ internal fun TripDetailContent(
     onStar: (Boolean) -> Unit = {},
     onSharePicture: (Bitmap) -> Unit = {},
 ) {
+    val isViewer = LocalIsViewer.current
     var editingPlace by remember { mutableStateOf<NamedPlace?>(null) }
     val startPlace = places.at(trip.startPoint?.geoPoint)
     val endPlace = places.at(trip.endPoint?.geoPoint)
@@ -463,6 +465,7 @@ internal fun TripDetailContent(
                     BackKey(onBack)
                     IconKeyTray {
                         IconKey(WheelIcons.Share, "Share trip", { panel = TripPanel.Share })
+                        if (isViewer) return@IconKeyTray
                         IconKey(WheelIcons.Edit, "Edit trip", { panel = TripPanel.Edit })
                         IconKey(WheelIcons.Cut, "Trim, split or join trip", { panel = TripPanel.Cut })
                         IconKey(
@@ -485,8 +488,8 @@ internal fun TripDetailContent(
                 Text(tripTitle(trip), style = WheelType.TripTitle)
                 val tags = trip.tags.joinToString(", ")
                 // The star lines up with the title. The space around it to touch reaches into the margin.
-                Row(Modifier.offset(x = (-9).dp), verticalAlignment = Alignment.CenterVertically) {
-                    StarToggle(trip.isStarred, onStar)
+                Row(Modifier.offset(x = if (isViewer && !trip.isStarred) 0.dp else (-9).dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!isViewer) StarToggle(trip.isStarred, onStar) else if (trip.isStarred) Star(true, Modifier.padding(horizontal = 9.dp))
                     Caption(if (tags.isEmpty()) formatTripDate(trip) else "${formatTripDate(trip)}. $tags")
                 }
             }
@@ -859,12 +862,13 @@ private fun TripDetails(
     fuelLog: FuelLog?,
     onEditPlace: (NamedPlace) -> Unit,
 ) {
+    val isViewer = LocalIsViewer.current
     // Tapping an end of the trip names the place, or changes the one that is there.
     @Composable
     fun EndRow(label: String, address: String?, place: NamedPlace?, point: GeoPoint?) = ValueRow(
         label,
         listOfNotNull(place?.name, address).joinToString("\n").ifEmpty { if (isLookingUp) "Looking up…" else "Not looked up" },
-        onClick = point?.let { { onEditPlace(place ?: newPlace(it)) } },
+        onClick = point?.takeIf { !isViewer }?.let { { onEditPlace(place ?: newPlace(it)) } },
     )
     Section("Details", Modifier.padding(top = 16.dp), titleOnCard = true) {
         EndRow("From", trip.startAddress, startPlace, trip.startPoint?.geoPoint)
@@ -936,15 +940,16 @@ private fun StarToggle(isStarred: Boolean, onChange: (Boolean) -> Unit) {
             .toggleable(isStarred, remember { MutableInteractionSource() }, ripple(bounded = false, radius = 20.dp), role = Role.Checkbox, onValueChange = onChange)
             .semantics { contentDescription = "Star" },
         contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            if (isStarred) WheelIcons.StarFilled else WheelIcons.Star,
-            contentDescription = null,
-            Modifier.size(22.dp),
-            if (isStarred) WheelColors.Accent else WheelColors.Muted,
-        )
-    }
+    ) { Star(isStarred) }
 }
+
+@Composable
+private fun Star(isStarred: Boolean, modifier: Modifier = Modifier) = Icon(
+    if (isStarred) WheelIcons.StarFilled else WheelIcons.Star,
+    contentDescription = if (isStarred) "Starred" else null,
+    modifier.size(22.dp),
+    if (isStarred) WheelColors.Accent else WheelColors.Muted,
+)
 
 @Composable
 internal fun EditTripSheet(

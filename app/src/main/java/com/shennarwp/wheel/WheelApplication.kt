@@ -9,6 +9,7 @@ import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.data.AutoBackup
 import com.shennarwp.wheel.data.DailyLookup
+import com.shennarwp.wheel.data.DeviceSync
 import com.shennarwp.wheel.data.MonthlySummary
 import com.shennarwp.wheel.data.ReminderNotices
 import com.shennarwp.wheel.data.WheelRepository
@@ -53,12 +54,13 @@ class WheelApplication : Application() {
             },
         )
         AutoBackup.load(this)
+        DeviceSync.load(this)
         AutomationEvents.load(this)
         registerActivityLifecycleCallbacks(
             object : ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) {
                     startedActivities++
-                    if (startedActivities == 1) appScope.launch { lookUpMissing() }
+                    if (startedActivities == 1) appScope.launch { bringUpToDate() }
                 }
 
                 override fun onActivityStopped(activity: Activity) {
@@ -97,13 +99,20 @@ class WheelApplication : Application() {
                     .onFailure { error -> if (error is CancellationException) throw error else Log.w(TAG, "Could not look for due reminders", error) }
             }
         }
+        // The first version is what was there at the start of the app, and not a change.
+        appScope.launch { repository.dataVersion.drop(1).collect { DeviceSync.saveSoon(this@WheelApplication) } }
         appScope.launch { WheelWidget.keepUpdated(this@WheelApplication) }
         appScope.launch {
             RecordingController.status.map { it.isRecording || it.isFinalizing }.distinctUntilChanged().drop(1).collect { updateIcon() }
         }
     }
 
-    private suspend fun lookUpMissing() {
+    /** A viewer gets everything from the main phone. */
+    private suspend fun bringUpToDate() {
+        if (DeviceSync.isViewer) {
+            DeviceSync.load(this, repository)
+            return
+        }
         runCatching { DailyLookup.run(this, repository) }
             .onFailure { if (it is CancellationException) throw it else Log.w(TAG, "Could not look up what trips are missing", it) }
     }

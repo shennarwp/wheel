@@ -31,6 +31,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -51,6 +52,13 @@ data class BackupImportResult(
     val skippedTripIds: List<String>,
     val vehiclesAdded: Int,
     val settingsReplaced: Boolean,
+)
+
+/** What a file from the main phone changed here, and how many [trips] there are now. */
+data class SyncResult(
+    val trips: Int,
+    val tripsChanged: Int,
+    val tripsDeleted: Int,
 )
 
 data class GpxImportResult(
@@ -81,6 +89,7 @@ data class TripChangeRecord(
 )
 
 private val STRING_LIST_SERIALIZER = ListSerializer(String.serializer())
+private val SYNCED_TRIPS_SERIALIZER = MapSerializer(String.serializer(), String.serializer())
 private val POINT_LIST_SERIALIZER = ListSerializer(TrackPoint.serializer())
 
 class TripStore(
@@ -698,17 +707,7 @@ class TripStore(
 
     fun importBackup(zipFile: File, mode: BackupImportMode): BackupImportResult {
         val entries = readZipEntries(zipFile)
-        val manifestBytes = entries["manifest.json"]
-            ?: throw WheelFormatException("Backup is missing manifest.json")
-        val manifest = ManifestCodec.decode(manifestBytes.toString(Charsets.UTF_8))
-        if (manifest.schemaVersion > WheelFormat.SCHEMA_VERSION) {
-            throw WheelFormatException(
-                "Unsupported backup schemaVersion ${manifest.schemaVersion} (supported ${WheelFormat.SCHEMA_VERSION})",
-            )
-        }
-        if (manifest.schemaVersion < 1) {
-            throw WheelFormatException("Invalid backup schemaVersion ${manifest.schemaVersion}")
-        }
+        checkManifest(entries["manifest.json"])
 
         val importedSettings = entries["settings.json"]?.let {
             JsonCodec.decodeSettings(it.toString(Charsets.UTF_8))
@@ -753,6 +752,68 @@ class TripStore(
                 }
         }
     }
+
+    private fun checkManifest(bytes: ByteArray?) {
+        if (bytes == null) throw WheelFormatException("Backup is missing manifest.json")
+        val manifest = ManifestCodec.decode(bytes.toString(Charsets.UTF_8))
+        if (manifest.schemaVersion > WheelFormat.SCHEMA_VERSION) {
+            throw WheelFormatException(
+                "Unsupported backup schemaVersion ${manifest.schemaVersion} (supported ${WheelFormat.SCHEMA_VERSION})",
+            )
+        }
+        if (manifest.schemaVersion < 1) {
+            throw WheelFormatException("Invalid backup schemaVersion ${manifest.schemaVersion}")
+        }
+    }
+
+    /**
+     * Makes the trips, vehicles and entries here the same as in the [zipFile] of the main phone. The settings of this
+     * device stay, apart from those that belong to the data. Only trips that changed since the last file are read,
+     * unless this [readsAll].
+     */
+    fun importSynced(zipFile: File, readsAll: Boolean = false): SyncResult = SyncFile.open(zipFile).use { file ->
+        checkManifest(file.bytes("manifest.json"))
+        val settings = file.text("settings.json")?.let(JsonCodec::decodeSettings) ?: AppSettings()
+        val vehicles = file.text("vehicles.json")?.let(JsonCodec::decodeVehicles).orEmpty()
+        val records = vehicleRecords.map { it.readBackup(file.text(it.fileName)) }
+
+        val before = tripIds()
+        val marks = file.tripMarks()
+        // The main phone was set up anew. This may be the last copy of the trips.
+        if (marks.isEmpty() && before.isNotEmpty()) throw WheelFormatException("The file has no trips, so the ones here were kept")
+        val read = if (readsAll) emptyMap() else metadataValue(SYNCED_TRIPS_KEY)?.let { wheelJson.decodeFromString(SYNCED_TRIPS_SERIALIZER, it) }.orEmpty()
+        val changed = marks.filter { (id, mark) -> id !in before || read[id] != mark }.keys.map { id ->
+            validateTripId(id)
+            val trip = SidecarCodec.decode(file.text("trips/$id.json") ?: throw WheelFormatException("Trip $id is missing"))
+            if (trip.id != id) throw WheelFormatException("Trip $id has another id")
+            trip.copy(segments = GpxCodec.parse(file.bytes("trips/$id.gpx") ?: throw WheelFormatException("Trip $id is missing its GPX file")).segments)
+        }
+        val gone = before - marks.keys
+        val photos = vehicles.mapNotNull { vehicle -> file.bytes("vehicle-photos/${vehicle.id}.jpg")?.let { vehicle.id to it } }.toMap()
+
+        db.transaction {
+            for (table in CHANGE_TABLES) db.execute("DELETE FROM $table")
+            gone.forEach(::deleteTripInternal)
+            changed.forEach { upsertTrip(it, settings.speedThresholds) }
+            replaceVehiclesInternal(vehicles)
+            records.forEach { it.replace() }
+            upsertSettingsInternal(
+                loadSettingsInternal().copy(
+                    speedThresholds = settings.speedThresholds,
+                    defaultVehicleId = settings.defaultVehicleId,
+                    places = settings.places,
+                ),
+            )
+            setMetadata(SYNCED_TRIPS_KEY, wheelJson.encodeToString(SYNCED_TRIPS_SERIALIZER, marks))
+            writeManifestInternal()
+        }
+        photosDir.listFiles()?.filter { it.nameWithoutExtension !in photos }?.forEach { it.delete() }
+        // The same photo is not written again.
+        writeImportedPhotos(photos.filterNot { (id, jpeg) -> vehiclePhoto(id)?.readBytes()?.contentEquals(jpeg) == true })
+        SyncResult(trips = marks.size, tripsChanged = changed.size, tripsDeleted = gone.size)
+    }
+
+    private fun tripIds(): Set<String> = db.query("SELECT id FROM trips").mapTo(mutableSetOf()) { it.requiredStr("id") }
 
     private fun writeImportedPhotos(photos: Map<String, ByteArray>) {
         photos.forEach { (vehicleId, jpeg) -> photoFile(vehicleId)?.let { writePhoto(it, jpeg) } }
@@ -1121,7 +1182,7 @@ class TripStore(
     private fun deleteAllTripsInternal() {
         db.prepare("DELETE FROM trip_points").use { it.executeUpdate() }
         db.prepare("DELETE FROM trips").use { it.executeUpdate() }
-        for (table in listOf("replaced_tracks", "removed_points", "removed_trips", "trip_changes")) {
+        for (table in CHANGE_TABLES) {
             db.prepare("DELETE FROM $table").use { it.executeUpdate() }
         }
     }
@@ -1461,6 +1522,12 @@ class TripStore(
         const val SPRITMONITOR_ID_LENGTH = 39
         const val LEGACY_MIGRATION_KEY = "legacy_files_migrated"
         const val MANIFEST_KEY = "manifest"
+
+        /** What [importSynced] has read of each trip. */
+        const val SYNCED_TRIPS_KEY = "synced_trips"
+
+        /** What is kept of changed and deleted trips. */
+        val CHANGE_TABLES = listOf("replaced_tracks", "removed_points", "removed_trips", "trip_changes")
         const val CHANGE_KEPT_MS = 30L * 24 * 60 * 60 * 1_000
         const val ODOMETER_READ_KEY = "odometer_read_at:"
         val SAFE_ID_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9._-]*$")

@@ -9,6 +9,7 @@ import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.TriggerSettings
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.recording.CarConnections
+import com.shennarwp.wheel.data.DeviceSync
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.recording.RecordingController
@@ -66,6 +67,7 @@ object RecordingAutomation {
         settings.vehicleFor(if (settings.triggers.carBluetoothEnabled) connections(context).devices else emptySet())
 
     fun onSourceConnectionChanged(context: Context, source: TriggerSource, connected: Boolean) {
+        if (DeviceSync.isViewer) return
         val appContext = context.applicationContext
         scope.launch {
             val name = if (source == TriggerSource.ANDROID_AUTO) "Android Auto" else "Car"
@@ -109,6 +111,10 @@ object RecordingAutomation {
     }
 
     fun onBluetoothAclEvent(context: Context, address: String, connected: Boolean, onHandled: () -> Unit = {}) {
+        if (DeviceSync.isViewer) {
+            onHandled()
+            return
+        }
         val appContext = context.applicationContext
         val job = scope.launch {
             val settings = runCatching { repository(appContext).loadSettings() }.getOrNull()

@@ -4,6 +4,7 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.shennarwp.wheel.core.model.TriggerSource
+import com.shennarwp.wheel.data.DeviceSync
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.recording.RecordingStatus
 import com.shennarwp.wheel.ui.formatTime
@@ -50,7 +51,11 @@ class WheelTileService : TileService() {
 
     private fun updateTile(status: RecordingStatus) {
         val tile = qsTile ?: return
-        tile.state = if (status.isRecording) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.state = when {
+            status.isRecording -> Tile.STATE_ACTIVE
+            DeviceSync.isViewer -> Tile.STATE_UNAVAILABLE
+            else -> Tile.STATE_INACTIVE
+        }
         tile.label = if (status.isRecording) "Stop Wheel" else "Record Wheel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {

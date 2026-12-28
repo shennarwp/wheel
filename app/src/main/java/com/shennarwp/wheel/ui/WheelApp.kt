@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -53,8 +54,11 @@ import androidx.navigation.navArgument
 import com.shennarwp.wheel.WheelActivity
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.TriggerSource
+import com.shennarwp.wheel.data.DeviceSync
+import com.shennarwp.wheel.data.SyncRole
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.KeyTray
+import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.LocalPageGlow
 import com.shennarwp.wheel.ui.components.LocalTripHighlight
 import com.shennarwp.wheel.ui.components.NoticeBar
@@ -86,6 +90,7 @@ import com.shennarwp.wheel.ui.screens.RestoreScreen
 import com.shennarwp.wheel.ui.screens.SettingsScreen
 import com.shennarwp.wheel.ui.screens.SetupCheckScreen
 import com.shennarwp.wheel.ui.screens.StatsScreen
+import com.shennarwp.wheel.ui.screens.SyncScreen
 import com.shennarwp.wheel.ui.screens.TripDetailScreen
 import com.shennarwp.wheel.ui.screens.VehicleEditScreen
 import com.shennarwp.wheel.ui.screens.VehicleScreen
@@ -109,6 +114,7 @@ object Routes {
     const val SETTINGS_GPS = "settings/gps"
     const val SETTINGS_PLACES = "settings/places"
     const val SETTINGS_BACKUP = "settings/backup"
+    const val SETTINGS_SYNC = "settings/sync"
     const val ALL_TRIPS = "all-trips"
     const val PARKED_CAR = "parked-car"
     const val VEHICLE_TRIPS = "vehicle/{vehicleId}/trips"
@@ -209,7 +215,10 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val startFromShortcut = initialAction == "start"
+    val sync by DeviceSync.state.collectAsStateWithLifecycle()
+    val isViewer = sync.role == SyncRole.VIEWER
+    // The first page must not change while the app is open.
+    val startFromShortcut = remember { initialAction == "start" && !isViewer }
 
     val showTabs = bottomDestinations.any { it.route == currentRoute }
     val landscape = isLandscape()
@@ -242,7 +251,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
         }
     }
 
-    CompositionLocalProvider(LocalPageGlow provides (showTabs || currentRoute == Routes.RECORD)) {
+    CompositionLocalProvider(LocalPageGlow provides (showTabs || currentRoute == Routes.RECORD), LocalIsViewer provides isViewer) {
         Row(
             Modifier
                 .fillMaxSize()
@@ -293,7 +302,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                                 onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
                                 onParkedCar = { navController.navigate(Routes.PARKED_CAR) { launchSingleTop = true } },
                                 // Small phones have no room for both.
-                                showsHints = deletion == null,
+                                showsHints = deletion == null && !isViewer,
                             )
                         }
                     }
@@ -473,6 +482,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                             onGps = { navController.navigate(Routes.SETTINGS_GPS) },
                             onBackup = { navController.navigate(Routes.SETTINGS_BACKUP) },
                             onPlaces = { navController.navigate(Routes.SETTINGS_PLACES) },
+                            onSync = { navController.navigate(Routes.SETTINGS_SYNC) },
                         )
                     }
                     composable(Routes.SETTINGS_AUTOMATIC) {
@@ -493,6 +503,9 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                     }
                     composable(Routes.SETTINGS_BACKUP) {
                         BackupScreen(repository, onBack = { navController.popBackStack() })
+                    }
+                    composable(Routes.SETTINGS_SYNC) {
+                        SyncScreen(repository, onBack = { navController.popBackStack() })
                     }
                 }
             }

@@ -66,6 +66,7 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.KnobAction
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LargeKeyText
+import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.ModernKeyText
 import com.shennarwp.wheel.ui.components.ModernTotals
 import com.shennarwp.wheel.ui.components.OnScreen
@@ -153,6 +154,7 @@ internal fun DashboardContent(
     onParkedCar: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val isViewer = LocalIsViewer.current
     val landscape = isLandscape()
     val allTrips = trips.orEmpty()
     val last30Threshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
@@ -163,7 +165,7 @@ internal fun DashboardContent(
     if (ClusterStyle.isModern) {
         WheelPage(
             header = { ModernHomeTitle(parkingKey) },
-            footer = { ModernHomeKeys(status, onStartTrip, onOpenRecording) },
+            footer = if (isViewer) null else ({ ModernHomeKeys(status, onStartTrip, onOpenRecording) }),
             scrolls = false,
             second = {
                 RecentTrips(trips, limitHint, loadRoute, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 8.dp))
@@ -192,11 +194,11 @@ internal fun DashboardContent(
                         Column(Modifier.weight(1f).fillMaxWidth().screenGlass()) {
                             OnScreen {
                                 ScreenTitle("Recent trips")
-                                if (trips?.isEmpty() == true) Caption(NO_TRIPS, Modifier.padding(12.dp))
+                                if (trips?.isEmpty() == true) Caption(noTrips(), Modifier.padding(12.dp))
                                 if (trips != null) TripRows(trips, loadRoute, onOpenTrip, Modifier.weight(1f))
                             }
                         }
-                        Box(Modifier.padding(top = 7.dp)) { control() }
+                        if (!isViewer) Box(Modifier.padding(top = 7.dp)) { control() }
                     }
                 }
             },
@@ -220,7 +222,7 @@ internal fun DashboardContent(
         val control = @Composable { HomeControl(status, onStartTrip, onOpenRecording) }
         WheelPage(
             header = { PageTitle("Wheel", parkingKey) },
-            footer = if (landscape) null else control,
+            footer = if (landscape || isViewer) null else control,
             scrolls = false,
             second = {
                 val fills = landscape || ClusterStyle.isW204
@@ -231,7 +233,7 @@ internal fun DashboardContent(
                     onOpenTrip,
                     (if (fills) Modifier.weight(1f) else Modifier).padding(top = if (landscape) 0.dp else 10.dp),
                 )
-                if (landscape) Box(Modifier.padding(vertical = 10.dp)) { control() }
+                if (landscape && !isViewer) Box(Modifier.padding(vertical = 10.dp)) { control() }
             },
         ) {
             // Upright, the dial leaves at least half of the screen to the trips and the keys.
@@ -270,34 +272,35 @@ internal fun DashboardContent(
         return
     }
 
+    val homeKeys = @Composable {
+        KeyTray(Modifier.fillMaxWidth()) {
+            if (status.isRecording) {
+                OpenRecordingKey(status, onOpenRecording, Modifier.weight(1f))
+                IconKey(
+                    WheelIcons.Stop,
+                    "Stop trip",
+                    { RecordingController.stop(context) },
+                    width = 66.dp,
+                    height = 54.dp,
+                    tone = KeyTone.Danger,
+                    enabled = !status.isFinalizing,
+                )
+            } else {
+                LabelKey(
+                    "Start trip",
+                    onStartTrip,
+                    Modifier.weight(1f),
+                    WheelIcons.Play,
+                    KeyTone.Primary,
+                    height = 54.dp,
+                    textStyle = LargeKeyText,
+                )
+            }
+        }
+    }
     WheelPage(
         header = { PageTitle("Wheel", parkingKey) },
-        footer = {
-            KeyTray(Modifier.fillMaxWidth()) {
-                if (status.isRecording) {
-                    OpenRecordingKey(status, onOpenRecording, Modifier.weight(1f))
-                    IconKey(
-                        WheelIcons.Stop,
-                        "Stop trip",
-                        { RecordingController.stop(context) },
-                        width = 66.dp,
-                        height = 54.dp,
-                        tone = KeyTone.Danger,
-                        enabled = !status.isFinalizing,
-                    )
-                } else {
-                    LabelKey(
-                        "Start trip",
-                        onStartTrip,
-                        Modifier.weight(1f),
-                        WheelIcons.Play,
-                        KeyTone.Primary,
-                        height = 54.dp,
-                        textStyle = LargeKeyText,
-                    )
-                }
-            }
-        },
+        footer = if (isViewer) null else homeKeys,
         scrolls = false,
         second = {
             RecentTrips(
@@ -425,13 +428,13 @@ private fun RecentTrips(
         // Upright, the dial above leaves the room for one row of tiles.
         if (ClusterStyle.isW206 && !isLandscape()) {
             Box(Modifier.heightIn(min = TileHeight)) {
-                if (trips?.isEmpty() == true) Caption(NO_TRIPS, Modifier.padding(top = 8.dp)) else TripTiles(trips.orEmpty(), 0, loadRoute, onOpenTrip)
+                if (trips?.isEmpty() == true) Caption(noTrips(), Modifier.padding(top = 8.dp)) else TripTiles(trips.orEmpty(), 0, loadRoute, onOpenTrip)
             }
             return@Column
         }
         if (trips == null) return@Column
         if (trips.isEmpty()) {
-            Caption(NO_TRIPS, Modifier.padding(top = 8.dp))
+            Caption(noTrips(), Modifier.padding(top = 8.dp))
         }
         if (ClusterStyle.isW206) {
             BoxWithConstraints(Modifier.weight(1f)) {
@@ -475,7 +478,8 @@ private fun TripRows(
     }
 }
 
-private const val NO_TRIPS = "Your trips appear here once you record or import one."
+@Composable
+private fun noTrips() = if (LocalIsViewer.current) "No trips from the main phone yet. See Sync in Settings." else "Your trips appear here once you record or import one."
 
 /** Recent trips side by side in the W206 design, unless the space is too low for that. */
 private const val TILES = 3

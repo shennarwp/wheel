@@ -38,6 +38,7 @@ import com.shennarwp.wheel.ui.components.EntryTotals
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.ImportRow
+import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.MonthHeading
 import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.SearchBar
@@ -98,6 +99,7 @@ internal fun CostsContent(
     onBack: () -> Unit,
     today: LocalDate = LocalDate.now(),
 ) {
+    val isViewer = LocalIsViewer.current
     val grid = rememberLazyGridState()
     var deleting by remember { mutableStateOf<Cost?>(null) }
     // Null while the search is closed.
@@ -137,8 +139,8 @@ internal fun CostsContent(
                                 query = ""
                             })
                         }
-                        if (costs.isEmpty()) IconKey(WheelIcons.Download, "Import from Spritmonitor", onImport)
-                        IconKey(WheelIcons.Plus, "Add a cost", onAdd)
+                        if (costs.isEmpty() && !isViewer) IconKey(WheelIcons.Download, "Import from Spritmonitor", onImport)
+                        if (!isViewer) IconKey(WheelIcons.Plus, "Add a cost", onAdd)
                     }
                 }
             }
@@ -146,7 +148,7 @@ internal fun CostsContent(
         message?.let { Caption(it, Modifier.padding(vertical = 6.dp), WheelColors.Ink) }
         if (costs.isEmpty()) {
             Caption(
-                "No costs yet. Add one with the plus, or use the arrow to import the CSV file with your costs from Spritmonitor.",
+                if (isViewer) "No costs yet." else "No costs yet. Add one with the plus, or use the arrow to import the CSV file with your costs from Spritmonitor.",
                 Modifier.padding(top = 12.dp),
             )
         } else if (shown.isEmpty()) {

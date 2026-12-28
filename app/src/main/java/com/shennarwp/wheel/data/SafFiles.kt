@@ -34,6 +34,15 @@ object SafFiles {
         }
     }
 
+    /** Replaces what is in the file at [uri], also if that was longer. */
+    fun overwrite(context: Context, uri: Uri, file: File) {
+        val output = context.contentResolver.openOutputStream(uri, "wt")
+            ?: throw IOException("Cannot open destination file")
+        output.use { sink ->
+            file.inputStream().use { source -> source.copyTo(sink) }
+        }
+    }
+
     fun writeTextToUri(context: Context, uri: Uri, text: String) {
         val output = context.contentResolver.openOutputStream(uri)
             ?: throw IOException("Cannot open destination file")

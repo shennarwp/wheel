@@ -91,6 +91,7 @@ object AutoBackup {
     }
 
     private fun release(context: Context, folder: Uri) {
+        if (folder == DeviceSync.state.value.folder) return
         try {
             context.contentResolver.releasePersistableUriPermission(folder, FOLDER_ACCESS)
         } catch (error: SecurityException) {

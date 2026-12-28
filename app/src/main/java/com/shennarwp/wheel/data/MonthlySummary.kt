@@ -57,6 +57,7 @@ object MonthlySummary {
     /** Shows the summary of the month before [today], once and only if there were trips. */
     @SuppressLint("MissingPermission")
     internal suspend fun show(context: Context, repository: WheelRepository, today: LocalDate = LocalDate.now()) {
+        if (DeviceSync.isViewer) return
         if (!repository.loadSettings().monthlySummary || !WheelPermissions.hasNotificationPermission(context)) return
         val month = YearMonth.from(today).minusMonths(1)
         val preferences = context.getSharedPreferences(WORK_NAME, Context.MODE_PRIVATE)

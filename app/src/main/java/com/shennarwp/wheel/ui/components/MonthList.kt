@@ -98,9 +98,13 @@ internal fun MonthHeading(month: String, summary: String) {
     }
 }
 
-/** Slides the row of a [noun] left to uncover a delete key, and right for an edit key. */
+/** Slides the row of a [noun] left to uncover a delete key, and right for an edit key. On a viewer it stays where it is. */
 @Composable
 internal fun SwipeKeys(noun: String, onEdit: () -> Unit, onDelete: () -> Unit, row: @Composable (Modifier) -> Unit) {
+    if (LocalIsViewer.current) {
+        row(Modifier)
+        return
+    }
     val scope = rememberCoroutineScope()
     val reveal = with(LocalDensity.current) { 96.dp.toPx() }
     val offset = remember { Animatable(0f) }

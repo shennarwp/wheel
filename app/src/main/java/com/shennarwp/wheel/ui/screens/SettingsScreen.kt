@@ -40,7 +40,9 @@ import com.shennarwp.wheel.core.model.TriggerSettings
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.data.AutoBackup
+import com.shennarwp.wheel.data.DeviceSync
 import com.shennarwp.wheel.data.RenameResult
+import com.shennarwp.wheel.data.SyncRole
 import com.shennarwp.wheel.data.TripLookup
 import com.shennarwp.wheel.data.WeatherLookup
 import com.shennarwp.wheel.data.WeatherStop
@@ -55,6 +57,7 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.LocalSharedWheelPanel
 import com.shennarwp.wheel.ui.components.ModernLamps
 import com.shennarwp.wheel.ui.components.PageTitle
@@ -91,6 +94,7 @@ fun SettingsScreen(
     onGps: () -> Unit,
     onBackup: () -> Unit,
     onPlaces: () -> Unit,
+    onSync: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var renameMessage by remember { mutableStateOf<String?>(null) }
@@ -98,8 +102,10 @@ fun SettingsScreen(
     var settings by remember { mutableStateOf<AppSettings?>(null) }
     val autoBackup by AutoBackup.state.collectAsStateWithLifecycle()
     val vehicles by produceState(initialValue = emptyList<Vehicle>(), repository) { value = repository.listVehicles() }
-    LaunchedEffect(repository) { settings = repository.loadSettings() }
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
+    val sync by DeviceSync.state.collectAsStateWithLifecycle()
+    // On a viewer, the main phone can change them while this page is open.
+    LaunchedEffect(repository, if (sync.role == SyncRole.VIEWER) dataVersion else 0L) { settings = repository.loadSettings() }
     val lookup by repository.tripLookup.collectAsStateWithLifecycle()
     val isLookingUp by repository.isLookingUpMissing.collectAsStateWithLifecycle()
     val incomplete by produceState<Int?>(null, repository, dataVersion, isLookingUp) {
@@ -149,6 +155,8 @@ fun SettingsScreen(
         withoutWeather = withoutWeather,
         weatherLookup = weatherLookup,
         onPlaces = onPlaces,
+        syncSummary = syncSummary(sync),
+        onSync = onSync,
         tripCount = tripCount,
         renameMessage = renameMessage,
         onRenameTrips = {
@@ -179,6 +187,8 @@ internal fun SettingsContent(
     isLookingUp: Boolean = false,
     onLookup: () -> Unit = {},
     onPlaces: () -> Unit = {},
+    syncSummary: String = "Off",
+    onSync: () -> Unit = {},
     tripCount: Int = 0,
     renameMessage: String? = null,
     onRenameTrips: () -> Unit = {},
@@ -189,6 +199,7 @@ internal fun SettingsContent(
     withoutWeather: Int? = null,
     weatherLookup: WeatherLookup? = null,
 ) {
+    val isViewer = LocalIsViewer.current
     var confirmsRename by rememberSaveable { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
     var choosingVehicle by remember { mutableStateOf(false) }
@@ -220,13 +231,15 @@ internal fun SettingsContent(
                     checked = settings.iconFollowsDesign,
                     onCheckedChange = onIconFollowsDesign,
                 )
-                SwitchRow(
-                    title = "Dim at night",
-                    subtitle = "Recording page, after sunset",
-                    icon = WheelIcons.Moon,
-                    checked = settings.nightDimming,
-                    onCheckedChange = onNightDimming,
-                )
+                if (!isViewer) {
+                    SwitchRow(
+                        title = "Dim at night",
+                        subtitle = "Recording page, after sunset",
+                        icon = WheelIcons.Moon,
+                        checked = settings.nightDimming,
+                        onCheckedChange = onNightDimming,
+                    )
+                }
                 SwitchRow(
                     title = "Simple graphics",
                     subtitle = "Faster on slow phones",
@@ -236,6 +249,9 @@ internal fun SettingsContent(
                     divider = false,
                 )
             }
+
+            // The rest belongs to the data, or to recording it.
+            if (isViewer) return@WheelPage
 
             SectionTitle("Speed thresholds, km/h", Modifier.padding(top = 18.dp, bottom = if (ClusterStyle.isModern) 6.dp else 10.dp))
             val thresholds = settings.speedThresholds.thresholdsKmh
@@ -295,6 +311,7 @@ internal fun SettingsContent(
                     checked = settings.monthlySummary,
                     onCheckedChange = onMonthlySummary,
                 )
+                LinkRow("Sync", syncSummary, onSync, icon = WheelIcons.Automatic)
                 val backupSummary = if (backupFailed) "Automatic backup failed" else "ZIP, GPX or Fuelio"
                 LinkRow("Backup and import", backupSummary, onBackup, divider = false, icon = WheelIcons.Upload)
             }
@@ -348,6 +365,13 @@ internal fun SettingsContent(
             }
         },
     ) {
+        if (isViewer) {
+            Section("Data of the main phone", Modifier.padding(top = 14.dp)) {
+                LinkRow("Sync", syncSummary, onSync, icon = WheelIcons.Automatic)
+                LinkRow("Backup", if (backupFailed) "Automatic backup failed" else "ZIP", onBackup, divider = false, icon = WheelIcons.Upload)
+            }
+            return@WheelPage
+        }
         permissions()
         Section("Start automatically", Modifier.padding(top = 14.dp)) {
             TriggerSwitches(settings.triggers, onTriggers)

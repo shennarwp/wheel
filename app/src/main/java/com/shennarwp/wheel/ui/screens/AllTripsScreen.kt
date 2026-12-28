@@ -45,6 +45,7 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.MonthHeading
 import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.PageTitle
@@ -87,6 +88,7 @@ fun AllTripsScreen(
     onBack: (() -> Unit)?,
     onYearReview: ((Int) -> Unit)? = null,
 ) {
+    val isViewer = LocalIsViewer.current
     val today = rememberToday()
     val scope = rememberCoroutineScope()
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
@@ -132,7 +134,7 @@ fun AllTripsScreen(
             }
         },
         onBack = onBack,
-        onRestore = onRestore.takeIf { canRestore },
+        onRestore = onRestore.takeIf { canRestore && !isViewer },
         reviewYear = YearReview.inSeason(today).takeIf { onYearReview != null },
         onYearReview = { onYearReview?.invoke(it) },
         vehicles = vehicles,

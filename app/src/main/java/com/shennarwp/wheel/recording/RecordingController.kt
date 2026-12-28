@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.shennarwp.wheel.core.recording.LiveTrack
 import com.shennarwp.wheel.core.model.TriggerSource
+import com.shennarwp.wheel.data.DeviceSync
 import com.shennarwp.wheel.permissions.WheelPermissions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,7 +37,7 @@ object RecordingController {
     fun start(context: Context, source: TriggerSource): Boolean {
         val current = _status.value
         if (current.isRecording || current.isFinalizing) return true
-        if (!canStart(context)) return false
+        if (DeviceSync.isViewer || !canStart(context)) return false
         val appContext = context.applicationContext
         val intent = Intent(appContext, RecordingService::class.java)
             .setAction(RecordingService.ACTION_START)

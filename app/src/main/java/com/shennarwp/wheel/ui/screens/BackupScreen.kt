@@ -33,6 +33,7 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.StackedKey
@@ -194,9 +195,12 @@ internal fun BackupContent(
     onAutoBackup: (Boolean) -> Unit = {},
     onFolder: () -> Unit = {},
 ) {
+    // The next file of the main phone would replace what is restored or imported.
+    val isViewer = LocalIsViewer.current
     WheelPage(
-        header = { BackHeader("Backup and import", onBack) },
+        header = { BackHeader(if (isViewer) "Backup" else "Backup and import", onBack) },
         second = {
+            if (isViewer) return@WheelPage
             Section("Import from other apps", Modifier.padding(top = 28.dp)) {
                 LinkRow("GPX files", "One or more files, or a ZIP", onImportGpx, enabled = !busy, icon = WheelIcons.Map)
                 LinkRow("Fuelio backup", "Vehicles and trip tracks", onImportFuelio, divider = false, enabled = !busy, icon = WheelIcons.Car)
@@ -212,7 +216,7 @@ internal fun BackupContent(
         Caption("One ZIP file with your trips, vehicles, fuel logs, costs, reminders and settings. Fuel logs and costs are also in it as CSV files for a spreadsheet.", Modifier.padding(top = 4.dp, bottom = 12.dp))
         KeyTray(Modifier.fillMaxWidth()) {
             StackedKey("Export backup", WheelIcons.Upload, onExport, Modifier.weight(1f), enabled = !busy)
-            StackedKey("Restore backup", WheelIcons.Download, onRestore, Modifier.weight(1f), enabled = !busy)
+            if (!isViewer) StackedKey("Restore backup", WheelIcons.Download, onRestore, Modifier.weight(1f), enabled = !busy)
         }
         Section("Automatic backup", Modifier.padding(top = 28.dp)) {
             val isOn = autoBackup.folder != null

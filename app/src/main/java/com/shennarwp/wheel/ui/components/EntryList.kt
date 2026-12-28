@@ -43,8 +43,11 @@ internal fun EntryTotals(figures: List<Pair<String, String>>) {
 
 /** Ends a list that can take in a file from Spritmonitor. The list of the W220 is on a screen, so there it comes after that. */
 @Composable
-internal fun ImportRow(onClick: () -> Unit) = Group(Modifier.padding(top = if (ClusterStyle.isModern) 8.dp else 0.dp)) {
-    LinkRow("Import from Spritmonitor", "Adds what is new in a CSV file", onClick, divider = false, icon = WheelIcons.Download)
+internal fun ImportRow(onClick: () -> Unit) {
+    if (LocalIsViewer.current) return
+    Group(Modifier.padding(top = if (ClusterStyle.isModern) 8.dp else 0.dp)) {
+        LinkRow("Import from Spritmonitor", "Adds what is new in a CSV file", onClick, divider = false, icon = WheelIcons.Download)
+    }
 }
 
 private val EntryCard = RoundedCornerShape(18.dp)
@@ -61,11 +64,13 @@ internal fun EntryRow(
     below: @Composable () -> Unit = {},
     figure: @Composable () -> Unit,
 ) {
+    // These open for editing.
+    val openable = if (LocalIsViewer.current) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
     val face = when {
-        ClusterStyle.isModern -> modifier.card(EntryCard).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp)
+        ClusterStyle.isModern -> modifier.card(EntryCard).then(openable).padding(horizontal = 14.dp)
         ClusterStyle.isW220 ->
-            modifier.background(ScreenColors.Row).bottomDivider(divider).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp)
-        else -> modifier.then(rowBackground()).bottomDivider(divider).clickable(role = Role.Button, onClick = onClick)
+            modifier.background(ScreenColors.Row).bottomDivider(divider).then(openable).padding(horizontal = 12.dp)
+        else -> modifier.then(rowBackground()).bottomDivider(divider).then(openable)
     }
     Row(face.fillMaxWidth().heightIn(min = 82.dp).padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

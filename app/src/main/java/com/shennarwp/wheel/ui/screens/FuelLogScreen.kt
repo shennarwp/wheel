@@ -41,6 +41,7 @@ import com.shennarwp.wheel.ui.components.EntryTotals
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.ImportRow
+import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.MonthHeading
 import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.SwipeKeys
@@ -96,6 +97,7 @@ internal fun FuelLogContent(
     onBack: () -> Unit,
     onStats: () -> Unit = {},
 ) {
+    val isViewer = LocalIsViewer.current
     var deleting by remember { mutableStateOf<Fueling?>(null) }
     val months = remember(log) { log.entries.asReversed().groupBy { YearMonth.from(it.fueling.date) } }
     val average = log.litersPer100Km
@@ -103,15 +105,16 @@ internal fun FuelLogContent(
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
             BackHeader("Fuel", onBack) {
                 IconKeyTray {
-                    if (months.isEmpty()) IconKey(WheelIcons.Download, "Import from Spritmonitor", onImport) else IconKey(WheelIcons.Chart, "Statistics", onStats)
-                    IconKey(WheelIcons.Plus, "Add a fill-up", onAdd)
+                    if (months.isEmpty() && !isViewer) IconKey(WheelIcons.Download, "Import from Spritmonitor", onImport)
+                    if (months.isNotEmpty()) IconKey(WheelIcons.Chart, "Statistics", onStats)
+                    if (!isViewer) IconKey(WheelIcons.Plus, "Add a fill-up", onAdd)
                 }
             }
         }
         message?.let { Caption(it, Modifier.padding(vertical = 6.dp), WheelColors.Ink) }
         if (months.isEmpty()) {
             Caption(
-                "No fill-ups yet. Add one with the plus, or use the arrow to import the CSV file with your fuelings from Spritmonitor.",
+                if (isViewer) "No fill-ups yet." else "No fill-ups yet. Add one with the plus, or use the arrow to import the CSV file with your fuelings from Spritmonitor.",
                 Modifier.padding(top = 12.dp),
             )
         }
