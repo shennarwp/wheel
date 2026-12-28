@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -388,8 +389,9 @@ internal fun TripDetailContent(
     val hasHero = ClusterStyle.isW206 && !isLandscape()
     val isLarge = isLargeScreen()
     val heroHeight = if (isLarge) 460.dp else 300.dp
-    // Sideways on a tablet, the map and the replay stay in place, beside the speeds.
-    val holdsMap = isLarge && isLandscape()
+    // Sideways, the map stays in place, beside the speeds. The keys of the replay are below it on a tablet, and at the right on a phone, where they would leave little of the map.
+    val holdsMap = isLandscape()
+    val replayBeside = holdsMap && !isLarge
     // Over a hero map, the title moves to the header just before it slides under the keys.
     val titleHeight = with(LocalDensity.current) { (if (hasHero) heroHeight - 100.dp else 60.dp).roundToPx() }
     val titleHidden by remember(titleHeight, holdsMap) { derivedStateOf { !holdsMap && scrollState.value > titleHeight } }
@@ -443,6 +445,18 @@ internal fun TripDetailContent(
         }
     }
 
+    val titleAndDate = @Composable { modifier: Modifier ->
+        Column(modifier) {
+            Text(tripTitle(trip), style = WheelType.TripTitle, maxLines = if (holdsMap) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+            val tags = trip.tags.joinToString(", ")
+            // The star lines up with the title. The space around it to touch reaches into the margin.
+            Row(Modifier.offset(x = if (isViewer && !trip.isStarred) 0.dp else (-9).dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!isViewer) StarToggle(trip.isStarred, onStar) else if (trip.isStarred) Star(true, Modifier.padding(horizontal = 9.dp))
+                Caption(if (tags.isEmpty()) formatTripDate(trip) else "${formatTripDate(trip)}. $tags")
+            }
+        }
+    }
+
     val speedPanel = @Composable { SpeedPanel(stats) { frame()?.speedKmh } }
 
     WheelPage(
@@ -455,6 +469,9 @@ internal fun TripDetailContent(
         },
         coversHero = titleHidden,
         second = {
+            if (replayBeside) {
+                Box(if (ClusterStyle.isW220) Modifier.padding(top = 14.dp).wide().fillMaxWidth().bezel() else Modifier) { replayControls() }
+            }
             if (holdsMap) {
                 speedPanel()
                 if (trip.notes.isNotBlank()) Text(trip.notes, Modifier.padding(top = 12.dp))
@@ -483,8 +500,14 @@ internal fun TripDetailContent(
                     DistanceDrums(stats.distanceMeters, digits = 4, size = DrumSize.Small)
                 }
             } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                     BackKey(onBack)
+                    if (holdsMap) {
+                        titleAndDate(Modifier.weight(1f))
+                        DistanceDrums(stats.distanceMeters, digits = 4, size = DrumSize.Medium)
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                     IconKeyTray {
                         IconKey(WheelIcons.Share, "Share trip", { panel = TripPanel.Share })
                         if (isViewer) return@IconKeyTray
@@ -501,21 +524,11 @@ internal fun TripDetailContent(
             }
         },
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(tripTitle(trip), style = WheelType.TripTitle)
-                val tags = trip.tags.joinToString(", ")
-                // The star lines up with the title. The space around it to touch reaches into the margin.
-                Row(Modifier.offset(x = if (isViewer && !trip.isStarred) 0.dp else (-9).dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!isViewer) StarToggle(trip.isStarred, onStar) else if (trip.isStarred) Star(true, Modifier.padding(horizontal = 9.dp))
-                    Caption(if (tags.isEmpty()) formatTripDate(trip) else "${formatTripDate(trip)}. $tags")
-                }
+        if (!holdsMap) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                titleAndDate(Modifier.weight(1f))
+                DistanceDrums(stats.distanceMeters, digits = 4, size = DrumSize.Medium)
             }
-            DistanceDrums(stats.distanceMeters, digits = 4, size = DrumSize.Medium)
         }
         if (trip.notes.isNotBlank() && !holdsMap) Text(trip.notes, Modifier.padding(top = 8.dp))
         message?.let {
@@ -528,7 +541,7 @@ internal fun TripDetailContent(
         if (ClusterStyle.isW220) {
             Column(Modifier.then(if (holdsMap) Modifier.weight(1f) else Modifier).padding(top = 14.dp).wide().fillMaxWidth().bezel()) {
                 map(Modifier.fillMaxWidth().then(if (holdsMap) Modifier.weight(1f) else Modifier.height(if (isLarge) 420.dp else 180.dp)).clip(FrameScreenShape), PaddingValues(), null)
-                replayControls()
+                if (!replayBeside) replayControls()
             }
         } else if (!hasHero) {
             val mapShape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
@@ -544,7 +557,7 @@ internal fun TripDetailContent(
                 null,
             )
         }
-        if (!ClusterStyle.isW220) replayControls()
+        if (!ClusterStyle.isW220 && !replayBeside) replayControls()
         if (!holdsMap) speedPanel()
     }
 

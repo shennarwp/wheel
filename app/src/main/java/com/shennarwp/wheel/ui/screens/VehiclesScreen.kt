@@ -76,7 +76,6 @@ import com.shennarwp.wheel.ui.components.NumberPlate
 import com.shennarwp.wheel.ui.components.OdometerReadout
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.RowDivider
-import com.shennarwp.wheel.ui.components.ScrollingPane
 import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.SwitchRow
 import com.shennarwp.wheel.ui.components.TonalStrip
@@ -90,8 +89,6 @@ import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
-import com.shennarwp.wheel.ui.components.rememberColumnScroll
-import com.shennarwp.wheel.ui.components.scrollsWith
 import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.components.woodConsole
 import com.shennarwp.wheel.ui.components.woodTrim
@@ -571,7 +568,7 @@ internal fun VehicleContent(
         KeyTray(
             console
                 .navigationBarsPadding()
-                .padding(horizontal = if (ClusterStyle.isW204 && !isLandscape()) 0.dp else 20.dp)
+                .padding(horizontal = if (ClusterStyle.isW204) 0.dp else 20.dp)
                 .padding(top = 8.dp, bottom = 12.dp)
                 .fillMaxWidth(),
         ) {
@@ -588,16 +585,16 @@ internal fun VehicleContent(
     }
 
     if (isLandscape()) {
-        val columns = rememberColumnScroll()
+        // The photo and the key below it stay in place. Only the details scroll.
         Row(Modifier.fillMaxSize().pageBackground()) {
-            ScrollingPane(columns, 0, Modifier.weight(1f).fillMaxHeight()) {
-                VehiclePhoto(summary.photo, description, Modifier.fillMaxSize(), photoVersion)
-                CompositionLocalProvider(LocalKeysOnPicture provides true, content = keys)
-            }
-            Column(Modifier.weight(1f).statusBarsPadding()) {
-                Column(Modifier.weight(1f).scrollsWith(columns, 1)) { details() }
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Box(Modifier.weight(1f)) {
+                    VehiclePhoto(summary.photo, description, Modifier.fillMaxSize(), photoVersion)
+                    CompositionLocalProvider(LocalKeysOnPicture provides true, content = keys)
+                }
                 showTrips()
             }
+            Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) { details() }
         }
     } else {
         Column(Modifier.fillMaxSize().pageBackground()) {

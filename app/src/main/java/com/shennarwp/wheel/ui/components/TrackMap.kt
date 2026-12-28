@@ -94,6 +94,9 @@ import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 private const val DARK_MAP_STYLE = """[
@@ -176,6 +179,16 @@ private val hiddenControls = MapUiSettings(
 /** Camera updates fail before the Maps SDK is ready, which can be later than the first composition. */
 private suspend fun CameraPositionState.animateTo(context: Context, update: () -> CameraUpdate) {
     if (MapsInitializer.initialize(context) == ConnectionResult.SUCCESS) animate(update())
+}
+
+/** Runs [show] when a map opens. While the page around it is still settling, its animation can be cut short, and then the map jumps there. */
+private suspend fun CameraPositionState.openWith(context: Context, update: () -> CameraUpdate, show: suspend () -> Unit) {
+    try {
+        show()
+    } catch (_: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        if (cameraMoveStartedReason != CameraMoveStartedReason.GESTURE && MapsInitializer.initialize(context) == ConnectionResult.SUCCESS) move(update())
+    }
 }
 
 private fun mapStyle(): String = when (ClusterStyle.design) {
@@ -392,14 +405,13 @@ internal fun RouteMap(
         LatLngBounds.builder().apply { points.forEach { include(it) } }.build()
     }
     val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(start, 14f) }
-    suspend fun showAll() {
-        if (bounds.northeast == bounds.southwest) {
-            camera.animateTo(context) { CameraUpdateFactory.newLatLngZoom(bounds.northeast, 16f) }
-        } else {
-            camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(bounds, if (weather.isEmpty()) 100 else 160) }
-        }
+    fun wholeRoute() = if (bounds.northeast == bounds.southwest) {
+        CameraUpdateFactory.newLatLngZoom(bounds.northeast, 16f)
+    } else {
+        CameraUpdateFactory.newLatLngBounds(bounds, if (weather.isEmpty()) 100 else 160)
     }
-    LaunchedEffect(bounds) { showAll() }
+    suspend fun showAll() = camera.animateTo(context) { wholeRoute() }
+    LaunchedEffect(bounds) { camera.openWith(context, { wholeRoute() }) { showAll() } }
     val scope = rememberCoroutineScope()
     Box(modifier.then(expandable("Map of the trip", onClick))) {
         DarkMap(camera, Modifier.matchParentSize(), padding, onClick) {
@@ -601,7 +613,7 @@ fun RoutesMap(
     val opening = remember(points, focus) { if (focus.isEmpty()) all else boundsOf(focus) }
     val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(opening.center, 8f) }
     suspend fun show(bounds: LatLngBounds) = camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(bounds, 60) }
-    LaunchedEffect(opening) { show(opening) }
+    LaunchedEffect(opening) { camera.openWith(context, { CameraUpdateFactory.newLatLngBounds(opening, 60) }) { show(opening) } }
     Box(modifier.then(expandable("Map of the year", onClick))) {
         DarkMap(camera, Modifier.matchParentSize(), onClick = onClick) {
             routes.forEach { RouteLines(it, width = 6f) }
@@ -654,7 +666,7 @@ fun RoadsMap(
         if (camera.isMoving && camera.cameraMoveStartedReason != CameraMoveStartedReason.DEVELOPER_ANIMATION) wasMoved = true
     }
     suspend fun show(bounds: LatLngBounds) = camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(bounds, 60) }
-    LaunchedEffect(opening) { if (!wasMoved) show(opening) }
+    LaunchedEffect(opening) { if (!wasMoved) camera.openWith(context, { CameraUpdateFactory.newLatLngBounds(opening, 60) }) { show(opening) } }
     Box(modifier.then(expandable("Map of all roads", onClick))) {
         DarkMap(camera, Modifier.matchParentSize(), onClick = onClick) {
             roads.forEach { road ->

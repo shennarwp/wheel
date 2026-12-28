@@ -181,8 +181,29 @@ internal fun YearReviewContent(
             onDismiss = { choosingYear = false },
         )
     }
-    // On a tablet held sideways, the map fills the column down to the figures below it.
-    val holdsMap = isLargeScreen() && isLandscape()
+    val summary = @Composable {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
+            Arrangement.SpaceBetween,
+            Alignment.CenterVertically,
+        ) {
+            SectionTitle(review.year.toString())
+            DistanceDrums(review.meters, digits = 6, size = DrumSize.Medium)
+        }
+        figures()
+        if (review.busiestDay != null || review.previousMeters != null) {
+            Group(if (ClusterStyle.isModern) Modifier.padding(top = 12.dp) else Modifier) {
+                review.busiestDay?.let { (date, meters) ->
+                    val day = DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH).format(date)
+                    ValueRow("Most in a day", "${formatDistance(meters)} on $day", divider = review.previousMeters != null)
+                }
+                review.previousMeters?.let { ValueRow("All of ${review.year - 1}", formatDistance(it), divider = false) }
+            }
+        }
+    }
+    // Sideways, the map stays in place and fills the column, on a tablet down to the figures below it.
+    val holdsMap = isLandscape()
+    val figuresBeside = holdsMap && !isLargeScreen()
     WheelPage(
         holdsContent = holdsMap,
         header = {
@@ -191,6 +212,7 @@ internal fun YearReviewContent(
             }
         },
         second = {
+            if (figuresBeside) summary()
             Section("Distance by month, km", Modifier.padding(top = 18.dp, bottom = 8.dp), titleOnCard = true) {
                 MonthChart(review.metersByMonth)
             }
@@ -217,23 +239,7 @@ internal fun YearReviewContent(
     ) {
         val mapModifier = if (holdsMap) mapFrame(Modifier.weight(1f)) else mapFrame()
         yearRoutes?.let { RoutesMap(it.routes, mapModifier, it.focus, onClick = { mapExpanded = true }) } ?: Row(mapModifier) {}
-        Row(
-            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
-            Arrangement.SpaceBetween,
-            Alignment.CenterVertically,
-        ) {
-            SectionTitle(review.year.toString())
-            DistanceDrums(review.meters, digits = 6, size = DrumSize.Medium)
-        }
-        figures()
-        if (review.busiestDay == null && review.previousMeters == null) return@WheelPage
-        Group(if (ClusterStyle.isModern) Modifier.padding(top = 12.dp) else Modifier) {
-            review.busiestDay?.let { (date, meters) ->
-                val day = DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH).format(date)
-                ValueRow("Most in a day", "${formatDistance(meters)} on $day", divider = review.previousMeters != null)
-            }
-            review.previousMeters?.let { ValueRow("All of ${review.year - 1}", formatDistance(it), divider = false) }
-        }
+        if (!figuresBeside) summary()
     }
 }
 
@@ -265,7 +271,7 @@ private fun FuelAndCosts(spending: YearSpending) {
 @Composable
 private fun mapHeight(): Dp = when {
     !isLargeScreen() -> 230.dp
-    isLandscape() -> (LocalConfiguration.current.screenHeightDp * 0.6f).dp
+    isLandscape() -> (LocalConfiguration.current.screenHeightDp * 0.55f).dp
     else -> 420.dp
 }
 

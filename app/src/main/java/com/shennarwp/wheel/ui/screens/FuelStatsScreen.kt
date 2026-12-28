@@ -126,18 +126,13 @@ internal fun FuelStatsContent(log: FuelLog, costs: List<Cost>, onBack: () -> Uni
     val hasData = log.entries.isNotEmpty() || costs.isNotEmpty()
     WheelPage(
         header = {
-            Column {
-                BackHeader("Statistics", onBack)
-                if (hasData) {
-                    SelectorKeys(
-                        choices.map { it to it.label },
-                        range,
-                        { chosen = it },
-                        Modifier.edgeToEdge().fillMaxWidth().padding(top = 6.dp),
-                        height = 48.dp,
-                    )
-                }
+            val ranges = @Composable { modifier: Modifier ->
+                SelectorKeys(choices.map { it to it.label }, range, { chosen = it }, modifier, height = 48.dp)
             }
+            TitleAndChoice(
+                { BackHeader("Statistics", onBack) },
+                if (hasData) ({ beside -> ranges(if (beside) Modifier.fillMaxWidth() else Modifier.edgeToEdge().fillMaxWidth().padding(top = 6.dp)) }) else null,
+            )
         },
         second = {
             MonthlyCosts(log, costs, stats.currency, today)

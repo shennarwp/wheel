@@ -35,7 +35,6 @@ import com.shennarwp.wheel.ui.components.ModernLamps
 import com.shennarwp.wheel.ui.components.ModernLimitSign
 import com.shennarwp.wheel.ui.components.ModernSpeedometer
 import com.shennarwp.wheel.ui.components.RingCard
-import com.shennarwp.wheel.ui.components.ScrollingPane
 import com.shennarwp.wheel.ui.components.SheetShape
 import com.shennarwp.wheel.ui.components.TonalStrip
 import com.shennarwp.wheel.ui.components.ValueRow
@@ -43,8 +42,6 @@ import com.shennarwp.wheel.ui.components.hasNarrowColumns
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.raised
-import com.shennarwp.wheel.ui.components.rememberColumnScroll
-import com.shennarwp.wheel.ui.components.scrollsWith
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.theme.WheelColors
@@ -90,25 +87,22 @@ internal fun ModernRecordingPage(
 
     Box(Modifier.fillMaxSize().pageBackground()) {
         if (landscape) {
-            val columns = rememberColumnScroll()
             Row(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 if (showsMap) {
                     LiveMap(status.liveTrack, Modifier.weight(1f).fillMaxHeight(), Modifier.padding(end = 16.dp, bottom = 40.dp))
                 } else {
-                    ScrollingPane(columns, 0, Modifier.weight(1f).fillMaxHeight()) {
-                        Box(
-                            Modifier.fillMaxSize().padding(start = 20.dp, top = 12.dp, bottom = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) { dial(Modifier) }
-                    }
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, top = 12.dp, bottom = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { dial(Modifier) }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = 12.dp)) {
                     Box(Modifier.padding(horizontal = 20.dp)) { header() }
                     Column(
-                        // The map keeps its place. A drag on it moves the map.
+                        // The map or the dial keeps its place.
                         Modifier
                             .weight(1f)
-                            .then(if (showsMap) Modifier.verticalScroll(rememberScrollState()) else Modifier.scrollsWith(columns, 1))
+                            .verticalScroll(rememberScrollState())
                             .padding(horizontal = 20.dp, vertical = 8.dp),
                         Arrangement.Center,
                     ) {

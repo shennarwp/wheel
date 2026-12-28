@@ -205,6 +205,7 @@ internal fun SettingsContent(
     var choosingVehicle by remember { mutableStateOf(false) }
     WheelPage(
         header = { PageTitle("Settings") },
+        scrollsApart = true,
         second = {
             SectionTitle("Design", Modifier.padding(top = 8.dp, bottom = 10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

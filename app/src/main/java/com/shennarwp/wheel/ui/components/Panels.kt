@@ -145,10 +145,11 @@ internal fun Modifier.raised(distance: Dp) = layout { measurable, constraints ->
 /**
  * Standard page: a fixed header, content and an optional footer that stays above the system bars.
  * [second] continues the content below it, or in landscape in its own column on the right.
- * Both columns scroll together. The content scrolls unless [scrolls] is false, in which case it has to fit the space it is given.
+ * Both columns scroll together, or each by itself with [scrollsApart], for columns of very different length. The content scrolls unless [scrolls] is false, in which case it has to fit the space it is given.
  * A [hero] is a picture at the very top of an upright page that scrolls along. The header floats over it, and gets a
  * background once [coversHero] is true.
  * With [holdsContent], the content of a sideways page stays in place and gets the full height, and only [second] scrolls.
+ * On a tablet held sideways, and above content that stays, the header spans both columns, so that they start at the same height.
  */
 @Composable
 fun WheelPage(
@@ -160,68 +161,78 @@ fun WheelPage(
     hero: (@Composable () -> Unit)? = null,
     coversHero: Boolean = false,
     holdsContent: Boolean = false,
+    scrollsApart: Boolean = false,
     second: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val twoColumns = second != null && isLandscape()
+    val spansColumns = twoColumns && (isLargeScreen() || holdsContent)
+    val contentScroll = rememberScrollState()
     val columns = rememberColumnScroll(scrollState)
     val shownHero = hero.takeIf { !isLandscape() }
 
     fun Modifier.scrolling(column: Int = 0) = when {
         !scrolls -> this
         twoColumns && holdsContent -> if (column == 0) padding(bottom = 8.dp) else verticalScroll(scrollState).padding(bottom = 20.dp)
+        twoColumns && scrollsApart -> verticalScroll(if (column == 0) contentScroll else scrollState).padding(bottom = 20.dp)
         twoColumns -> scrollsWith(columns, column).padding(bottom = 20.dp)
         else -> verticalScroll(scrollState).padding(bottom = 20.dp)
     }
-    Row(
-        modifier = modifier
+    // The horizon behind a W206 dial reaches up under the header.
+    val topHeader = @Composable { Box(Modifier.zIndex(if (ClusterStyle.isW206) 1f else 0f).padding(top = 8.dp)) { header() } }
+    val body = @Composable { bodyModifier: Modifier ->
+        Row(bodyModifier, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                if (shownHero != null) {
+                    Box(Modifier.weight(1f)) {
+                        Column(Modifier.fillMaxSize().scrolling()) {
+                            Box(Modifier.overMargins()) { shownHero() }
+                            content()
+                            second?.invoke(this)
+                        }
+                        Box(
+                            Modifier
+                                .overMargins()
+                                .then(if (coversHero) Modifier.pageBackground() else Modifier)
+                                .statusBarsPadding()
+                                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp),
+                        ) { header() }
+                    }
+                } else {
+                    if (!spansColumns) topHeader()
+                    Column(Modifier.weight(1f).fillMaxWidth().scrolling()) {
+                        content()
+                        if (second != null && !twoColumns) second()
+                    }
+                }
+                if (footer != null) {
+                    val console = if (ClusterStyle.isW220 && !isLandscape()) {
+                        Modifier.overMargins().padding(top = 11.dp).woodConsole(below = navigationBarHeight()).padding(horizontal = 20.dp, vertical = 6.dp)
+                    } else {
+                        Modifier
+                    }
+                    Box(console.padding(top = 8.dp, bottom = 12.dp)) { footer() }
+                }
+            }
+            if (second != null && twoColumns) {
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().scrolling(column = 1).padding(top = if (spansColumns) 0.dp else 8.dp),
+                    content = second,
+                )
+            }
+        }
+    }
+    Column(
+        modifier
             .fillMaxSize()
             .pageBackground()
             .then(if (shownHero == null) Modifier.statusBarsPadding() else Modifier)
             .navigationBarsPadding()
             .imePadding()
             .padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            if (shownHero != null) {
-                Box(Modifier.weight(1f)) {
-                    Column(Modifier.fillMaxSize().scrolling()) {
-                        Box(Modifier.overMargins()) { shownHero() }
-                        content()
-                        second?.invoke(this)
-                    }
-                    Box(
-                        Modifier
-                            .overMargins()
-                            .then(if (coversHero) Modifier.pageBackground() else Modifier)
-                            .statusBarsPadding()
-                            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp),
-                    ) { header() }
-                }
-            } else {
-                // The horizon behind a W206 dial reaches up under the header.
-                Box(Modifier.zIndex(if (ClusterStyle.isW206) 1f else 0f).padding(top = 8.dp)) { header() }
-                Column(Modifier.weight(1f).fillMaxWidth().scrolling()) {
-                    content()
-                    if (second != null && !twoColumns) second()
-                }
-            }
-            if (footer != null) {
-                val console = if (ClusterStyle.isW220 && !isLandscape()) {
-                    Modifier.overMargins().padding(top = 11.dp).woodConsole(below = navigationBarHeight()).padding(horizontal = 20.dp, vertical = 6.dp)
-                } else {
-                    Modifier
-                }
-                Box(console.padding(top = 8.dp, bottom = 12.dp)) { footer() }
-            }
-        }
-        if (second != null && twoColumns) {
-            Column(
-                Modifier.weight(1f).fillMaxHeight().scrolling(column = 1).padding(top = 8.dp),
-                content = second,
-            )
-        }
+        if (spansColumns) topHeader()
+        body(Modifier.weight(1f).fillMaxWidth())
     }
 }
 

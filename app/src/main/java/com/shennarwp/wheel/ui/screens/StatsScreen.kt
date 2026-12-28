@@ -2,6 +2,7 @@ package com.shennarwp.wheel.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -57,6 +58,7 @@ import com.shennarwp.wheel.ui.components.WideFigure
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.hasNarrowColumns
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.components.produceKeptState
 import com.shennarwp.wheel.ui.formatCount
@@ -139,6 +141,7 @@ internal fun StatsContent(
     }
 
     WheelPage(
+        scrollsApart = true,
         second = {
             if (trips.isNotEmpty()) {
                 DrivenRoadsSection(trips, newRoads.recent, loadRoads)
@@ -164,16 +167,10 @@ internal fun StatsContent(
             }
         },
         header = {
-            Column {
-                PageTitle("Stats")
-                SelectorKeys(
-                    StatsPeriod.entries.map { it to it.label },
-                    period,
-                    { period = it },
-                    Modifier.edgeToEdge().fillMaxWidth().padding(top = 4.dp),
-                    height = 48.dp,
-                )
+            val periods = @Composable { modifier: Modifier ->
+                SelectorKeys(StatsPeriod.entries.map { it to it.label }, period, { period = it }, modifier, height = 48.dp)
             }
+            TitleAndChoice({ PageTitle("Stats") }) { periods(if (it) Modifier.fillMaxWidth() else Modifier.edgeToEdge().fillMaxWidth().padding(top = 4.dp)) }
         },
     ) {
         val dial = when {
@@ -191,6 +188,22 @@ internal fun StatsContent(
         if (trips.isNotEmpty()) {
             StartTimes(trips, byWeekdayAndHour, onOpenTrip)
         }
+    }
+}
+
+/** A page's [title] with a [choice] below it, or beside it over the second column on a tablet held sideways. The choice is told which of them. */
+@Composable
+internal fun TitleAndChoice(title: @Composable () -> Unit, choice: (@Composable (beside: Boolean) -> Unit)?) {
+    if (choice != null && isLargeScreen() && isLandscape()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { title() }
+            Box(Modifier.weight(1f)) { choice(true) }
+        }
+        return
+    }
+    Column {
+        title()
+        choice?.invoke(false)
     }
 }
 
