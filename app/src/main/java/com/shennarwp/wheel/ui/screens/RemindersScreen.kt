@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +41,7 @@ import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.SwipeKeys
 import com.shennarwp.wheel.ui.components.monthListColumns
+import com.shennarwp.wheel.ui.components.monthRows
 import com.shennarwp.wheel.ui.components.rowBackground
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDay
@@ -131,10 +130,10 @@ internal fun RemindersContent(
         fun <T> LazyGridScope.section(title: String, items: List<T>, reminderOf: (T) -> Reminder, row: @Composable (T, Modifier, Boolean) -> Unit) {
             if (items.isEmpty()) return
             stickyHeader(key = title) { MonthHeading(title, formatCount(items.size, "reminder")) }
-            itemsIndexed(items, key = { _, item -> reminderOf(item).id }) { index, item ->
+            monthRows(items, columns, keyOf = { reminderOf(it).id }) { _, item, divider ->
                 val reminder = reminderOf(item)
                 SwipeKeys("reminder", onEdit = { onOpen(reminder) }, onDelete = { deleting = reminder }) { modifier ->
-                    row(item, modifier, index / columns < items.lastIndex / columns)
+                    row(item, modifier, divider)
                 }
             }
         }

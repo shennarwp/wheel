@@ -8,9 +8,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -20,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -52,11 +57,10 @@ internal fun monthListColumns(): Int = if (isLandscape() || isLargeScreen()) 2 e
 internal fun ColumnScope.MonthList(state: LazyGridState, isEmpty: Boolean, content: LazyGridScope.() -> Unit) {
     val list = @Composable {
         LazyVerticalGrid(
-            GridCells.Fixed(monthListColumns()),
+            GridCells.Fixed(1),
             state = state,
             contentPadding = PaddingValues(bottom = if (ClusterStyle.isW220) 0.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else if (ClusterStyle.isW220) 1.dp else 24.dp),
             content = content,
         )
     }
@@ -64,6 +68,25 @@ internal fun ColumnScope.MonthList(state: LazyGridState, isEmpty: Boolean, conte
         Box(Modifier.weight(1f, fill = false).padding(top = 6.dp, bottom = 16.dp).wide().bezel().screenGlass()) { OnScreen(list) }
     } else {
         list()
+    }
+}
+
+/** How many lines of a [MonthList] this many rows take. */
+internal fun monthLines(rows: Int, columns: Int): Int = (rows + columns - 1) / columns
+
+/** The [items] of a month in a [MonthList]. Those next to each other are as tall as the taller one. The last line has no divider. */
+internal fun <T> LazyGridScope.monthRows(items: List<T>, columns: Int, keyOf: (T) -> Any, row: @Composable (index: Int, item: T, divider: Boolean) -> Unit) {
+    val lines = monthLines(items.size, columns)
+    items(lines, key = { keyOf(items[it * columns]) }) { line ->
+        val gap = if (ClusterStyle.isModern) 12.dp else if (ClusterStyle.isW220) 1.dp else 24.dp
+        Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(gap)) {
+            for (index in line * columns until (line + 1) * columns) {
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    val item = items.getOrNull(index) ?: return@Box
+                    key(keyOf(item)) { row(index, item, line < lines - 1) }
+                }
+            }
+        }
     }
 }
 
@@ -102,7 +125,7 @@ internal fun MonthHeading(month: String, summary: String) {
 @Composable
 internal fun SwipeKeys(noun: String, onEdit: () -> Unit, onDelete: () -> Unit, row: @Composable (Modifier) -> Unit) {
     if (LocalIsViewer.current) {
-        row(Modifier)
+        row(Modifier.fillMaxHeight())
         return
     }
     val scope = rememberCoroutineScope()
@@ -128,11 +151,12 @@ internal fun SwipeKeys(noun: String, onEdit: () -> Unit, onDelete: () -> Unit, r
             )
         }
     }
-    Box(Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxSize()) {
         if (offset.value < 0f) UncoveredKey("Delete", WheelIcons.Trash, KeyTone.Danger, Alignment.CenterEnd, onDelete)
         if (offset.value > 0f) UncoveredKey("Edit", WheelIcons.Edit, KeyTone.Neutral, Alignment.CenterStart, onEdit)
         row(
             Modifier
+                .fillMaxHeight()
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .draggable(
                     state = rememberDraggableState { delta ->

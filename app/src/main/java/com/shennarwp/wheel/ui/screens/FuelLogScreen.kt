@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +44,7 @@ import com.shennarwp.wheel.ui.components.MonthHeading
 import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.SwipeKeys
 import com.shennarwp.wheel.ui.components.monthListColumns
+import com.shennarwp.wheel.ui.components.monthRows
 import com.shennarwp.wheel.ui.components.onSurface
 import com.shennarwp.wheel.ui.components.rowBackground
 import com.shennarwp.wheel.ui.formatConsumption
@@ -120,16 +119,16 @@ internal fun FuelLogContent(
         }
         val columns = monthListColumns()
         MonthList(rememberLazyGridState(), isEmpty = months.isEmpty()) {
-            if (average != null) item(key = "totals", span = { GridItemSpan(maxLineSpan) }) { EntryTotals(totals(log, average)) }
+            if (average != null) item(key = "totals") { EntryTotals(totals(log, average)) }
             months.forEach { (month, entries) ->
                 stickyHeader(key = month.toString()) { MonthHeading(formatMonth(month), monthSummary(entries.size, "fill-up", entries.mapNotNull { (fueling) -> fueling.price?.let { it to fueling.currency } })) }
-                itemsIndexed(entries, key = { _, entry -> entry.fueling.id }) { index, entry ->
+                monthRows(entries, columns, keyOf = { it.fueling.id }) { _, entry, divider ->
                     SwipeKeys("fill-up", onEdit = { onOpen(entry.fueling) }, onDelete = { deleting = entry.fueling }) { modifier ->
-                        FuelRow(entry, average, { onOpen(entry.fueling) }, modifier, divider = index / columns < entries.lastIndex / columns)
+                        FuelRow(entry, average, { onOpen(entry.fueling) }, modifier, divider)
                     }
                 }
             }
-            if (!ClusterStyle.isW220 && months.isNotEmpty()) item(key = "import", span = { GridItemSpan(maxLineSpan) }) { ImportRow(onImport) }
+            if (!ClusterStyle.isW220 && months.isNotEmpty()) item(key = "import") { ImportRow(onImport) }
         }
         if (ClusterStyle.isW220 && months.isNotEmpty()) ImportRow(onImport)
     }

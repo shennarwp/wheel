@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,7 +56,9 @@ import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.hasNarrowColumns
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.isLargeScreen
+import com.shennarwp.wheel.ui.components.monthLines
 import com.shennarwp.wheel.ui.components.monthListColumns
+import com.shennarwp.wheel.ui.components.monthRows
 import com.shennarwp.wheel.ui.components.rowBackground
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
@@ -260,14 +260,14 @@ internal fun AllTripsContent(
         val columns = monthListColumns()
         MonthList(grid, isEmpty = months.isEmpty()) {
             if (review != null && reviewInList) {
-                item(key = "review", span = { GridItemSpan(maxLineSpan) }) { YearReviewRow(review) { onYearReview(review.year) } }
+                item(key = "review") { YearReviewRow(review) { onYearReview(review.year) } }
             }
             months.forEach { (month, monthTrips) ->
                 stickyHeader(key = month.toString()) {
                     val distance = formatDistance(monthTrips.sumOf { it.stats?.distanceMeters ?: 0.0 })
                     MonthHeading(formatMonth(month), "${formatCount(monthTrips.size, "trip")}, $distance")
                 }
-                itemsIndexed(monthTrips, key = { _, trip -> trip.id }) { index, trip ->
+                monthRows(monthTrips, columns, keyOf = { it.id }) { index, trip, divider ->
                     SwipeKeys("trip", onEdit = { onEdit(trip) }, onDelete = { deleting = trip }) { rowModifier ->
                         TripRow(
                             trip,
@@ -275,7 +275,7 @@ internal fun AllTripsContent(
                             loadRoute,
                             onClick = { onOpenTrip(trip.id) },
                             modifier = rowModifier,
-                            divider = index / columns < monthTrips.lastIndex / columns,
+                            divider = divider,
                             isFirst = index == 0 && month == months.keys.first(),
                             note = reasons[trip.id],
                         )
@@ -286,9 +286,10 @@ internal fun AllTripsContent(
     }
 
     if (choosingMonth && months.isNotEmpty()) {
-        // Every month takes one place for its heading and one for each of its trips.
+        // Every month takes one place for its heading and one for each line of its trips.
         val first = if (review != null && !ClusterStyle.isW220) 1 else 0
-        val headings = months.values.runningFold(first) { index, monthTrips -> index + 1 + monthTrips.size }
+        val columns = monthListColumns()
+        val headings = months.values.runningFold(first) { index, monthTrips -> index + 1 + monthLines(monthTrips.size, columns) }
         MonthSheet(
             tripCounts = months.mapValues { it.value.size },
             current = months.keys.elementAt(headings.indexOfLast { it <= grid.firstVisibleItemIndex }.coerceIn(0, months.size - 1)),

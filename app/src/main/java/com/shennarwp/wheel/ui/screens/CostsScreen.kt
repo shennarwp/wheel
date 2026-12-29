@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +42,7 @@ import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.SearchBar
 import com.shennarwp.wheel.ui.components.SwipeKeys
 import com.shennarwp.wheel.ui.components.monthListColumns
+import com.shennarwp.wheel.ui.components.monthRows
 import com.shennarwp.wheel.ui.components.onSurface
 import com.shennarwp.wheel.ui.components.rowBackground
 import com.shennarwp.wheel.ui.formatDay
@@ -157,7 +156,7 @@ internal fun CostsContent(
         val columns = monthListColumns()
         MonthList(grid, isEmpty = months.isEmpty()) {
             if (shown.isNotEmpty()) {
-                item(key = "totals", span = { GridItemSpan(maxLineSpan) }) {
+                item(key = "totals") {
                     EntryTotals(if (isSearching) foundTotals(shown, today) else totals(sorted, fuelings, today))
                 }
             }
@@ -165,13 +164,13 @@ internal fun CostsContent(
                 stickyHeader(key = month.toString()) {
                     MonthHeading(formatMonth(month, today), monthSummary(monthCosts.size, "cost", monthCosts.map { it.amount to it.currency }))
                 }
-                itemsIndexed(monthCosts, key = { _, cost -> cost.id }) { index, cost ->
+                monthRows(monthCosts, columns, keyOf = { it.id }) { _, cost, divider ->
                     SwipeKeys("cost", onEdit = { onOpen(cost) }, onDelete = { deleting = cost }) { modifier ->
-                        CostRow(cost, today, { onOpen(cost) }, modifier, divider = index / columns < monthCosts.lastIndex / columns)
+                        CostRow(cost, today, { onOpen(cost) }, modifier, divider)
                     }
                 }
             }
-            if (!ClusterStyle.isW220 && query == null && costs.isNotEmpty()) item(key = "import", span = { GridItemSpan(maxLineSpan) }) { ImportRow(onImport) }
+            if (!ClusterStyle.isW220 && query == null && costs.isNotEmpty()) item(key = "import") { ImportRow(onImport) }
         }
         if (ClusterStyle.isW220 && query == null && costs.isNotEmpty()) ImportRow(onImport)
     }
