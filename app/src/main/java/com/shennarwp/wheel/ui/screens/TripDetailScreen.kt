@@ -3,13 +3,18 @@ package com.shennarwp.wheel.ui.screens
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,10 +32,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -64,13 +71,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.model.LatLng
 import com.shennarwp.wheel.core.geo.Sun
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.NamedPlace
+import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
@@ -98,6 +109,7 @@ import com.shennarwp.wheel.ui.components.FullScreenDialog
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.Key
+import com.shennarwp.wheel.ui.components.KeyShape
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.KnobAction
@@ -162,6 +174,8 @@ import com.shennarwp.wheel.ui.tripPicture
 import com.shennarwp.wheel.ui.tripTitle
 import com.shennarwp.wheel.ui.weatherIcon
 import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -397,6 +411,9 @@ internal fun TripDetailContent(
     val titleHidden by remember(titleHeight, holdsMap) { derivedStateOf { !holdsMap && scrollState.value > titleHeight } }
 
     var mapExpanded by rememberSaveable { mutableStateOf(false) }
+    // On a sideways phone, the expanded map fills the screen. A tap on it hides the panels and keys.
+    val floatsPanels = isLandscape() && !isLarge
+    var showPanels by rememberSaveable(mapExpanded) { mutableStateOf(true) }
     val fastest = remember(trip.segments) { StatsCalculator.fastestPoint(trip.segments)?.let { LatLng(it.lat, it.lng) } }
     val thresholds = stats.timeInSpeedBuckets.thresholdsKmh
     val speeds = remember(trip.segments, thresholds) { RouteSpeeds(trip.segments, thresholds).takeIf { it.isKnown } }
@@ -425,6 +442,8 @@ internal fun TripDetailContent(
             showSpeeds = showSpeeds,
             onShowSpeeds = { showSpeeds = it },
             weather = if (keysModifier == null) emptyList() else weather,
+            onTap = if (floatsPanels) ({ showPanels = !showPanels }) else null,
+            showKeys = showPanels || !floatsPanels,
         )
     }
 
@@ -441,6 +460,7 @@ internal fun TripDetailContent(
                 },
                 onSeek = { replaySeconds = it },
                 onRate = { replayRate = it },
+                inRow = floatsPanels && mapExpanded,
             )
         }
     }
@@ -578,26 +598,33 @@ internal fun TripDetailContent(
 
     if (mapExpanded) {
         FullScreenDialog(onDismiss = { mapExpanded = false }) {
+            val hasReplay = totalReplaySeconds > 0.0
+            val expandedMap = @Composable { modifier: Modifier ->
+                Box(modifier) {
+                    val keys = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End)).padding(end = 16.dp, bottom = 16.dp)
+                    map(Modifier.matchParentSize(), PaddingValues(), keys)
+                    if (hasReplay) {
+                        ReplayingSpeedometer(
+                            frame,
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+                                // Above the logo of the map, which has to stay visible. On a sideways phone, the logo is beside it.
+                                .padding(start = 12.dp, bottom = LocalMapSpace.current?.cornerBottom?.plus(if (floatsPanels) 12.dp else 24.dp) ?: 30.dp)
+                                .size(if (isLarge) LargeSpeedometer else if (floatsPanels) SmallSpeedometer else 132.dp),
+                        )
+                    }
+                }
+            }
+            if (floatsPanels) {
+                SidewaysMap(tripTitle(trip), { mapExpanded = false }, remember(trip.segments) { widthToHeight(trip.allPoints) }, showPanels, expandedMap, if (hasReplay) replayControls else null)
+                return@FullScreenDialog
+            }
             ExpandedMap(
                 title = tripTitle(trip),
                 onBack = { mapExpanded = false },
-                startCorner = if (totalReplaySeconds > 0.0) LargeSpeedometer + 12.dp else 0.dp,
-                map = { modifier ->
-                    Box(modifier) {
-                        map(Modifier.matchParentSize(), PaddingValues(), Modifier.padding(end = 16.dp, bottom = 16.dp))
-                        if (totalReplaySeconds > 0.0) {
-                            ReplayingSpeedometer(
-                                frame,
-                                Modifier
-                                    .align(Alignment.BottomStart)
-                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
-                                    // Above the logo of the map, which has to stay visible.
-                                    .padding(start = 12.dp, bottom = LocalMapSpace.current?.cornerBottom?.plus(24.dp) ?: 30.dp)
-                                    .size(if (isLarge) LargeSpeedometer else if (isLandscape()) 116.dp else 132.dp),
-                            )
-                        }
-                    }
-                },
+                startCorner = if (hasReplay) LargeSpeedometer + 12.dp else 0.dp,
+                map = expandedMap,
                 controls = {
                     if (ClusterStyle.isW220 && totalReplaySeconds > 0.0) Column(Modifier.padding(top = 10.dp).bezel()) { replayControls() } else replayControls()
                 },
@@ -853,6 +880,78 @@ private fun LargeExpandedMap(
     }
 }
 
+/** How wide the area of these points is for its height, as a map shows it. */
+private fun widthToHeight(points: List<TrackPoint>): Float {
+    if (points.isEmpty()) return 1f
+    val south = points.minOf { it.lat }
+    val north = points.maxOf { it.lat }
+    val width = (points.maxOf { it.lng } - points.minOf { it.lng }) * cos(Math.toRadians((south + north) / 2))
+    return (width / (north - south).coerceAtLeast(1e-6)).toFloat().coerceIn(0.01f, 100f)
+}
+
+/**
+ * A map on the whole screen of a sideways phone, with the title and a row of [controls] on panels over it, for as long as [showPanels].
+ * [routeShape] is how wide the route is for its height. The route gets the space next to the title or the one below it, where it is larger.
+ */
+@Composable
+private fun SidewaysMap(
+    title: String,
+    onBack: () -> Unit,
+    routeShape: Float,
+    showPanels: Boolean,
+    map: @Composable (Modifier) -> Unit,
+    controls: (@Composable () -> Unit)?,
+) {
+    var titleSize by remember { mutableStateOf(DpSize.Zero) }
+    var controlsHeight by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+    val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
+    // What the dial takes at the left and the keys at the right.
+    val start = sides.calculateLeftPadding(LayoutDirection.Ltr) + if (controls == null) 0.dp else SmallSpeedometer + 24.dp
+    val end = sides.calculateRightPadding(LayoutDirection.Ltr) + 84.dp
+    val barHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    BoxWithConstraints(Modifier.fillMaxSize().pageBackground()) {
+        val bottom = if (controls == null) barHeight else controlsHeight
+        fun routeHeight(from: Dp, top: Dp) = min((maxWidth - from - end - RouteMargin).value / routeShape, (maxHeight - top - bottom - RouteMargin).value)
+        val beside = maxOf(start, titleSize.width)
+        val isBeside = routeHeight(beside, 0.dp) > routeHeight(start, titleSize.height)
+        val free = if (isBeside) PaddingValues(beside, 0.dp, end, bottom) else PaddingValues(start, titleSize.height, end, bottom)
+        // The map shows its whole route once, so it has to know its space from the start.
+        if (titleSize.height > 0.dp && (controls == null || controlsHeight > 0.dp)) {
+            CompositionLocalProvider(LocalMapSpace provides MapSpace(free, cornerBottom = barHeight)) { map(Modifier.matchParentSize()) }
+        }
+        AnimatedVisibility(showPanels, Modifier.align(Alignment.TopStart), enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier
+                    .onSizeChanged { titleSize = with(density) { DpSize(it.width.toDp(), it.height.toDp()) } }
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                    .padding(start = 12.dp, top = 4.dp)
+                    .widthIn(max = 300.dp)
+                    .width(IntrinsicSize.Max)
+                    .mapPanel()
+                    .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
+            ) { BackHeader(title, onBack, WheelType.ScreenTitle.copy(fontSize = 18.sp)) }
+        }
+        if (controls != null) {
+            AnimatedVisibility(showPanels, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+                Box(
+                    Modifier
+                        .onSizeChanged { controlsHeight = with(density) { it.height.toDp() } }
+                        .padding(start = start, end = end, bottom = barHeight + 12.dp)
+                        .fillMaxWidth()
+                        .mapPanel()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) { controls() }
+            }
+        }
+    }
+}
+
+/** What a route leaves free around itself on a map, for its labels. */
+private val RouteMargin = 110.dp
+
+private val SmallSpeedometer = 112.dp
+
 private val ControlsWidth = 720.dp
 
 /** A panel over a map, which gets no touches from it. */
@@ -871,9 +970,34 @@ private fun ReplayControls(
     onPlayPause: () -> Unit,
     onSeek: (Double) -> Unit,
     onRate: (Int) -> Unit,
+    inRow: Boolean = false,
 ) {
     val rates = listOf(1, 2, 4, 8, 16)
     val index = rates.indexOf(rate).coerceAtLeast(0)
+    if (inRow) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            IconKey(
+                if (playing) WheelIcons.Pause else WheelIcons.Play,
+                if (playing) "Pause replay" else "Play replay",
+                onPlayPause,
+                width = 48.dp,
+                height = 48.dp,
+                contentColor = WheelColors.Accent,
+            )
+            ReplayTime(seconds, WheelColors.Ink)
+            ReplayRuler(seconds, totalSeconds, onSeek, Modifier.weight(1f))
+            Caption(formatDuration(totalSeconds))
+            // Back to normal speed after the fastest one.
+            Key(
+                { onRate(rates[(index + 1) % rates.size]) },
+                Modifier.size(56.dp, 44.dp),
+                description = "Replay speed ${rates[index]}×",
+                shape = if (ClusterStyle.isW206) CircleShape else KeyShape,
+                outlined = ClusterStyle.isW206,
+            ) { Text("${rates[index]}×", Modifier.clearAndSetSemantics {}, style = WheelType.BodyBold, maxLines = 1) }
+        }
+        return
+    }
     if (ClusterStyle.isModern) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Key(

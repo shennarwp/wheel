@@ -151,7 +151,7 @@ enum class KeyTone(private val w201Face: KeyFace) {
         }
 }
 
-private val KeyShape: Shape by ByDesign(RoundedCornerShape(9.dp), RectangleShape, RectangleShape, RaisedKeyShape, CircleShape)
+internal val KeyShape: Shape by ByDesign(RoundedCornerShape(9.dp), RectangleShape, RectangleShape, RaisedKeyShape, CircleShape)
 private val TrayShape: Shape by ByDesign(
     RoundedCornerShape(13.dp),
     RoundedCornerShape(4.dp),

@@ -373,6 +373,7 @@ private fun markerClick(onClick: (() -> Unit)?): (Marker) -> Boolean = {
  * The whole route of a saved trip. [replayPosition] adds the replay marker, which moves without redrawing the rest. With [kept], the rest of the route is grey.
  * With [keysModifier], there are keys to zoom and to show the whole route again. A pin with [fastestLabel] marks [fastest].
  * With [speeds], a key colours the route by them, as long as [showSpeeds] is on. [weather] is in the order of the route.
+ * [onTap] is for a tap next to the markers of an expanded map, which can hide the keys with [showKeys].
  */
 @Composable
 internal fun RouteMap(
@@ -391,6 +392,8 @@ internal fun RouteMap(
     showSpeeds: Boolean = false,
     onShowSpeeds: (Boolean) -> Unit = {},
     weather: List<MapWeather> = emptyList(),
+    onTap: (() -> Unit)? = null,
+    showKeys: Boolean = true,
 ) {
     val points = remember(segments) { segments.flatMap { it.points }.map { LatLng(it.lat, it.lng) } }
     if (points.isEmpty()) {
@@ -411,10 +414,13 @@ internal fun RouteMap(
         CameraUpdateFactory.newLatLngBounds(bounds, if (weather.isEmpty()) 100 else 160)
     }
     suspend fun showAll() = camera.animateTo(context) { wholeRoute() }
-    LaunchedEffect(bounds) { camera.openWith(context, { wholeRoute() }) { showAll() } }
+    // The size of the system bars can be known a moment after the map opens, which changes its space.
+    LaunchedEffect(bounds, LocalMapSpace.current?.free) {
+        if (camera.cameraMoveStartedReason != CameraMoveStartedReason.GESTURE) camera.openWith(context, { wholeRoute() }) { showAll() }
+    }
     val scope = rememberCoroutineScope()
     Box(modifier.then(expandable("Map of the trip", onClick))) {
-        DarkMap(camera, Modifier.matchParentSize(), padding, onClick) {
+        DarkMap(camera, Modifier.matchParentSize(), padding, onClick ?: onTap) {
             if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
             if (showSpeeds && speeds != null) SpeedLines(segments, speeds, width = 12f) else RouteLines(kept ?: segments, width = 12f)
             StartMarker(start, onClick)
@@ -452,12 +458,12 @@ internal fun RouteMap(
         }
         if (speeds != null) {
             // The expanded map can reach under the status bar and a camera hole.
-            val edges = if (keysModifier == null) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Top))
+            val edges = if (keysModifier == null) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
             Box(Modifier.matchParentSize().padding(padding).then(edges).padding(horizontal = if (keysModifier == null) 8.dp else 16.dp, vertical = 8.dp)) {
                 // Below the title, if that is over the map.
                 val top = if (LocalMapSpace.current == null) 0.dp else 88.dp
                 if (showSpeeds) SpeedLegend(speeds.thresholdsKmh, Modifier.align(Alignment.TopStart).padding(top = top))
-                CompositionLocalProvider(LocalKeysOnPicture provides true) {
+                if (showKeys) CompositionLocalProvider(LocalKeysOnPicture provides true) {
                     IconKey(
                         WheelIcons.Dial,
                         if (showSpeeds) "Hide speed colors" else "Show speed colors",
@@ -470,7 +476,7 @@ internal fun RouteMap(
                 }
             }
         }
-        if (keysModifier != null) {
+        if (keysModifier != null && showKeys) {
             MapKeys(
                 camera,
                 WheelIcons.Map,
