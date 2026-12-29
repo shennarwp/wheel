@@ -83,7 +83,7 @@ internal data class Overview(
     val parked: Line?,
     val reminder: Line?,
 ) {
-    data class Month(val name: String, val distance: String, val trips: String, val time: List<String>, val before: List<String>?)
+    data class Month(val name: String, val distance: String, val trips: String, val time: List<String>)
 
     data class LastTrip(val id: String?, val title: String, val date: List<String>, val figures: List<String>, val route: List<List<GeoPoint>>)
 
@@ -99,7 +99,6 @@ private suspend fun loadOverview(repository: WheelRepository, design: ClusterDes
     val trips = repository.listTripSummaries()
     val month = YearMonth.from(today)
     val summary = MonthSummary.of(month, trips)
-    val before = MonthSummary.of(month.minusMonths(1), trips)
     fun km(meters: Double) = String.format(Locale.ROOT, "%.0f km", meters / 1_000)
     val last = trips.firstOrNull()
     val trip = when {
@@ -124,7 +123,6 @@ private suspend fun loadOverview(repository: WheelRepository, design: ClusterDes
             distance = km(summary?.meters ?: 0.0),
             trips = formatCount(summary?.tripCount ?: 0, "trip"),
             time = formatHours(summary?.seconds ?: 0.0).let { listOf("$it driving", it) },
-            before = before?.let { formatMonth(it.month, it.month.atDay(1)).let { name -> listOf(name, name.take(3)).map { short -> "$short: ${km(it.meters)}" } } },
         ),
         trip = trip,
         parked = parked?.let {
@@ -210,9 +208,9 @@ private fun OverviewWidgetContent(overview: Overview) {
             modifier = GlanceModifier.fillMaxSize(),
             contentScale = ContentScale.FillBounds,
         )
-        layout.parts.forEach { (part, area) ->
+        (layout.parts.toList() + listOfNotNull(layout.monthLine?.let { OverviewPart.MONTH to it })).forEach { (part, area) ->
             val (label, intent) = when (part) {
-                OverviewPart.MONTH -> with(overview.month) { listOfNotNull(name, distance, trips, time.first(), before?.first()).joinToString(", ") } to WheelActivity.intent(context, WheelActivity.ACTION_TRIPS)
+                OverviewPart.MONTH -> with(overview.month) { listOf(name, distance, trips, time.first()).joinToString(", ") } to WheelActivity.intent(context, WheelActivity.ACTION_TRIPS)
                 OverviewPart.TRIP -> {
                     val trip = overview.trip
                     val action = if (trip == null) WheelActivity.ACTION_TRIPS else if (trip.id == null) WheelActivity.ACTION_RECORDING else WheelActivity.ACTION_TRIP

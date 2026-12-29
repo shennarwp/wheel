@@ -13,9 +13,11 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
@@ -122,6 +124,13 @@ private val Saira = FontFamily(
     Font(R.font.saira_regular, FontWeight.Normal),
     Font(R.font.saira_medium, FontWeight.Medium),
     Font(R.font.saira_semibold, FontWeight.Bold),
+)
+
+/** Lettering of the screens in the W204 and W206, on the home screen. */
+@OptIn(ExperimentalTextApi::class)
+val ScreenFont = FontFamily(
+    Font(R.font.source_sans_3, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(480))),
+    Font(R.font.source_sans_3, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(680))),
 )
 
 /** The wide slanted figures of the W206. */

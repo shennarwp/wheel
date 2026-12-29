@@ -97,10 +97,18 @@ internal fun widgetPicture(context: Context, state: WidgetState, size: DpSize): 
     WidgetPainter(state, measurer, this).key(widgetKey(state, size), isKnob(state, size))
 }
 
-/** A picture for a widget of [size]. The text on it follows the text size of the phone, up to [largestText]. */
-internal fun widgetPicture(context: Context, size: DpSize, largestText: Float = Float.MAX_VALUE, paint: DrawScope.(TextMeasurer) -> Unit): Bitmap {
-    val screen = context.resources.displayMetrics.density
-    val scale = min(screen, sqrt(MAX_PIXELS / (size.width.value * size.height.value)))
+/** The pixels per dp in a picture for a widget of [size]. */
+private fun pictureScale(context: Context, size: DpSize) = min(context.resources.displayMetrics.density, sqrt(MAX_PIXELS / (size.width.value * size.height.value)))
+
+/** How many pixels of a picture for a widget of [size] are about one dp. */
+internal fun coarsePixel(context: Context, size: DpSize) = pictureScale(context, size).roundToInt().coerceAtLeast(1)
+
+/**
+ * A picture for a widget of [size]. The text on it follows the text size of the phone, up to [largestText].
+ * With a larger [pixel] it is that many times smaller, to be enlarged to one with coarse pixels.
+ */
+internal fun widgetPicture(context: Context, size: DpSize, largestText: Float = Float.MAX_VALUE, pixel: Int = 1, paint: DrawScope.(TextMeasurer) -> Unit): Bitmap {
+    val scale = pictureScale(context, size) / pixel
     val density = Density(scale, context.resources.configuration.fontScale.coerceAtMost(largestText))
     val pixels = with(density) { Size(size.width.toPx(), size.height.toPx()) }
     val image = ImageBitmap(pixels.width.roundToInt().coerceAtLeast(1), pixels.height.roundToInt().coerceAtLeast(1))
