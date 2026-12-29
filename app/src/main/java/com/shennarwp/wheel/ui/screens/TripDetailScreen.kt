@@ -786,13 +786,13 @@ internal fun ExpandedMap(
                     .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
                 Arrangement.SpaceBetween,
             ) {
-                BackHeader(title, onBack, trailing)
+                BackHeader(title, onBack, trailing = trailing)
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { controls() }
             }
         }
     } else {
         Column(Modifier.fillMaxSize().pageBackground().safeDrawingPadding()) {
-            Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp)) { BackHeader(title, onBack, trailing) }
+            Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp)) { BackHeader(title, onBack, trailing = trailing) }
             map(Modifier.fillMaxWidth().weight(1f))
             Box(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) { controls() }
         }
@@ -837,7 +837,7 @@ private fun LargeExpandedMap(
                 .widthIn(max = 440.dp)
                 .mapPanel()
                 .padding(8.dp),
-        ) { BackHeader(title, onBack, trailing) }
+        ) { BackHeader(title, onBack, trailing = trailing) }
         Box(
             Modifier
                 .align(Alignment.BottomCenter)

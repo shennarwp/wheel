@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.Cost
 import com.shennarwp.wheel.core.model.CostKind
@@ -41,6 +42,8 @@ import com.shennarwp.wheel.ui.components.ValueChart
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.edgeToEdge
+import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.onSurface
 import com.shennarwp.wheel.ui.formatConsumption
 import com.shennarwp.wheel.ui.formatCount
@@ -49,6 +52,7 @@ import com.shennarwp.wheel.ui.formatMoney
 import com.shennarwp.wheel.ui.formatMonth
 import com.shennarwp.wheel.ui.formatShortDay
 import com.shennarwp.wheel.ui.formatTemperature
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
 import java.time.LocalDate
@@ -126,11 +130,15 @@ internal fun FuelStatsContent(log: FuelLog, costs: List<Cost>, onBack: () -> Uni
     val hasData = log.entries.isNotEmpty() || costs.isNotEmpty()
     WheelPage(
         header = {
+            val isTight = isLandscape() && !isLargeScreen()
+            // Next to the title, "Last 10" only fits on one of three keys with the narrow letters of the W204 and W220. The line below them says what "10" counts.
+            val isShort = isTight && (choices.size > 3 || !(ClusterStyle.isW204 || ClusterStyle.isW220))
+            val titleStyle = if (isTight) WheelType.ScreenTitle.copy(fontSize = 20.sp) else WheelType.ScreenTitle
             val ranges = @Composable { modifier: Modifier ->
-                SelectorKeys(choices.map { it to it.label }, range, { chosen = it }, modifier, height = 48.dp)
+                SelectorKeys(choices.map { it to if (isShort) it.label.removePrefix("Last ") else it.label }, range, { chosen = it }, modifier, height = 48.dp)
             }
             TitleAndChoice(
-                { BackHeader("Statistics", onBack) },
+                { BackHeader("Statistics", onBack, titleStyle) },
                 if (hasData) ({ beside -> ranges(if (beside) Modifier.fillMaxWidth() else Modifier.edgeToEdge().fillMaxWidth().padding(top = 6.dp)) }) else null,
             )
         },

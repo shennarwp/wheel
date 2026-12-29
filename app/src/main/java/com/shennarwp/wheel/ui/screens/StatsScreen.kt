@@ -4,12 +4,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -191,12 +193,13 @@ internal fun StatsContent(
     }
 }
 
-/** A page's [title] with a [choice] below it, or beside it over the second column on a tablet held sideways. The choice is told which of them. */
+/** A page's [title] with a [choice] below it, or beside it when held sideways, over the second column on a tablet. The choice is told which of them. */
 @Composable
 internal fun TitleAndChoice(title: @Composable () -> Unit, choice: (@Composable (beside: Boolean) -> Unit)?) {
-    if (choice != null && isLargeScreen() && isLandscape()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { title() }
+    if (choice != null && isLandscape()) {
+        val isLarge = isLargeScreen()
+        Row(horizontalArrangement = Arrangement.spacedBy(if (isLarge) 24.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(if (isLarge) Modifier.weight(1f) else Modifier.width(IntrinsicSize.Max)) { title() }
             Box(Modifier.weight(1f)) { choice(true) }
         }
         return

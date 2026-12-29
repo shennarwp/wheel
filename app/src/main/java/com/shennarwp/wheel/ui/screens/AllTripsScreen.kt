@@ -247,7 +247,7 @@ internal fun AllTripsContent(
                 }
             }
             Column {
-                if (onBack == null) PageTitle(title, actions) else BackHeader(title, onBack, actions)
+                if (onBack == null) PageTitle(title, actions) else BackHeader(title, onBack, trailing = actions)
                 if (hasStarred && !hasRoom) selector(Modifier.edgeToEdge().fillMaxWidth().padding(top = 4.dp))
             }
         }

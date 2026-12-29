@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -261,7 +262,7 @@ fun BackKey(onBack: () -> Unit) {
 }
 
 @Composable
-fun BackHeader(title: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
+fun BackHeader(title: String, onBack: () -> Unit, style: TextStyle = WheelType.ScreenTitle, trailing: (@Composable () -> Unit)? = null) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 0.dp else 14.dp),
@@ -270,7 +271,7 @@ fun BackHeader(title: String, onBack: () -> Unit, trailing: (@Composable () -> U
         BackKey(onBack)
         Text(
             title,
-            style = WheelType.ScreenTitle,
+            style = style,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).semantics { heading() },
