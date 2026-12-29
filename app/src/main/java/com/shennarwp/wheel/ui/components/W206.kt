@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -969,7 +970,9 @@ internal fun BallTab(label: String, icon: ImageVector, selected: Boolean, onClic
         Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
         Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(44.dp).drawBehind { drawBall(maxOf(light.value, press.value)) }, contentAlignment = Alignment.Center) {
+        // On a low screen, the ball gets smaller to leave room for the label.
+        val ball = Modifier.weight(1f, fill = false).heightIn(max = 44.dp).aspectRatio(1f, matchHeightConstraintsFirst = true)
+        Box(ball.drawBehind { drawBall(maxOf(light.value, press.value)) }, contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, Modifier.size(25.dp), if (selected) WheelColors.Ink else SoftInk)
         }
         Text(
