@@ -1,8 +1,8 @@
 package com.shennarwp.wheel.core.stats
 
 import com.shennarwp.wheel.core.geo.Geodesic
+import com.shennarwp.wheel.core.geo.simplify
 import com.shennarwp.wheel.core.model.GeoPoint
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
@@ -79,7 +79,7 @@ class RoadMapBuilder {
         val metersBefore = meters
         val linesBefore = lines.size
         add(route)
-        return NewRoads(meters - metersBefore, lines.drop(linesBefore).map { simplify(it.points) })
+        return NewRoads(meters - metersBefore, lines.drop(linesBefore).map { simplify(it.points, TOLERANCE_METERS) })
     }
 
     /** Makes roads known that an earlier [addNew] returned. They are not part of what [build] returns. */
@@ -134,7 +134,7 @@ class RoadMapBuilder {
             }
             first = index
         }
-        return runs.map { (from, end, level) -> Road(level, simplify(line.points.subList(from, min(size, end + 1)))) }
+        return runs.map { (from, end, level) -> Road(level, simplify(line.points.subList(from, min(size, end + 1)), TOLERANCE_METERS)) }
             .filter { it.points.size >= 2 }
     }
 
@@ -224,39 +224,6 @@ class RoadMapBuilder {
                 if (value == from && end - first < shorterThan && first > 0 && end < values.size) flipped += first until end
             }
             flipped.forEach { run -> run.forEach { values[it] = !from } }
-        }
-
-        /** Leaves out the points that lie on a straight line between others (Douglas-Peucker). */
-        fun simplify(points: List<GeoPoint>): List<GeoPoint> {
-            if (points.size < 3) return points
-            val metersPerLng = METERS_PER_DEGREE * cos(Math.toRadians(points.first().lat))
-            val keeps = BooleanArray(points.size)
-            keeps[0] = true
-            keeps[points.lastIndex] = true
-            val open = ArrayDeque(listOf(0 to points.lastIndex))
-            while (open.isNotEmpty()) {
-                val (first, last) = open.removeLast()
-                val a = points[first]
-                val dx = (points[last].lng - a.lng) * metersPerLng
-                val dy = (points[last].lat - a.lat) * METERS_PER_DEGREE
-                val length = hypot(dx, dy)
-                var furthest = -1
-                var distance = TOLERANCE_METERS
-                for (index in first + 1 until last) {
-                    val x = (points[index].lng - a.lng) * metersPerLng
-                    val y = (points[index].lat - a.lat) * METERS_PER_DEGREE
-                    val away = if (length < 1.0) hypot(x, y) else abs(x * dy - y * dx) / length
-                    if (away > distance) {
-                        furthest = index
-                        distance = away
-                    }
-                }
-                if (furthest < 0) continue
-                keeps[furthest] = true
-                open += first to furthest
-                open += furthest to last
-            }
-            return points.filterIndexed { index, _ -> keeps[index] }
         }
     }
 }

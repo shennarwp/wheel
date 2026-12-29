@@ -1,5 +1,6 @@
 package com.shennarwp.wheel.core.geo
 
+import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.recording.CountryDetector
@@ -45,6 +46,19 @@ class CountryPolygonsTest {
         assertEquals("LS", polygons.lookup(-27.0, 25.0))
         assertNull(polygons.lookup(45.0, 8.0))
         assertNull(polygons.lookup(50.0, 12.0))
+    }
+
+    @Test
+    fun outlinesACountryWithItsHolesButWithoutTinyIslands() {
+        val area = polygons.outline("ZA")!!.areas.single()
+        assertEquals(GeoPoint(-30.0, 20.0), area.border.first())
+        assertEquals(5, area.border.size)
+        assertEquals(5, area.holes.single().size)
+        assertNull(polygons.outline("FR"))
+
+        val islands = """{"countries": [{"code": "XX", "polygons": [[[1,1, 1.01,1, 1.01,1.01, 1,1]], [[2,2, 3,2, 3,3, 2,2]], [[5,5, 9,5, 7,5, 9,9, 5,5]]]}]}"""
+        val areas = CountryPolygons.load(islands.byteInputStream()).outline("XX")!!.areas
+        assertEquals(listOf(5.0, 2.0), areas.map { it.border.first().lat })
     }
 }
 

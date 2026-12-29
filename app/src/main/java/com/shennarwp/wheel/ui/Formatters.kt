@@ -67,6 +67,12 @@ fun formatDuration(seconds: Double): String {
     }
 }
 
+/** "2 h 5 min", where seconds don't matter. */
+fun formatHours(seconds: Double): String {
+    val minutes = (seconds / 60).toLong()
+    return if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
+}
+
 private val tripDateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT)
 
 fun formatTripStart(trip: Trip): String {

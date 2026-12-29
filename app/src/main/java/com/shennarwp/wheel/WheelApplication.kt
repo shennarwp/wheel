@@ -10,6 +10,7 @@ import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.data.AutoBackup
 import com.shennarwp.wheel.data.DailyLookup
 import com.shennarwp.wheel.data.DeviceSync
+import com.shennarwp.wheel.data.MilestoneNotices
 import com.shennarwp.wheel.data.MonthlySummary
 import com.shennarwp.wheel.data.ReminderNotices
 import com.shennarwp.wheel.data.WheelRepository
@@ -17,6 +18,7 @@ import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
 import com.shennarwp.wheel.triggers.AutomationEvents
 import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.widget.OverviewWidget
 import com.shennarwp.wheel.widget.WheelWidget
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -97,11 +99,14 @@ class WheelApplication : Application() {
                 delay(2_000)
                 runCatching { ReminderNotices.update(this@WheelApplication, repository, isLooking = isVisible) }
                     .onFailure { error -> if (error is CancellationException) throw error else Log.w(TAG, "Could not look for due reminders", error) }
+                runCatching { MilestoneNotices.update(this@WheelApplication, repository) }
+                    .onFailure { error -> if (error is CancellationException) throw error else Log.w(TAG, "Could not look for milestones", error) }
             }
         }
         // The first version is what was there at the start of the app, and not a change.
         appScope.launch { repository.dataVersion.drop(1).collect { DeviceSync.saveSoon(this@WheelApplication) } }
         appScope.launch { WheelWidget.keepUpdated(this@WheelApplication) }
+        appScope.launch { OverviewWidget.keepUpdated(this@WheelApplication, repository) }
         appScope.launch {
             RecordingController.status.map { it.isRecording || it.isFinalizing }.distinctUntilChanged().drop(1).collect { updateIcon() }
         }

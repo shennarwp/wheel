@@ -25,6 +25,12 @@ data class AddressParts(val street: String?, val city: String?, val countryCode:
         private val numberAfter = Regex("""[ ,]+\d+ ?[a-zA-Z]?(?: ?[-–/+] ?\d* ?[a-zA-Z]?)*$""")
         private val numberBefore = Regex("""^\d+[a-zA-Z]?(?:[-–/]\d+[a-zA-Z]?)?(?: (?:bis|ter))?,? +(?=\p{L})""")
 
+        // "Kota SBY" and "Kabupaten Malang".
+        private val indonesianKind = Regex("""^(?:Kota|Kabupaten|Kab\.?) +(?=\S)""")
+
+        /** True if [address] is only one name, which can be a street as well as a town. */
+        fun isOnlyAName(address: String): Boolean = ',' !in address && !postcodeFirst.matches(address.trim()) && !postcodeLast.matches(address.trim())
+
         /** Reads addresses such as "Hauptstraße 5, 80331 Munich, Germany". */
         fun of(address: String): AddressParts {
             val all = address.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -32,7 +38,7 @@ data class AddressParts(val street: String?, val city: String?, val countryCode:
             val parts = (if (country == null) all else all.dropLast(1)).map { it.replace(plusCode, "") }
             val hadPlusCode = all.firstOrNull()?.contains(plusCode) == true
             val streetCount = if (parts.size > 1 && !hadPlusCode) 1 else 0
-            val places = parts.drop(streetCount)
+            val places = parts.drop(streetCount).let { if (country == "ID") withoutProvince(it) else it }
             val city = places.firstNotNullOfOrNull { postcodeFirst.find(it)?.groupValues?.get(1) }
                 ?: places.asReversed().map { postcodeLast.find(it)?.groupValues?.get(1) ?: it }.firstOrNull { it.isNotBlank() && !stateOnly.matches(it) }
             return AddressParts(
@@ -40,6 +46,13 @@ data class AddressParts(val street: String?, val city: String?, val countryCode:
                 city = (if (country == "IT") city?.replace(italianProvince, "") else city)?.trim()?.ifEmpty { null },
                 countryCode = country,
             )
+        }
+
+        /** Indonesian addresses end with the province: "Kota SBY, Jawa Timur 60281". */
+        private fun withoutProvince(places: List<String>): List<String> {
+            val named = places.filter { place -> place.any { it.isLetter() } }
+            if (named.size < 2) return places
+            return named.dropLast(1).map { it.replace(indonesianKind, "").replace(Regex("""\bSBY\b"""), "Surabaya").replace(Regex("""\bJkt\b"""), "Jakarta") }
         }
 
         private fun withoutNumber(street: String): String {

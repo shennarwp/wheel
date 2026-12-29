@@ -5,6 +5,7 @@ import com.shennarwp.wheel.ui.theme.SystemBarIcons
 import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.LaunchedEffect
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -56,8 +57,9 @@ class WheelActivity : ComponentActivity() {
             RecordingController.stop(this)
         }
         // The pages remember across a rotation that this was already done.
-        val initialAction = action.takeIf { it == ACTION_START || it == ACTION_TRIPS || it == ACTION_REMINDERS }
+        val initialAction = action.takeIf { it != ACTION_STOP }
         val initialVehicle = intent?.getStringExtra(EXTRA_VEHICLE)
+        val initialTrip = intent?.getStringExtra(EXTRA_TRIP)
         val repository = app.repository
         setContent {
             WheelTheme {
@@ -65,7 +67,7 @@ class WheelActivity : ComponentActivity() {
                 val page = WheelColors.Background.toArgb()
                 // Shows while the keyboard or the phone's rotation resizes the page.
                 LaunchedEffect(page) { window.setBackgroundDrawable(page.toDrawable()) }
-                if (ClusterStyle.isLoaded) WheelApp(repository, initialAction, initialVehicle)
+                if (ClusterStyle.isLoaded) WheelApp(repository, initialAction, initialVehicle, initialTrip)
             }
         }
     }
@@ -81,5 +83,23 @@ class WheelActivity : ComponentActivity() {
         /** Opens the reminders of the vehicle with the id in [EXTRA_VEHICLE]. */
         const val ACTION_REMINDERS = "reminders"
         const val EXTRA_VEHICLE = "wheel.vehicle"
+
+        /** Opens the trip with the id in [EXTRA_TRIP]. */
+        const val ACTION_TRIP = "trip"
+        const val EXTRA_TRIP = "wheel.trip"
+        const val ACTION_PARKED_CAR = "parked-car"
+
+        /** Opens the page of the recording that is running. */
+        const val ACTION_RECORDING = "recording"
+
+        /** Starts the app on another page. A page that is still open from before goes away. */
+        fun intent(context: Context, action: String, vehicle: String? = null, trip: String? = null): Intent =
+            Intent(context, WheelActivity::class.java)
+                // Android tells intents apart by this, but not by their extras.
+                .setAction(listOfNotNull(action, vehicle, trip).joinToString(":"))
+                .putExtra(EXTRA_ACTION, action)
+                .putExtra(EXTRA_VEHICLE, vehicle)
+                .putExtra(EXTRA_TRIP, trip)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 }

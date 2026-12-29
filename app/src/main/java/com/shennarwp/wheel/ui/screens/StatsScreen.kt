@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,8 +35,10 @@ import com.shennarwp.wheel.core.stats.YearReview
 import com.shennarwp.wheel.data.DrivenRoads
 import com.shennarwp.wheel.data.NewRoadFigures
 import com.shennarwp.wheel.data.TripLookup
+import com.shennarwp.wheel.data.VisitedPlaces
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.Category
 import com.shennarwp.wheel.ui.components.EtaTrendChart
 import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.LabeledFigure
@@ -46,10 +46,8 @@ import com.shennarwp.wheel.ui.components.LinkLabel
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.PeriodSpeedometer
-import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.ScreenSection
 import com.shennarwp.wheel.ui.components.Section
-import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.StartHourDial
 import com.shennarwp.wheel.ui.components.ValueRow
@@ -73,7 +71,6 @@ import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
-import com.shennarwp.wheel.ui.theme.WheelType
 import com.shennarwp.wheel.ui.tripStart
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
@@ -114,6 +111,7 @@ fun StatsScreen(repository: WheelRepository, onYearReview: () -> Unit, onOpenTri
         reading,
         newRoads,
         readingRoads,
+        repository::visitedPlaces,
     )
 }
 
@@ -129,6 +127,7 @@ internal fun StatsContent(
     reading: TripLookup? = null,
     newRoads: NewRoadFigures = NewRoadFigures(),
     readingRoads: TripLookup? = null,
+    loadPlaces: suspend (List<Trip>) -> VisitedPlaces = { VisitedPlaces(emptyList(), emptyList()) },
 ) {
     var period by rememberSaveable { mutableStateOf(StatsPeriod.All) }
     val trips = remember(allTrips, period) {
@@ -142,23 +141,39 @@ internal fun StatsContent(
         grid.map { it.toList() }
     }
 
+    val times = @Composable {
+        Category("When you drive") {
+            StartTimes(byWeekdayAndHour)
+            Section("Weekday", Modifier.padding(top = 18.dp, bottom = 8.dp), titleOnCard = true) {
+                WeekdayChart(byWeekdayAndHour.map { it.sum() })
+            }
+            Section("Weekday and hour", Modifier.padding(top = 18.dp, bottom = 10.dp), titleOnCard = true) {
+                WeekdayHourGrid(byWeekdayAndHour)
+            }
+            NightDriving(trips, reading)
+        }
+    }
+
     WheelPage(
         scrollsApart = true,
         second = {
             if (trips.isNotEmpty()) {
-                DrivenRoadsSection(trips, newRoads.recent, loadRoads)
-                NewRoads(allTrips.orEmpty(), trips, newRoads.metersByTrip, readingRoads)
-                Section("Weekday", Modifier.padding(top = 18.dp, bottom = 8.dp), titleOnCard = true) {
-                    WeekdayChart(byWeekdayAndHour.map { it.sum() })
+                Category("Highlights") {
+                    Records(trips, loadRoute, onOpenTrip)
+                    MilestoneList(allTrips.orEmpty(), trips, onOpenTrip)
                 }
-                Section("Weekday and hour", Modifier.padding(top = 18.dp, bottom = 10.dp), titleOnCard = true) {
-                    WeekdayHourGrid(byWeekdayAndHour)
+                Category("Roads and places") {
+                    DrivenRoadsSection(trips, newRoads.recent, loadRoads)
+                    NewRoads(allTrips.orEmpty(), trips, newRoads.metersByTrip, readingRoads)
+                    VisitedPlacesSection(trips, loadPlaces)
                 }
-                StandingStill(trips, reading)
-                NightDriving(trips, reading)
-                Records(trips, loadRoute, onOpenTrip)
-                VehicleTotals(trips, vehicles)
-                Comparisons(trips)
+                // In two columns they are in the first, below the totals.
+                if (!isLandscape()) times()
+                Category("How you drive") {
+                    StandingStill(trips, reading)
+                    Comparisons(trips)
+                }
+                Category("Vehicles") { VehicleTotals(trips, vehicles) }
             }
             // Out of season. Until then, it is on the All trips page.
             if (onYearReview != null) {
@@ -188,7 +203,8 @@ internal fun StatsContent(
             )
         }
         if (trips.isNotEmpty()) {
-            StartTimes(trips, byWeekdayAndHour, onOpenTrip)
+            Totals(trips, onOpenTrip)
+            if (isLandscape()) times()
         }
     }
 }
@@ -237,68 +253,49 @@ private fun PeriodSpeeds(trips: List<Trip>, period: StatsPeriod, thresholds: Spe
 }
 
 @Composable
-private fun StartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>, onOpenTrip: (String) -> Unit) {
+private fun Totals(trips: List<Trip>, onOpenTrip: (String) -> Unit) {
+    val stats = trips.mapNotNull { it.stats }
     val longest = trips.maxBy { it.meters }
     val openLongest = { onOpenTrip(longest.id) }
-    if (ClusterStyle.isModern) {
-        ModernStartTimes(trips, byWeekdayAndHour, longest, openLongest)
-        return
-    }
-    if (ClusterStyle.isW220) {
-        ScreenSection("Start time", Modifier.padding(top = 14.dp)) {
-            StartHourDial(List(24) { hour -> byWeekdayAndHour.sumOf { it[hour] } }, Modifier.padding(top = 5.dp))
-            RowDivider(Modifier.padding(vertical = 5.dp))
-            val stats = trips.mapNotNull { it.stats }
-            Row(Modifier.fillMaxWidth().padding(bottom = 3.dp), Arrangement.spacedBy(10.dp)) {
-                LabeledFigure("Driving time", drivingTime(trips), Modifier.weight(1f))
-                LabeledFigure("Longest", formatDistance(longest.meters), Modifier.weight(1f), openLongest)
-            }
-            Row(Modifier.fillMaxWidth().padding(bottom = 3.dp), Arrangement.spacedBy(10.dp)) {
-                LabeledFigure("Median trip", formatDistance(median(stats.map { it.distanceMeters })), Modifier.weight(1f))
-                LabeledFigure("Median time", formatDuration(median(stats.map { it.durationSeconds })), Modifier.weight(1f))
-            }
+    val time = drivingTime(trips)
+    val medianDistance = formatDistance(median(stats.map { it.distanceMeters }))
+    val medianTime = formatDuration(median(stats.map { it.durationSeconds }))
+    val figures = @Composable {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+            LabeledFigure("Driving time", time, Modifier.weight(1f))
+            LabeledFigure("Longest", formatDistance(longest.meters), Modifier.weight(1f), openLongest)
         }
-        return
-    }
-    SectionTitle("Start time", Modifier.padding(top = 18.dp, bottom = 8.dp))
-    if (ClusterStyle.isW206) {
-        Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            StartHourDial(List(24) { hour -> byWeekdayAndHour.sumOf { it[hour] } }, Modifier.weight(1f))
-            Column(Modifier.weight(if (isNarrow()) 3.2f else 1.5f)) {
-                val stats = trips.mapNotNull { it.stats }
-                FigureRow("Driving time", drivingTime(trips))
-                FigureRow("Median trip", formatDistance(median(stats.map { it.distanceMeters })))
-                FigureRow("Median time", formatDuration(median(stats.map { it.durationSeconds })))
-                FigureRow("Longest", formatDistance(longest.meters), openLongest)
-            }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+            LabeledFigure("Median trip", medianDistance, Modifier.weight(1f))
+            LabeledFigure("Median time", medianTime, Modifier.weight(1f))
         }
-        return
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        StartHourDial(List(24) { hour -> byWeekdayAndHour.sumOf { it[hour] } }, Modifier.weight(if (isNarrow()) 1.1f else 1.75f))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            val stats = trips.mapNotNull { it.stats }
-            LabeledFigure("Driving time", drivingTime(trips))
-            LabeledFigure("Median trip", formatDistance(median(stats.map { it.distanceMeters })))
-            LabeledFigure("Median time", formatDuration(median(stats.map { it.durationSeconds })))
-            LabeledFigure("Longest", formatDistance(longest.meters), onClick = openLongest)
+    when {
+        ClusterStyle.isModern -> Group(Modifier.padding(top = 12.dp)) {
+            ValueRow("Driving time", time)
+            ValueRow("Median trip", medianDistance)
+            ValueRow("Median time", medianTime)
+            ValueRow("Longest", formatDistance(longest.meters), divider = false, onClick = openLongest)
         }
+        ClusterStyle.isW220 -> ScreenSection("Totals", Modifier.padding(top = 14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { figures() }
+        }
+        ClusterStyle.isW206 -> Column(Modifier.padding(top = 12.dp)) {
+            FigureRow("Driving time", time)
+            FigureRow("Median trip", medianDistance)
+            FigureRow("Median time", medianTime)
+            FigureRow("Longest", formatDistance(longest.meters), openLongest)
+        }
+        else -> Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { figures() }
     }
 }
 
 @Composable
-private fun ModernStartTimes(trips: List<Trip>, byWeekdayAndHour: List<List<Int>>, longest: Trip, onOpenLongest: () -> Unit) {
-    Group(Modifier.padding(top = 12.dp), PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            StartHourDial(List(24) { hour -> byWeekdayAndHour.sumOf { it[hour] } }, Modifier.weight(1f))
-            Column(Modifier.weight(if (isNarrow()) 3.6f else 1.6f)) {
-                val stats = trips.mapNotNull { it.stats }
-                Text("Start time", Modifier.padding(bottom = 4.dp).semantics { heading() }, style = WheelType.BodyBold)
-                ValueRow("Driving time", drivingTime(trips))
-                ValueRow("Median trip", formatDistance(median(stats.map { it.distanceMeters })))
-                ValueRow("Median time", formatDuration(median(stats.map { it.durationSeconds })))
-                ValueRow("Longest", formatDistance(longest.meters), divider = false, onClick = onOpenLongest)
-            }
+private fun StartTimes(byWeekdayAndHour: List<List<Int>>) {
+    Section("Start time", Modifier.padding(top = 18.dp, bottom = 8.dp), titleOnCard = true) {
+        val width = if (ClusterStyle.isW220) Modifier.fillMaxWidth().padding(vertical = 5.dp) else Modifier.fillMaxWidth(0.62f)
+        Box(Modifier.fillMaxWidth(), Alignment.Center) {
+            StartHourDial(List(24) { hour -> byWeekdayAndHour.sumOf { it[hour] } }, width)
         }
     }
 }
@@ -319,7 +316,7 @@ private fun FigureRow(label: String, value: String, onClick: (() -> Unit)? = nul
 
 @Composable
 private fun VehicleTotals(trips: List<Trip>, vehicles: List<Vehicle>) {
-    Section("Vehicles", Modifier.padding(top = 18.dp), titleOnCard = true) {
+    Section("Distance by vehicle", Modifier.padding(top = 18.dp), titleOnCard = true) {
         val knownIds = vehicles.map { it.id }.toSet()
         val rows = vehicles.map { vehicle -> formatVehicleName(vehicle) to trips.filter { it.vehicleId == vehicle.id } } +
             ("No vehicle" to trips.filter { it.vehicleId !in knownIds })
@@ -329,6 +326,26 @@ private fun VehicleTotals(trips: List<Trip>, vehicles: List<Vehicle>) {
                 "$name, ${formatCount(vehicleTrips.size, "trip")}",
                 formatDistance(vehicleTrips.sumOf { it.meters }),
                 divider = index < used.lastIndex,
+                wrapsLabel = true,
+            )
+        }
+    }
+}
+
+/** The countries of [trips] with the whole distance of the trips in them, those of the most trips first. */
+@Composable
+internal fun CountryRows(trips: List<Trip>) {
+    val countries = trips.flatMap { trip -> trip.countries.distinct().map { it to trip.meters } }
+        .groupBy({ it.first }, { it.second })
+        .toList()
+        .sortedByDescending { it.second.size }
+    Column {
+        countries.forEachIndexed { index, (country, distances) ->
+            ValueRow(
+                "${formatCountry(country)}, ${formatCount(distances.size, "trip")}",
+                formatDistance(distances.sum()),
+                divider = index < countries.lastIndex,
+                wrapsLabel = true,
             )
         }
     }
@@ -376,23 +393,7 @@ private fun Comparisons(trips: List<Trip>) {
         }
     }
 
-    val countries = trips.flatMap { trip -> trip.countries.distinct().map { it to trip.meters } }
-        .groupBy({ it.first }, { it.second })
-        .toList()
-        .sortedByDescending { it.second.size }
-    if (countries.isEmpty()) {
-        waiting += "Countries" to "Appears once a trip’s countries are detected."
-    } else {
-        Section("Countries", Modifier.padding(top = 18.dp), titleOnCard = true) {
-            countries.forEachIndexed { index, (country, distances) ->
-                ValueRow(
-                    "${formatCountry(country)}, ${formatCount(distances.size, "trip")}",
-                    formatDistance(distances.sum()),
-                    divider = index < countries.lastIndex,
-                )
-            }
-        }
-    }
+    if (trips.none { it.countries.isNotEmpty() }) waiting += "Countries" to "Appears once a trip’s countries are detected."
 
     if (waiting.isNotEmpty()) {
         Section("Waiting for data", Modifier.padding(top = 18.dp), titleOnCard = true) {

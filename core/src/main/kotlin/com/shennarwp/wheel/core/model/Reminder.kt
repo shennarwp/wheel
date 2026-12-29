@@ -77,10 +77,14 @@ data class ReminderStatus(val reminder: Reminder, val daysLeft: Long?, val kmLef
     val isReached: Boolean get() = isDueByDistance || (isDueByDate && daysLeft != null && daysLeft <= 0)
 
     companion object {
+        /** The most urgent first, also among those of several vehicles. */
+        val byUrgency: Comparator<ReminderStatus> =
+            compareByDescending<ReminderStatus> { it.isReached }.thenByDescending { it.isDue }.thenBy { if (it.isDue) it.daysLeft ?: 0L else 0L }.thenByDescending { it.progress }
+
         /** The reminders that aren't done, with the most urgent first. */
         fun of(reminders: List<Reminder>, today: LocalDate, km: Double?): List<ReminderStatus> = reminders
             .filterNot { it.isDone }
             .map { it.status(today, km) }
-            .sortedWith(compareByDescending<ReminderStatus> { it.isReached }.thenByDescending { it.isDue }.thenBy { if (it.isDue) it.daysLeft ?: 0L else 0L }.thenByDescending { it.progress })
+            .sortedWith(byUrgency)
     }
 }

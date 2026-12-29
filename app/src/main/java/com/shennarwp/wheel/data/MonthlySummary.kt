@@ -22,6 +22,7 @@ import com.shennarwp.wheel.core.stats.MonthSummary
 import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
+import com.shennarwp.wheel.ui.formatHours
 import com.shennarwp.wheel.ui.formatMonth
 import java.time.Duration
 import java.time.LocalDate
@@ -93,13 +94,8 @@ object MonthlySummary {
         preferences.edit { putString(LAST_MONTH, month.toString()) }
     }
 
-    private fun hours(seconds: Double): String {
-        val minutes = (seconds / 60).toLong()
-        return if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
-    }
-
     private fun text(summary: MonthSummary): String {
-        val driven = "${formatCount(summary.tripCount, "trip")}, ${hours(summary.seconds)} driving."
+        val driven = "${formatCount(summary.tripCount, "trip")}, ${formatHours(summary.seconds)} driving."
         val previous = summary.previousMeters ?: return driven
         val before = formatMonth(summary.month.minusMonths(1), summary.month.atDay(1))
         val difference = summary.meters - previous

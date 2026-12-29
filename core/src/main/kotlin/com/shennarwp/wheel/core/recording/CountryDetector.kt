@@ -1,6 +1,7 @@
 package com.shennarwp.wheel.core.recording
 
 import com.shennarwp.wheel.core.filter.PointMath
+import com.shennarwp.wheel.core.geo.CountryOutline
 import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
@@ -33,6 +34,9 @@ class CountryDetector(
         }
         return present.toList()
     }
+
+    /** The country with this [code], to draw on a map. */
+    fun outline(code: String): CountryOutline? = polygons.outline(code)
 
     /** The points of all [routes] in the country with the longest distance driven. Empty outside of known countries. */
     fun pointsWhereMostDriven(routes: List<List<TrackSegment>>): List<TrackPoint> {

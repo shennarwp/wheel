@@ -213,7 +213,7 @@ private fun NavHostController.openTab(route: String) {
 }
 
 @Composable
-fun WheelApp(repository: WheelRepository, initialAction: String? = null, initialVehicle: String? = null) {
+fun WheelApp(repository: WheelRepository, initialAction: String? = null, initialVehicle: String? = null, initialTrip: String? = null) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -225,19 +225,23 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
     val showTabs = bottomDestinations.any { it.route == currentRoute }
     val hasRail = isLandscape() && !hasCentredTabs()
 
-    if (initialAction == WheelActivity.ACTION_TRIPS || initialAction == WheelActivity.ACTION_REMINDERS) {
+    if (initialAction != null && initialAction != WheelActivity.ACTION_START) {
         var isDone by rememberSaveable { mutableStateOf(false) }
         // There is nowhere to go until the first page is there.
         val isReady = currentRoute != null
         LaunchedEffect(isReady) {
             if (!isReady || isDone) return@LaunchedEffect
             isDone = true
-            if (initialAction == WheelActivity.ACTION_TRIPS) {
-                navController.openTab(Routes.ALL_TRIPS)
-            } else if (initialVehicle != null) {
-                navController.openTab(Routes.VEHICLES)
-                navController.navigate(Routes.vehicle(initialVehicle))
-                navController.navigate(Routes.reminders(initialVehicle))
+            when (initialAction) {
+                WheelActivity.ACTION_TRIPS -> navController.openTab(Routes.ALL_TRIPS)
+                WheelActivity.ACTION_REMINDERS -> if (initialVehicle != null) {
+                    navController.openTab(Routes.VEHICLES)
+                    navController.navigate(Routes.vehicle(initialVehicle))
+                    navController.navigate(Routes.reminders(initialVehicle))
+                }
+                WheelActivity.ACTION_TRIP -> if (initialTrip != null) navController.navigate(Routes.tripDetail(initialTrip))
+                WheelActivity.ACTION_PARKED_CAR -> navController.navigate(Routes.PARKED_CAR) { launchSingleTop = true }
+                WheelActivity.ACTION_RECORDING -> navController.navigate(Routes.record()) { launchSingleTop = true }
             }
         }
     }

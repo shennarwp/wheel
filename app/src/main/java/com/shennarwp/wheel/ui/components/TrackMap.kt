@@ -1,6 +1,8 @@
 package com.shennarwp.wheel.ui.components
 
 import android.content.Context
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,17 +62,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.maps.CameraUpdate
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMapOptions
 import com.google.android.gms.maps.MapsInitializer
+import com.google.android.gms.maps.model.BitmapDescriptor
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.JointType
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.MapStyleOptions
-import com.google.android.gms.maps.model.Marker
+import com.google.android.gms.maps.model.Marker as MapMarker
 import com.google.android.gms.maps.model.RoundCap
 import com.google.android.gms.maps.model.StyleSpan
 import com.google.maps.android.compose.CameraMoveStartedReason
@@ -80,10 +85,13 @@ import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.GoogleMapComposable
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
+import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.MarkerComposable
+import com.google.maps.android.compose.Polygon
 import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
+import com.shennarwp.wheel.core.geo.CountryOutline
 import com.shennarwp.wheel.core.geo.Geodesic
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GeoPoint
@@ -94,6 +102,7 @@ import com.shennarwp.wheel.core.stats.Road
 import com.shennarwp.wheel.core.stats.RoadMap
 import com.shennarwp.wheel.core.stats.SpeedRun
 import com.shennarwp.wheel.core.stats.StatsCalculator
+import com.shennarwp.wheel.core.stats.Town
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
@@ -372,7 +381,7 @@ internal fun SpeedLegend(thresholdsKmh: List<Double>, modifier: Modifier = Modif
 }
 
 /** A tap on a marker does the same as one on the map, or else shows the title of the marker. */
-private fun markerClick(onClick: (() -> Unit)?): (Marker) -> Boolean = {
+private fun markerClick(onClick: (() -> Unit)?): (MapMarker) -> Boolean = {
     onClick?.invoke()
     onClick != null
 }
@@ -804,6 +813,110 @@ fun RoadsMap(
                 keysModifier.align(Alignment.BottomEnd),
             )
         }
+    }
+}
+
+/** All towns, and the mainland of each country. */
+private fun allVisited(countries: List<CountryOutline>, towns: List<Town>): List<GeoPoint> =
+    countries.flatMap { it.areas.first().border } + towns.map { it.point }
+
+/** What a map of visited places opens on. If they are on several continents, these are the ones around the town with the most trips. */
+internal fun visitedFocus(countries: List<CountryOutline>, towns: List<Town>): List<GeoPoint> {
+    val all = allVisited(countries, towns)
+    val home = towns.firstOrNull()?.point ?: return all
+    if (all.maxOf { it.lng } - all.minOf { it.lng } < 60.0) return all
+    return all.filter { Geodesic.distanceMeters(home, it) < 2_500_000.0 }
+}
+
+/**
+ * The visited [countries] in colour, with a dot on each of the [towns]. A tap on a dot is told to [onSelect], and the [selected] one stands out.
+ * With [keysModifier], there are keys to zoom and to show everything.
+ */
+@Composable
+internal fun VisitedMap(
+    countries: List<CountryOutline>,
+    towns: List<Town>,
+    modifier: Modifier = Modifier,
+    selected: Town? = null,
+    onSelect: (Town?) -> Unit = {},
+    onClick: (() -> Unit)? = null,
+    keysModifier: Modifier? = null,
+) {
+    val focus = remember(countries, towns) { visitedFocus(countries, towns) }
+    if (focus.isEmpty()) {
+        Box(modifier.background(WheelColors.Tile), contentAlignment = Alignment.Center) { Caption("No places yet") }
+        return
+    }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun bounds(points: List<GeoPoint>) = LatLngBounds.builder().apply { points.forEach { include(LatLng(it.lat, it.lng)) } }.build()
+    val opening = remember(focus) { bounds(focus) }
+    val all = remember(countries, towns) { bounds(allVisited(countries, towns)) }
+    val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(opening.center, 4f) }
+    LaunchedEffect(opening, LocalMapSpace.current?.free) {
+        fun update() = CameraUpdateFactory.newLatLngBounds(opening, 40)
+        if (camera.cameraMoveStartedReason != CameraMoveStartedReason.GESTURE) camera.openWith(context, { update() }) { camera.animateTo(context) { update() } }
+    }
+    Box(modifier.then(expandable("Map of visited places", onClick))) {
+        DarkMap(camera, Modifier.matchParentSize(), onClick = onClick) {
+            val fill = WheelColors.Route.copy(alpha = 0.3f)
+            countries.forEach { country ->
+                country.areas.forEach { area ->
+                    key(area) {
+                        Polygon(
+                            points = remember { area.border.map { LatLng(it.lat, it.lng) } },
+                            holes = remember { area.holes.map { hole -> hole.map { LatLng(it.lat, it.lng) } } },
+                            fillColor = fill,
+                            strokeColor = WheelColors.Route,
+                            strokeWidth = 3f,
+                        )
+                    }
+                }
+            }
+            val density = LocalDensity.current.density
+            val dot = rememberTownDot(5f * density, WheelColors.Ink)
+            val chosenDot = rememberTownDot(8f * density, WheelColors.NewRoute)
+            towns.forEach { town ->
+                key(town) {
+                    Marker(
+                        state = rememberUpdatedMarkerState(LatLng(town.point.lat, town.point.lng)),
+                        contentDescription = town.name,
+                        anchor = Offset(0.5f, 0.5f),
+                        icon = if (town == selected) chosenDot else dot,
+                        zIndex = if (town == selected) 1f else 0f,
+                        onClick = {
+                            if (onClick != null) onClick() else onSelect(town)
+                            true
+                        },
+                    )
+                }
+            }
+        }
+        if (keysModifier != null) {
+            MapKeys(
+                camera,
+                WheelIcons.Map,
+                "Show all places",
+                onCentre = { scope.launch { camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(all, 40) } } },
+                keysModifier.align(Alignment.BottomEnd),
+            )
+        }
+    }
+}
+
+/** One picture for the dots of all towns, since each composable on a map has a picture of its own. The space around it is easier to tap. */
+@Composable
+private fun rememberTownDot(radius: Float, color: Color): BitmapDescriptor {
+    val edge = WheelColors.Background
+    return remember(radius, color, edge) {
+        val side = (radius * 4).roundToInt()
+        val bitmap = createBitmap(side, side)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        AndroidCanvas(bitmap).apply {
+            drawCircle(side / 2f, side / 2f, radius, paint.apply { this.color = edge.toArgb() })
+            drawCircle(side / 2f, side / 2f, radius * 0.72f, paint.apply { this.color = color.toArgb() })
+        }
+        BitmapDescriptorFactory.fromBitmap(bitmap)
     }
 }
 

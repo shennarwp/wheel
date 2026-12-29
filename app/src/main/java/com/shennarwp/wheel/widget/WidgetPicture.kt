@@ -93,15 +93,19 @@ internal fun widgetKey(state: WidgetState, size: DpSize): DpRect {
 }
 
 /** Draws in the design of the app, with the same keys as on its pages. */
-internal fun widgetPicture(context: Context, state: WidgetState, size: DpSize): Bitmap {
+internal fun widgetPicture(context: Context, state: WidgetState, size: DpSize): Bitmap = widgetPicture(context, size) { measurer ->
+    WidgetPainter(state, measurer, this).key(widgetKey(state, size), isKnob(state, size))
+}
+
+/** A picture for a widget of [size]. The text on it follows the text size of the phone, up to [largestText]. */
+internal fun widgetPicture(context: Context, size: DpSize, largestText: Float = Float.MAX_VALUE, paint: DrawScope.(TextMeasurer) -> Unit): Bitmap {
     val screen = context.resources.displayMetrics.density
     val scale = min(screen, sqrt(MAX_PIXELS / (size.width.value * size.height.value)))
-    val density = Density(scale, context.resources.configuration.fontScale)
+    val density = Density(scale, context.resources.configuration.fontScale.coerceAtMost(largestText))
     val pixels = with(density) { Size(size.width.toPx(), size.height.toPx()) }
     val image = ImageBitmap(pixels.width.roundToInt().coerceAtLeast(1), pixels.height.roundToInt().coerceAtLeast(1))
     CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(image), pixels) {
-        WidgetPainter(state, TextMeasurer(createFontFamilyResolver(context), LocaleList("en"), density, LayoutDirection.Ltr), this)
-            .key(widgetKey(state, size), isKnob(state, size))
+        paint(TextMeasurer(createFontFamilyResolver(context), LocaleList("en"), density, LayoutDirection.Ltr))
     }
     return image.asAndroidBitmap()
 }

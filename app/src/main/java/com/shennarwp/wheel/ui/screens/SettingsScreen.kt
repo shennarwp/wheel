@@ -139,6 +139,7 @@ fun SettingsScreen(
         },
         onIconFollowsDesign = { on -> update { it.copy(iconFollowsDesign = on) } },
         onMonthlySummary = { on -> update { it.copy(monthlySummary = on) } },
+        onMilestones = { on -> update { it.copy(milestones = on) } },
         onThresholdStep = { index, direction ->
             update { it.copy(speedThresholds = SpeedThresholds(stepThreshold(it.speedThresholds.thresholdsKmh, index, direction))) }
         },
@@ -195,6 +196,7 @@ internal fun SettingsContent(
     onSimpleGraphics: (Boolean) -> Unit = {},
     onIconFollowsDesign: (Boolean) -> Unit = {},
     onMonthlySummary: (Boolean) -> Unit = {},
+    onMilestones: (Boolean) -> Unit = {},
     onWeather: (Boolean) -> Unit = {},
     withoutWeather: Int? = null,
     weatherLookup: WeatherLookup? = null,
@@ -311,6 +313,13 @@ internal fun SettingsContent(
                     icon = WheelIcons.Calendar,
                     checked = settings.monthlySummary,
                     onCheckedChange = onMonthlySummary,
+                )
+                SwitchRow(
+                    title = "Milestones",
+                    subtitle = "Notification after the trip",
+                    icon = WheelIcons.Star,
+                    checked = settings.milestones,
+                    onCheckedChange = onMilestones,
                 )
                 LinkRow("Sync", syncSummary, onSync, icon = WheelIcons.Automatic)
                 val backupSummary = if (backupFailed) "Automatic backup failed" else "ZIP, GPX or Fuelio"

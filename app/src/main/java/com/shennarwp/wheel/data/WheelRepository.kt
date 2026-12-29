@@ -3,6 +3,7 @@ package com.shennarwp.wheel.data
 import android.os.SystemClock
 import android.util.Log
 import com.shennarwp.wheel.BuildConfig
+import com.shennarwp.wheel.core.geo.CountryOutline
 import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.Cost
@@ -29,6 +30,8 @@ import com.shennarwp.wheel.core.recording.TripEnricher
 import com.shennarwp.wheel.core.recording.TripNamer
 import com.shennarwp.wheel.core.stats.RoadMap
 import com.shennarwp.wheel.core.stats.RoadMapBuilder
+import com.shennarwp.wheel.core.stats.Town
+import com.shennarwp.wheel.core.stats.VisitedTowns
 import com.shennarwp.wheel.core.storage.BackupExportResult
 import com.shennarwp.wheel.core.storage.BackupImportMode
 import com.shennarwp.wheel.core.storage.BackupImportResult
@@ -92,6 +95,9 @@ class DrivenRoads(val map: RoadMap?, val focus: List<TrackPoint>, val done: Int,
 
 /** Meters on roads that no earlier trip used, by the id of the trip, and those roads of the last 30 days. */
 data class NewRoadFigures(val metersByTrip: Map<String, Double> = emptyMap(), val recent: List<List<GeoPoint>> = emptyList())
+
+/** The countries and towns of some trips. */
+data class VisitedPlaces(val countries: List<CountryOutline>, val towns: List<Town>)
 
 /** Where the car of the latest trip has stood [sinceUtcMs]. The [place] is one of the user's own or a street, if it is known. */
 data class ParkedCar(val point: GeoPoint, val sinceUtcMs: Long, val place: String?, val vehicleId: String? = null)
@@ -219,6 +225,12 @@ class WheelRepository(
             emit(result)
         }
     }.flowOn(Dispatchers.IO)
+
+    /** The countries of [trips], and the towns in which they started or ended. */
+    suspend fun visitedPlaces(trips: List<Trip>): VisitedPlaces = withContext(Dispatchers.IO) {
+        val codes = trips.flatMap { it.countries }.distinct()
+        VisitedPlaces(codes.mapNotNull { countryDetector?.outline(it) }, VisitedTowns.of(trips, store.loadTripEnds()))
+    }
 
     suspend fun listVehicles(): List<Vehicle> = withContext(Dispatchers.IO) { store.loadVehicles() }
 

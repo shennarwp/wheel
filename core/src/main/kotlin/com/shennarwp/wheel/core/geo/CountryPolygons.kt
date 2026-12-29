@@ -1,5 +1,6 @@
 package com.shennarwp.wheel.core.geo
 
+import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.storage.WheelFormatException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -7,6 +8,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.InputStream
 import java.util.Locale
+import kotlin.math.cos
 
 @Serializable
 private data class CountryAssetDto(
@@ -26,7 +28,11 @@ private class PolygonShape(
     val maxLat: Double,
     val minLng: Double,
     val maxLng: Double,
-)
+) {
+    /** In degrees of latitude. */
+    val height: Double get() = maxLat - minLat
+    val width: Double get() = (maxLng - minLng) * cos(Math.toRadians((minLat + maxLat) / 2))
+}
 
 private class CountryShape(
     val code: String,
@@ -36,6 +42,12 @@ private class CountryShape(
     val minLng: Double,
     val maxLng: Double,
 )
+
+/** A connected part of a country, such as its mainland or an island. */
+data class CountryArea(val border: List<GeoPoint>, val holes: List<List<GeoPoint>> = emptyList())
+
+/** A country to draw on a map. The largest of its [areas] is the first. */
+data class CountryOutline(val code: String, val areas: List<CountryArea>)
 
 class CountryPolygons private constructor(
     private val countries: List<CountryShape>,
@@ -61,6 +73,23 @@ class CountryPolygons private constructor(
         return null
     }
 
+    /** The country with this [code], with fewer points than are needed to look something up, and without its smallest islands. */
+    fun outline(code: String): CountryOutline? {
+        val polygons = countries.firstOrNull { it.code == code }?.polygons ?: return null
+        val sorted = polygons.sortedByDescending { it.width * it.height }
+        val shown = sorted.filterIndexed { index, polygon -> index == 0 || maxOf(polygon.width, polygon.height) >= SMALLEST_ISLAND }
+        return CountryOutline(
+            code,
+            shown.map { polygon ->
+                // Small countries keep more of their shape.
+                val tolerance = (maxOf(polygon.width, polygon.height) * 80.0).coerceIn(20.0, 400.0)
+                CountryArea(simplify(points(polygon.outer), tolerance), polygon.holes.map { simplify(points(it), tolerance) }.filter { it.size > 3 })
+            },
+        )
+    }
+
+    private fun points(ring: DoubleArray) = List(ring.size / 2) { GeoPoint(ring[it * 2 + 1], ring[it * 2]) }
+
     private fun pointInRing(ring: DoubleArray, lat: Double, lng: Double): Boolean {
         var inside = false
         val count = ring.size / 2
@@ -81,6 +110,8 @@ class CountryPolygons private constructor(
     }
 
     companion object {
+        /** In degrees. */
+        private const val SMALLEST_ISLAND = 0.05
         private val assetJson = Json { ignoreUnknownKeys = true }
 
         fun load(file: File): CountryPolygons = file.inputStream().use { load(it) }

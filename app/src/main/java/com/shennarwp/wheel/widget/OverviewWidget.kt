@@ -1,0 +1,244 @@
+package com.shennarwp.wheel.widget
+
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.util.Log
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
+import androidx.glance.LocalSize
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
+import androidx.glance.layout.Box
+import androidx.glance.layout.ContentScale
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.shennarwp.wheel.WheelActivity
+import com.shennarwp.wheel.WheelApplication
+import com.shennarwp.wheel.core.model.ClusterDesign
+import com.shennarwp.wheel.core.model.GeoPoint
+import com.shennarwp.wheel.core.model.ReminderStatus
+import com.shennarwp.wheel.core.stats.MonthSummary
+import com.shennarwp.wheel.data.DeviceSync
+import com.shennarwp.wheel.data.WheelRepository
+import com.shennarwp.wheel.recording.RecordingController
+import com.shennarwp.wheel.ui.formatCount
+import com.shennarwp.wheel.ui.formatDay
+import com.shennarwp.wheel.ui.formatDistance
+import com.shennarwp.wheel.ui.formatHours
+import com.shennarwp.wheel.ui.formatMonth
+import com.shennarwp.wheel.ui.formatTime
+import com.shennarwp.wheel.ui.formatTripDate
+import com.shennarwp.wheel.ui.screens.timeLeft
+import com.shennarwp.wheel.ui.screens.title
+import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.ui.tripTitle
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+
+/** The texts and the route in the overview widget. Lists of texts begin with the longest, and go on with shorter forms for a narrow widget. */
+internal data class Overview(
+    val design: ClusterDesign,
+    val month: Month,
+    /** The trip that is being recorded, or else the last one. Null without any trips. */
+    val trip: LastTrip?,
+    /** Not while driving. */
+    val parked: Line?,
+    val reminder: Line?,
+) {
+    data class Month(val name: String, val distance: String, val trips: String, val time: List<String>, val before: List<String>?)
+
+    data class LastTrip(val id: String?, val title: String, val date: List<String>, val figures: List<String>, val route: List<List<GeoPoint>>)
+
+    /** The [vehicleId] is that of a reminder. */
+    data class Line(val text: String, val detail: List<String>, val vehicleId: String? = null)
+}
+
+/** Changes when a recording starts or ends and with every kilometre, but not with every GPS fix. */
+private data class Recorded(val sinceUtcMs: Long, val km: Int)
+
+private suspend fun loadOverview(repository: WheelRepository, design: ClusterDesign, recorded: Recorded?): Overview {
+    val today = LocalDate.now()
+    val trips = repository.listTripSummaries()
+    val month = YearMonth.from(today)
+    val summary = MonthSummary.of(month, trips)
+    val before = MonthSummary.of(month.minusMonths(1), trips)
+    fun km(meters: Double) = String.format(Locale.ROOT, "%.0f km", meters / 1_000)
+    val last = trips.firstOrNull()
+    val trip = when {
+        recorded != null -> Overview.LastTrip(null, "Recording", listOf("Since ${formatTime(recorded.sinceUtcMs)}"), listOf("${recorded.km} km"), emptyList())
+        last == null -> null
+        else -> Overview.LastTrip(
+            id = last.id,
+            title = tripTitle(last),
+            date = formatTripDate(last, today = today).let { listOf(it, it.substringBefore(',')) },
+            figures = listOfNotNull(last.stats?.let { formatDistance(it.distanceMeters) }, last.stats?.let { formatHours(it.durationSeconds) }),
+            route = repository.loadRoutePreview(last.id).map { segment -> segment.points.map { it.geoPoint } },
+        )
+    }
+    val parked = if (recorded != null) null else repository.parkedCar()
+    val reminder = repository.listVehicles()
+        .flatMap { vehicle -> ReminderStatus.of(repository.listReminders(vehicle.id), today, vehicle.odometerKm).map { vehicle.id to it } }
+        .minWithOrNull(compareBy(ReminderStatus.byUrgency) { it.second })
+    return Overview(
+        design = design,
+        month = Overview.Month(
+            name = formatMonth(month, today),
+            distance = km(summary?.meters ?: 0.0),
+            trips = formatCount(summary?.tripCount ?: 0, "trip"),
+            time = formatHours(summary?.seconds ?: 0.0).let { listOf("$it driving", it) },
+            before = before?.let { formatMonth(it.month, it.month.atDay(1)).let { name -> listOf(name, name.take(3)).map { short -> "$short: ${km(it.meters)}" } } },
+        ),
+        trip = trip,
+        parked = parked?.let {
+            val day = Instant.ofEpochMilli(it.sinceUtcMs).atZone(ZoneId.systemDefault()).toLocalDate()
+            Overview.Line(it.place ?: "Parked car", listOf(if (day == today) formatTime(it.sinceUtcMs) else formatDay(day, today).substringAfter(' ')))
+        },
+        reminder = reminder?.let { (vehicleId, status) ->
+            val left = timeLeft(status)
+            Overview.Line(status.reminder.title, listOf(left, left.substringBefore(" or ").substringBefore(',')).distinct(), vehicleId)
+        },
+    )
+}
+
+class OverviewWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = OverviewWidget()
+
+    /** Also once an hour. */
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        OverviewWidget.refresh(context)
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+    }
+}
+
+/** Sums up the month, the last trip, the parked car and the next reminder. Each part opens its page. */
+class OverviewWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val initial = overviews.filterNotNull().first()
+        provideContent {
+            val overview by overviews.collectAsState()
+            OverviewWidgetContent(overview ?: initial)
+        }
+    }
+
+    companion object {
+        private const val TAG = "OverviewWidget"
+        private const val SYNC_WORK = "widget-sync"
+
+        private val overviews = MutableStateFlow<Overview?>(null)
+        private val refreshes = MutableStateFlow(0)
+
+        /** Loads everything again. A viewer looks for new trips of the main phone too, which it otherwise does when the app opens. */
+        internal fun refresh(context: Context) {
+            refreshes.update { it + 1 }
+            if (!DeviceSync.isViewer) return
+            WorkManager.getInstance(context).enqueueUniqueWork(SYNC_WORK, ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<WidgetSyncWorker>().build())
+        }
+
+        /** Loads what the widgets show whenever it may have changed, as long as there are any. */
+        suspend fun keepUpdated(context: Context, repository: WheelRepository) {
+            val recorded = RecordingController.status
+                .map { status -> status.startedAtUtcMs?.takeIf { status.isRecording }?.let { Recorded(it, (status.liveTrack.meters / 1_000).toInt()) } }
+                .distinctUntilChanged()
+            combine(repository.dataVersion, refreshes, ClusterStyle.designs.filterNotNull(), recorded) { _, _, design, trip -> design to trip }
+                .collectLatest { (design, trip) ->
+                    // An import or a trip changes the data several times.
+                    delay(500)
+                    try {
+                        if (GlanceAppWidgetManager(context).getGlanceIds(OverviewWidget::class.java).isEmpty()) return@collectLatest
+                        overviews.value = loadOverview(repository, design, trip)
+                        OverviewWidget().updateAll(context)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.w(TAG, "Could not update the widget", error)
+                    }
+                }
+        }
+    }
+}
+
+@Composable
+private fun OverviewWidgetContent(overview: Overview) {
+    val context = LocalContext.current
+    val size = LocalSize.current
+    val layout = remember(overview, size) { overviewLayout(overview, size, context.resources.configuration.fontScale) }
+    val picture = remember(overview, layout) { overviewPicture(context, overview, layout) }
+    Box(GlanceModifier.fillMaxSize()) {
+        Image(
+            ImageProvider(picture),
+            contentDescription = null,
+            modifier = GlanceModifier.fillMaxSize(),
+            contentScale = ContentScale.FillBounds,
+        )
+        layout.parts.forEach { (part, area) ->
+            val (label, intent) = when (part) {
+                OverviewPart.MONTH -> with(overview.month) { listOfNotNull(name, distance, trips, time.first(), before?.first()).joinToString(", ") } to WheelActivity.intent(context, WheelActivity.ACTION_TRIPS)
+                OverviewPart.TRIP -> {
+                    val trip = overview.trip
+                    val action = if (trip == null) WheelActivity.ACTION_TRIPS else if (trip.id == null) WheelActivity.ACTION_RECORDING else WheelActivity.ACTION_TRIP
+                    (trip?.let { (listOf(it.title, it.date.first()) + it.figures).joinToString(", ") } ?: NO_TRIPS) to WheelActivity.intent(context, action, trip = trip?.id)
+                }
+                OverviewPart.PARKED -> "Parked car, ${overview.parked?.text}" to WheelActivity.intent(context, WheelActivity.ACTION_PARKED_CAR)
+                OverviewPart.REMINDER -> with(overview.reminder) { "Reminder, ${this?.text}, ${this?.detail?.first()}" to WheelActivity.intent(context, WheelActivity.ACTION_REMINDERS, vehicle = this?.vehicleId) }
+            }
+            Box(GlanceModifier.fillMaxSize().padding(start = area.left, top = area.top)) {
+                Box(
+                    GlanceModifier
+                        .size(area.width, area.height)
+                        .cornerRadius(10.dp)
+                        .semantics { contentDescription = label }
+                        .clickable(actionStartActivity(intent)),
+                ) {}
+            }
+        }
+    }
+}
+
+/** Loads the file of the main phone while the app is closed. */
+class WidgetSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        DeviceSync.load(applicationContext, (applicationContext as WheelApplication).repository)
+        // Whatever went wrong is shown on the Sync page, and the next hour tries again.
+        return Result.success()
+    }
+}

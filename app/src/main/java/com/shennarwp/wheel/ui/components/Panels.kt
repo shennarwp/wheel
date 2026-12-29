@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
@@ -115,13 +116,13 @@ fun Modifier.pageBackground(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> background(WheelColors.Background)
 }
 
-private val W220Panel = Brush.verticalGradient(
+internal val W220Panel = Brush.verticalGradient(
     0f to Color(0xFF2A2B2C),
     0.4f to Color(0xFF1E1F20),
     1f to Color(0xFF161718),
 )
 
-private val W204Panel = Brush.verticalGradient(
+internal val W204Panel = Brush.verticalGradient(
     0f to Color(0xFF26282B),
     0.45f to Color(0xFF1C1E20),
     1f to Color(0xFF17191B),
@@ -289,6 +290,20 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, style = WheelType.Section, modifier = modifier.semantics { heading() })
 }
 
+/** Sections that belong together below a common [title]. Without any of them the title is not shown either. */
+@Composable
+internal fun Category(title: String, content: @Composable ColumnScope.() -> Unit) = Layout({
+    Text(title, Modifier.padding(top = 30.dp).semantics { heading() }, style = WheelType.PageTitle.copy(fontSize = 23.sp, lineHeight = 29.sp))
+    Column(content = content)
+}) { (heading, sections), constraints ->
+    val below = sections.measure(constraints)
+    val above = if (below.height > 0) heading.measure(constraints.copy(minWidth = 0, minHeight = 0)) else null
+    layout(constraints.maxWidth, (above?.height ?: 0) + below.height) {
+        above?.place(0, 0)
+        below.place(0, above?.height ?: 0)
+    }
+}
+
 @Composable
 fun Caption(text: String, modifier: Modifier = Modifier, color: Color = mutedInk()) {
     Text(text, style = WheelType.Caption.onSurface(), color = color, modifier = modifier)
@@ -319,14 +334,14 @@ fun RowDivider(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Color? = null, onClick: (() -> Unit)? = null) =
-    ValueRow(label, divider, marker, onClick) {
-        Text(value, style = WheelType.RowBold.onSurface(), textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+fun ValueRow(label: String, value: String, divider: Boolean = true, marker: Color? = null, wrapsLabel: Boolean = false, onClick: (() -> Unit)? = null) =
+    ValueRow(label, divider, marker, wrapsLabel, onClick) {
+        Text(value, style = WheelType.RowBold.onSurface(), textAlign = TextAlign.End, modifier = if (wrapsLabel) Modifier else Modifier.weight(1f))
     }
 
-/** A label with a [value] of any kind on the right. */
+/** A label with a [value] of any kind on the right. With [wrapsLabel] the value gets its room first, for names that can be long. */
 @Composable
-fun ValueRow(label: String, divider: Boolean = true, marker: Color? = null, onClick: (() -> Unit)? = null, value: @Composable RowScope.() -> Unit) {
+fun ValueRow(label: String, divider: Boolean = true, marker: Color? = null, wrapsLabel: Boolean = false, onClick: (() -> Unit)? = null, value: @Composable RowScope.() -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -345,10 +360,12 @@ fun ValueRow(label: String, divider: Boolean = true, marker: Color? = null, onCl
                 Box(Modifier.size(14.dp, 4.dp).background(marker, RoundedCornerShape(1.dp)))
             }
         }
-        if (onClick == null) {
-            Text(label, style = WheelType.Row.onSurface(), color = mutedInk())
-        } else {
-            LinkLabel { Text(label, style = WheelType.Row.onSurface(), color = mutedInk()) }
+        Box(if (wrapsLabel) Modifier.weight(1f) else Modifier) {
+            if (onClick == null) {
+                Text(label, style = WheelType.Row.onSurface(), color = mutedInk())
+            } else {
+                LinkLabel { Text(label, style = WheelType.Row.onSurface(), color = mutedInk()) }
+            }
         }
         value()
     }

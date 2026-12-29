@@ -196,6 +196,18 @@
                 android:resource="@xml/wheel_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".widget.OverviewWidgetReceiver"
+            android:exported="true"
+            android:label="@string/overview_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/overview_widget_info" />
+        </receiver>
+
         <service
             android:name=".triggers.WheelTileService"
             android:exported="true"
