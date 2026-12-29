@@ -73,18 +73,24 @@ class TripHighlight(val tripId: String, private val onShown: () -> Unit) {
 
 val LocalTripHighlight = compositionLocalOf<TripHighlight?> { null }
 
+/** The trip that is open beside the list. It is empty for as long as there is none, and null if trips open on a page of their own. */
+val LocalOpenTrip = compositionLocalOf<String?> { null }
+
 @Composable
 private fun Modifier.highlighted(tripId: String): Modifier {
-    val highlight = LocalTripHighlight.current?.takeIf { it.tripId == tripId } ?: return this
+    val highlight = LocalTripHighlight.current?.takeIf { it.tripId == tripId }
+    // The cursor of the W220 shows it.
+    val isOpen = LocalOpenTrip.current == tripId && !ClusterStyle.isW220
+    if (highlight == null && !isOpen) return this
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(highlight) { highlight.play(lifecycle) }
+    LaunchedEffect(highlight) { highlight?.play(lifecycle) }
     return drawWithContent {
         drawContent()
         // Rows without a card reach to the edges of their content, so the light goes a little beyond them.
         val beyond = if (ClusterStyle.isModern || ClusterStyle.isW220) 0f else 8.dp.toPx()
         val radius = if (ClusterStyle.isModern) 18.dp else if (ClusterStyle.isW220) 0.dp else 10.dp
         drawRoundRect(
-            WheelColors.Accent.copy(alpha = 0.24f * highlight.strength),
+            WheelColors.Accent.copy(alpha = maxOf(0.24f * (highlight?.strength ?: 0f), if (isOpen) 0.16f else 0f)),
             Offset(-beyond, 0f),
             Size(size.width + 2 * beyond, size.height),
             CornerRadius(radius.toPx()),

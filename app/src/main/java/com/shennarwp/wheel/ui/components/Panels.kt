@@ -97,6 +97,10 @@ fun isLandscape(): Boolean = LocalConfiguration.current.orientation == Configura
 @ReadOnlyComposable
 fun isLargeScreen(): Boolean = LocalConfiguration.current.smallestScreenWidthDp >= 600
 
+@Composable
+@ReadOnlyComposable
+internal fun isSidewaysPhone(): Boolean = isLandscape() && !isLargeScreen()
+
 /** Whether the two columns of a sideways page are narrower than an upright page. */
 @Composable
 internal fun hasNarrowColumns(): Boolean = isLandscape() && LocalConfiguration.current.screenWidthDp < 740
@@ -546,9 +550,12 @@ fun WheelSheet(title: String, onDismiss: () -> Unit, content: @Composable Column
     }
 }
 
-/** A [WheelSheet], which on a tablet is a panel below the keys at the top right instead, close to the key that opened it. */
+/**
+ * A [WheelSheet], which on a tablet is a panel below the keys at the top right instead, close to the key that opened it.
+ * If the keys are those of a list at the left, [start] is where that begins.
+ */
 @Composable
-fun WheelPopup(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun WheelPopup(title: String, onDismiss: () -> Unit, start: Dp? = null, content: @Composable ColumnScope.() -> Unit) {
     if (!isLargeScreen()) {
         WheelSheet(title, onDismiss, content)
         return
@@ -562,8 +569,8 @@ fun WheelPopup(title: String, onDismiss: () -> Unit, content: @Composable Column
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } }.safeDrawingPadding()) {
             Column(
                 Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(start = 20.dp, end = 20.dp, top = 72.dp, bottom = 20.dp)
+                    .align(if (start == null) Alignment.TopEnd else Alignment.TopStart)
+                    .padding(start = start ?: 20.dp, end = 20.dp, top = 72.dp, bottom = 20.dp)
                     .widthIn(max = 420.dp)
                     .clip(shape)
                     .background(if (ClusterStyle.isModern) WheelColors.Background else WheelColors.Panel)

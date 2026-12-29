@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -145,6 +146,7 @@ import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.elevationChartSeries
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.isLargeScreen
+import com.shennarwp.wheel.ui.components.isSidewaysPhone
 import com.shennarwp.wheel.ui.components.mutedInk
 import com.shennarwp.wheel.ui.components.onSurface
 import com.shennarwp.wheel.ui.components.pageBackground
@@ -181,13 +183,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** [onDeleted] gets the change that brings the trip back. */
+/** [onDeleted] gets the change that brings the trip back. Beside a list, the trip [isPane] and has no key to go back. [onShown] gets the trip that is left after a change. */
 @Composable
 fun TripDetailScreen(
     repository: WheelRepository,
     tripId: String,
     onDeleted: (Long) -> Unit,
     onBack: () -> Unit,
+    isPane: Boolean = false,
+    onShown: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -195,6 +199,7 @@ fun TripDetailScreen(
     val lookingUp by repository.lookingUp.collectAsStateWithLifecycle()
     // Joining with an earlier trip keeps the id of that one.
     var shownId by rememberSaveable(tripId) { mutableStateOf(tripId) }
+    LaunchedEffect(shownId) { onShown(shownId) }
     var trip by remember { mutableStateOf<Trip?>(null) }
     var missing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -272,7 +277,7 @@ fun TripDetailScreen(
 
     val current = trip
     if (current == null) {
-        WheelPage(header = { BackHeader("Trip", onBack) }) {
+        WheelPage(header = { if (!isPane) BackHeader("Trip", onBack) }) {
             if (missing) Caption("This trip no longer exists.", Modifier.padding(top = 16.dp))
         }
         return
@@ -321,7 +326,7 @@ fun TripDetailScreen(
                     .onFailure { message = "Could not delete the trip: ${it.message}" }
             }
         },
-        onBack = onBack,
+        onBack = onBack.takeIf { !isPane },
         isLookingUp = shownId in lookingUp,
         places = places,
         newRoadMeters = newRoadMeters,
@@ -358,7 +363,7 @@ internal fun TripDetailContent(
     onSaveGpx: () -> Unit,
     onSave: (Trip) -> Unit,
     onDelete: () -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     neighbours: Neighbours = Neighbours(null, null),
     onChange: (TripChange) -> Unit = {},
     onUndo: (() -> Unit)? = null,
@@ -392,9 +397,13 @@ internal fun TripDetailContent(
     }
 
     LaunchedEffect(playing, replayRate, totalReplaySeconds) {
+        var last = System.nanoTime()
         while (playing && replaySeconds < totalReplaySeconds) {
             delay(50)
-            replaySeconds = (replaySeconds + 0.05 * replayRate).coerceAtMost(totalReplaySeconds)
+            // A step can take longer while the map moves along.
+            val now = System.nanoTime()
+            replaySeconds = (replaySeconds + ((now - last) / 1e9).coerceAtMost(0.5) * replayRate).coerceAtMost(totalReplaySeconds)
+            last = now
         }
         playing = false
     }
@@ -411,9 +420,9 @@ internal fun TripDetailContent(
     val titleHidden by remember(titleHeight, holdsMap) { derivedStateOf { !holdsMap && scrollState.value > titleHeight } }
 
     var mapExpanded by rememberSaveable { mutableStateOf(false) }
-    // On a sideways phone, the expanded map fills the screen. A tap on it hides the panels and keys.
-    val floatsPanels = isLandscape() && !isLarge
-    var showPanels by rememberSaveable(mapExpanded) { mutableStateOf(true) }
+    val floatsPanels = isSidewaysPhone()
+    // The page and the expanded map are in windows of their own.
+    val keepsOn = if (playing) Modifier.keepScreenOn() else Modifier
     val fastest = remember(trip.segments) { StatsCalculator.fastestPoint(trip.segments)?.let { LatLng(it.lat, it.lng) } }
     val thresholds = stats.timeInSpeedBuckets.thresholdsKmh
     val speeds = remember(trip.segments, thresholds) { RouteSpeeds(trip.segments, thresholds).takeIf { it.isKnown } }
@@ -442,8 +451,7 @@ internal fun TripDetailContent(
             showSpeeds = showSpeeds,
             onShowSpeeds = { showSpeeds = it },
             weather = if (keysModifier == null) emptyList() else weather,
-            onTap = if (floatsPanels) ({ showPanels = !showPanels }) else null,
-            showKeys = showPanels || !floatsPanels,
+            isPlaying = playing,
         )
     }
 
@@ -480,6 +488,7 @@ internal fun TripDetailContent(
     val speedPanel = @Composable { SpeedPanel(stats) { frame()?.speedKmh } }
 
     WheelPage(
+        modifier = keepsOn,
         scrollState = scrollState,
         holdsContent = holdsMap,
         hero = if (hasHero) {
@@ -516,12 +525,12 @@ internal fun TripDetailContent(
         },
         header = {
             if (titleHidden) {
-                BackHeader(tripTitle(trip), onBack) {
+                BackHeader(tripTitle(trip), onBack ?: {}) {
                     DistanceDrums(stats.distanceMeters, digits = 4, size = DrumSize.Small)
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                    BackKey(onBack)
+                    if (onBack != null) BackKey(onBack)
                     if (holdsMap) {
                         titleAndDate(Modifier.weight(1f))
                         DistanceDrums(stats.distanceMeters, digits = 4, size = DrumSize.Medium)
@@ -600,9 +609,8 @@ internal fun TripDetailContent(
         FullScreenDialog(onDismiss = { mapExpanded = false }) {
             val hasReplay = totalReplaySeconds > 0.0
             val expandedMap = @Composable { modifier: Modifier ->
-                Box(modifier) {
-                    val keys = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End)).padding(end = 16.dp, bottom = 16.dp)
-                    map(Modifier.matchParentSize(), PaddingValues(), keys)
+                Box(modifier.then(keepsOn)) {
+                    map(Modifier.matchParentSize(), PaddingValues(), expandedMapKeys())
                     if (hasReplay) {
                         ReplayingSpeedometer(
                             frame,
@@ -617,7 +625,14 @@ internal fun TripDetailContent(
                 }
             }
             if (floatsPanels) {
-                SidewaysMap(tripTitle(trip), { mapExpanded = false }, remember(trip.segments) { widthToHeight(trip.allPoints) }, showPanels, expandedMap, if (hasReplay) replayControls else null)
+                SidewaysMap(
+                    title = tripTitle(trip),
+                    onBack = { mapExpanded = false },
+                    shape = remember(trip.segments) { widthToHeight(trip.allPoints.map { it.geoPoint }) },
+                    map = expandedMap,
+                    startCorner = if (hasReplay) SmallSpeedometer else 0.dp,
+                    controls = if (hasReplay) replayControls else null,
+                )
                 return@FullScreenDialog
             }
             ExpandedMap(
@@ -880,8 +895,13 @@ private fun LargeExpandedMap(
     }
 }
 
+/** Where the keys of an expanded map are. On a sideways phone, the navigation buttons can be beside them. */
+@Composable
+internal fun expandedMapKeys(): Modifier =
+    Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End)).padding(end = 16.dp, bottom = 16.dp)
+
 /** How wide the area of these points is for its height, as a map shows it. */
-private fun widthToHeight(points: List<TrackPoint>): Float {
+internal fun widthToHeight(points: List<GeoPoint>): Float {
     if (points.isEmpty()) return 1f
     val south = points.minOf { it.lat }
     val north = points.maxOf { it.lat }
@@ -890,35 +910,37 @@ private fun widthToHeight(points: List<TrackPoint>): Float {
 }
 
 /**
- * A map on the whole screen of a sideways phone, with the title and a row of [controls] on panels over it, for as long as [showPanels].
- * [routeShape] is how wide the route is for its height. The route gets the space next to the title or the one below it, where it is larger.
+ * A map on the whole screen of a sideways phone, with the title and a row of [controls] on panels over it. A tap on the map hides them and its keys.
+ * [shape] is how wide the shown routes are for their height. They get the space next to the title or the one below it, where they are larger.
+ * [startCorner] is the width of what the map has in its lower left corner.
  */
 @Composable
-private fun SidewaysMap(
+internal fun SidewaysMap(
     title: String,
     onBack: () -> Unit,
-    routeShape: Float,
-    showPanels: Boolean,
+    shape: Float,
     map: @Composable (Modifier) -> Unit,
+    startCorner: Dp = 0.dp,
     controls: (@Composable () -> Unit)?,
 ) {
+    var showPanels by rememberSaveable { mutableStateOf(true) }
     var titleSize by remember { mutableStateOf(DpSize.Zero) }
     var controlsHeight by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
     val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
     // What the dial takes at the left and the keys at the right.
-    val start = sides.calculateLeftPadding(LayoutDirection.Ltr) + if (controls == null) 0.dp else SmallSpeedometer + 24.dp
+    val start = sides.calculateLeftPadding(LayoutDirection.Ltr) + if (startCorner > 0.dp) startCorner + 24.dp else 12.dp
     val end = sides.calculateRightPadding(LayoutDirection.Ltr) + 84.dp
     val barHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     BoxWithConstraints(Modifier.fillMaxSize().pageBackground()) {
         val bottom = if (controls == null) barHeight else controlsHeight
-        fun routeHeight(from: Dp, top: Dp) = min((maxWidth - from - end - RouteMargin).value / routeShape, (maxHeight - top - bottom - RouteMargin).value)
+        fun routeHeight(from: Dp, top: Dp) = min((maxWidth - from - end - RouteMargin).value / shape, (maxHeight - top - bottom - RouteMargin).value)
         val beside = maxOf(start, titleSize.width)
         val isBeside = routeHeight(beside, 0.dp) > routeHeight(start, titleSize.height)
         val free = if (isBeside) PaddingValues(beside, 0.dp, end, bottom) else PaddingValues(start, titleSize.height, end, bottom)
         // The map shows its whole route once, so it has to know its space from the start.
         if (titleSize.height > 0.dp && (controls == null || controlsHeight > 0.dp)) {
-            CompositionLocalProvider(LocalMapSpace provides MapSpace(free, cornerBottom = barHeight)) { map(Modifier.matchParentSize()) }
+            CompositionLocalProvider(LocalMapSpace provides MapSpace(free, cornerBottom = barHeight, showsKeys = showPanels, onTap = { showPanels = !showPanels })) { map(Modifier.matchParentSize()) }
         }
         AnimatedVisibility(showPanels, Modifier.align(Alignment.TopStart), enter = fadeIn(), exit = fadeOut()) {
             Box(

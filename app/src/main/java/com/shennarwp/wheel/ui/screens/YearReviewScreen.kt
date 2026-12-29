@@ -58,10 +58,11 @@ import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPage
-import com.shennarwp.wheel.ui.components.WheelSheet
+import com.shennarwp.wheel.ui.components.WheelPopup
 import com.shennarwp.wheel.ui.components.framedPicture
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.isLargeScreen
+import com.shennarwp.wheel.ui.components.isSidewaysPhone
 import com.shennarwp.wheel.ui.components.produceKeptState
 import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.formatConsumption
@@ -162,10 +163,21 @@ internal fun YearReviewContent(
 
     yearRoutes?.takeIf { mapExpanded }?.let { shown ->
         FullScreenDialog(onDismiss = { mapExpanded = false }) {
+            val map = @Composable { modifier: Modifier -> RoutesMap(shown.routes, modifier, shown.focus, keysModifier = expandedMapKeys()) }
+            if (isSidewaysPhone()) {
+                SidewaysMap(
+                    title = review.year.toString(),
+                    onBack = { mapExpanded = false },
+                    shape = remember(shown) { widthToHeight(shown.focus.ifEmpty { shown.routes.flatten().flatMap { it.points } }.map { it.geoPoint }) },
+                    map = map,
+                    controls = { Box(Modifier.padding(start = 8.dp, top = 6.dp)) { figures() } },
+                )
+                return@FullScreenDialog
+            }
             ExpandedMap(
                 title = review.year.toString(),
                 onBack = { mapExpanded = false },
-                map = { RoutesMap(shown.routes, it, shown.focus, keysModifier = Modifier.padding(end = 16.dp, bottom = 16.dp)) },
+                map = map,
                 controls = { Box(Modifier.padding(top = 12.dp)) { figures() } },
             )
         }
@@ -291,9 +303,9 @@ internal fun mapFrame(height: Modifier = Modifier.height(mapHeight())): Modifier
 /** All [years] with trips, newest first. */
 @Composable
 private fun YearSheet(years: List<Int>, current: Int, onSelect: (Int) -> Unit, onDismiss: () -> Unit) {
-    WheelSheet("Go to year", onDismiss) {
+    WheelPopup("Go to year", onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val columns = if (isLandscape()) 6 else 4
+            val columns = if (isSidewaysPhone()) 6 else 4
             years.chunked(columns).forEach { row ->
                 // The keys of the last row are as wide as the others. A tray that shows ends with them.
                 val missing = if (years.size > columns) columns - row.size else 0

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -13,8 +14,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -24,6 +28,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.model.TrackSegment
@@ -44,6 +53,8 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.LocalIsViewer
+import com.shennarwp.wheel.ui.components.LocalOpenTrip
+import com.shennarwp.wheel.ui.components.LocalTripHighlight
 import com.shennarwp.wheel.ui.components.MonthHeading
 import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.PageTitle
@@ -59,6 +70,7 @@ import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.monthLines
 import com.shennarwp.wheel.ui.components.monthListColumns
 import com.shennarwp.wheel.ui.components.monthRows
+import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.rowBackground
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
@@ -76,6 +88,7 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -117,30 +130,76 @@ fun AllTripsScreen(
         }
     }
 
-    AllTripsContent(
-        title = title,
-        trips = trips,
-        error = error,
-        loadRoute = repository::loadRoutePreview,
-        onOpenTrip = onOpenTrip,
-        onEdit = { editingId = it.id },
-        onDelete = { trip ->
-            scope.launch {
-                runCatching { repository.deleteTrip(trip.id) }
-                    .onSuccess { change ->
-                        trips = trips?.filterNot { it.id == trip.id }
-                        change?.let(onDeleted)
-                    }
-                    .onFailure { error = "Could not delete the trip: ${it.message}" }
+    // Beside the list, one trip is always open: the one with the id [open]. Trimming or joining it can change the [shown] one.
+    val hasPane = hasTripPane()
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    var shown by rememberSaveable { mutableStateOf<String?>(null) }
+    var place by rememberSaveable { mutableIntStateOf(0) }
+    fun open(id: String?) {
+        open = id
+        shown = id
+    }
+    fun openNextTo(deleted: String) {
+        val others = trips.orEmpty().filterNot { it.id == deleted }
+        open(others.getOrNull(place.coerceAtMost(others.lastIndex))?.id)
+    }
+    val highlight = LocalTripHighlight.current
+    LaunchedEffect(highlight) { highlight?.let { open(it.tripId) } }
+    LaunchedEffect(trips, shown, hasPane) {
+        val all = trips?.takeIf { hasPane && it.isNotEmpty() } ?: return@LaunchedEffect
+        val index = all.indexOfFirst { it.id == shown }
+        if (index >= 0) {
+            place = index
+            return@LaunchedEffect
+        }
+        // The list may only be about to learn of a trip that was changed or brought back.
+        if (shown != null) delay(1_000)
+        open(all[place.coerceAtMost(all.lastIndex)].id)
+    }
+
+    val list = @Composable {
+        AllTripsContent(
+            title = title,
+            trips = trips,
+            error = error,
+            loadRoute = repository::loadRoutePreview,
+            onOpenTrip = if (hasPane) ::open else onOpenTrip,
+            onEdit = { editingId = it.id },
+            onDelete = { trip ->
+                scope.launch {
+                    runCatching { repository.deleteTrip(trip.id) }
+                        .onSuccess { change ->
+                            if (trip.id == shown) openNextTo(trip.id)
+                            trips = trips?.filterNot { it.id == trip.id }
+                            change?.let(onDeleted)
+                        }
+                        .onFailure { error = "Could not delete the trip: ${it.message}" }
+                }
+            },
+            onBack = onBack,
+            onRestore = onRestore.takeIf { canRestore && !isViewer },
+            reviewYear = YearReview.inSeason(today).takeIf { onYearReview != null },
+            onYearReview = { onYearReview?.invoke(it) },
+            vehicles = vehicles,
+            loadPlaces = { runCatching { repository.placesOfTrips() }.getOrDefault(emptyMap()) },
+        )
+    }
+    if (hasPane) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.width(ListWidth)) {
+                CompositionLocalProvider(LocalOpenTrip provides shown.orEmpty(), content = list)
             }
-        },
-        onBack = onBack,
-        onRestore = onRestore.takeIf { canRestore && !isViewer },
-        reviewYear = YearReview.inSeason(today).takeIf { onYearReview != null },
-        onYearReview = { onYearReview?.invoke(it) },
-        vehicles = vehicles,
-        loadPlaces = { runCatching { repository.placesOfTrips() }.getOrDefault(emptyMap()) },
-    )
+            Box(Modifier.weight(1f).fillMaxHeight().pageBackground()) {
+                open?.let { id ->
+                    key(id) {
+                        TripDetailScreen(repository, id, onDeleted, onBack = { openNextTo(id) }, isPane = true, onShown = { if (open == id) shown = it })
+                    }
+                }
+            }
+        }
+    } else {
+        list()
+    }
     editing?.let { trip ->
         EditTripSheet(
             trip = trip,
@@ -158,6 +217,13 @@ fun AllTripsScreen(
     }
 }
 
+private val ListWidth = 400.dp
+
+/** Whether there is room for a trip in its two columns beside the list. */
+@Composable
+private fun hasTripPane(): Boolean = isLandscape() && isLargeScreen() && LocalConfiguration.current.screenWidthDp >= 1_100
+
+/** With a [LocalOpenTrip] beside it, the list is in one column. */
 @Composable
 internal fun AllTripsContent(
     title: String,
@@ -174,6 +240,7 @@ internal fun AllTripsContent(
     vehicles: List<Vehicle> = emptyList(),
     loadPlaces: suspend () -> Map<String, List<String>> = { emptyMap() },
 ) {
+    val openTrip = LocalOpenTrip.current
     var deleting by remember { mutableStateOf<Trip?>(null) }
     val scope = rememberCoroutineScope()
     val grid = rememberLazyGridState()
@@ -194,9 +261,12 @@ internal fun AllTripsContent(
     }
     val reasons = remember(matches) { matches?.trips.orEmpty().associate { it.trip.id to it.reason } }
     var choosingMonth by rememberSaveable { mutableStateOf(false) }
+    val columns = if (openTrip != null) 1 else monthListColumns()
+    var start by remember { mutableFloatStateOf(0f) }
 
     Column(
         Modifier
+            .onGloballyPositioned { start = it.positionInWindow().x }
             .fillMaxSize()
             .then(rowBackground())
             .statusBarsPadding()
@@ -221,7 +291,7 @@ internal fun AllTripsContent(
                 )
             }
             // Sideways it is next to the title, where there is room.
-            val hasRoom = isLandscape() && !hasNarrowColumns()
+            val hasRoom = isLandscape() && !hasNarrowColumns() && openTrip == null
             val keys = @Composable {
                 if (onRestore != null || !trips.isNullOrEmpty()) {
                     IconKeyTray {
@@ -257,7 +327,6 @@ internal fun AllTripsContent(
         // The list of the W220 is on a screen, which this row is not a part of.
         val reviewInList = review != null && !ClusterStyle.isW220
         if (review != null && !reviewInList) YearReviewRow(review) { onYearReview(review.year) }
-        val columns = monthListColumns()
         MonthList(grid, isEmpty = months.isEmpty()) {
             if (review != null && reviewInList) {
                 item(key = "review") { YearReviewRow(review) { onYearReview(review.year) } }
@@ -276,7 +345,7 @@ internal fun AllTripsContent(
                             onClick = { onOpenTrip(trip.id) },
                             modifier = rowModifier,
                             divider = divider,
-                            isFirst = index == 0 && month == months.keys.first(),
+                            isFirst = if (openTrip != null) trip.id == openTrip else index == 0 && month == months.keys.first(),
                             note = reasons[trip.id],
                         )
                     }
@@ -288,7 +357,6 @@ internal fun AllTripsContent(
     if (choosingMonth && months.isNotEmpty()) {
         // Every month takes one place for its heading and one for each line of its trips.
         val first = if (review != null && !ClusterStyle.isW220) 1 else 0
-        val columns = monthListColumns()
         val headings = months.values.runningFold(first) { index, monthTrips -> index + 1 + monthLines(monthTrips.size, columns) }
         MonthSheet(
             tripCounts = months.mapValues { it.value.size },
@@ -298,6 +366,7 @@ internal fun AllTripsContent(
                 scope.launch { grid.scrollToItem(headings[months.keys.indexOf(month)]) }
             },
             onDismiss = { choosingMonth = false },
+            start = with(LocalDensity.current) { start.toDp() + 20.dp }.takeIf { openTrip != null },
         )
     }
     deleting?.let { trip ->
@@ -362,12 +431,12 @@ private fun YearReviewRow(review: YearReview, onClick: () -> Unit) = Group {
 
 /** Steps through the years that have trips. Months without trips can't be chosen. */
 @Composable
-private fun MonthSheet(tripCounts: Map<YearMonth, Int>, current: YearMonth, onSelect: (YearMonth) -> Unit, onDismiss: () -> Unit) {
+private fun MonthSheet(tripCounts: Map<YearMonth, Int>, current: YearMonth, onSelect: (YearMonth) -> Unit, onDismiss: () -> Unit, start: Dp?) {
     val years = tripCounts.keys.map { it.year }.distinct().sorted()
     var year by rememberSaveable { mutableIntStateOf(current.year) }
     val earlier = years.lastOrNull { it < year }
     val later = years.firstOrNull { it > year }
-    WheelPopup("Go to month", onDismiss) {
+    WheelPopup("Go to month", onDismiss, start) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             IconKeyTray {
                 IconKey(WheelIcons.ChevronBack, "Earlier year", { earlier?.let { year = it } }, enabled = earlier != null)

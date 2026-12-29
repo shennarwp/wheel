@@ -34,6 +34,7 @@ import com.shennarwp.wheel.ui.components.RoadsMap
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.ValueRow
+import com.shennarwp.wheel.ui.components.isSidewaysPhone
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatShare
 import java.time.YearMonth
@@ -78,10 +79,28 @@ internal fun DrivenRoadsSection(trips: List<Trip>, newRoads: List<List<GeoPoint>
 
     if (isExpanded && roads != null) {
         FullScreenDialog(onDismiss = { isExpanded = false }) {
+            val map = @Composable { modifier: Modifier -> RoadsMap(roads.roads, driven?.focus.orEmpty(), modifier, newRoads, keysModifier = expandedMapKeys()) }
+            if (isSidewaysPhone()) {
+                val focus = driven?.focus.orEmpty()
+                SidewaysMap(
+                    title = TITLE,
+                    onBack = { isExpanded = false },
+                    shape = remember(roads, focus) { widthToHeight(if (focus.isEmpty()) roads.roads.flatMap { it.points } else focus.map { it.geoPoint }) },
+                    map = map,
+                    controls = {
+                        Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
+                            LabeledFigure("Different roads", formatDistance(roads.meters), Modifier.weight(1f))
+                            if (newRoads.isNotEmpty()) NewRoadsLegend()
+                            RoadsLegend()
+                        }
+                    },
+                )
+                return@FullScreenDialog
+            }
             ExpandedMap(
                 title = TITLE,
                 onBack = { isExpanded = false },
-                map = { RoadsMap(roads.roads, driven?.focus.orEmpty(), it, newRoads, keysModifier = Modifier.padding(end = 16.dp, bottom = 16.dp)) },
+                map = map,
                 controls = { Box(Modifier.padding(top = 12.dp)) { figures() } },
             )
         }

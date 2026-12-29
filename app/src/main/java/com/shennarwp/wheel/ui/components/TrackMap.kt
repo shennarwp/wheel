@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +49,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -93,10 +99,12 @@ import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val DARK_MAP_STYLE = """[
@@ -181,14 +189,14 @@ private suspend fun CameraPositionState.animateTo(context: Context, update: () -
     if (MapsInitializer.initialize(context) == ConnectionResult.SUCCESS) animate(update())
 }
 
-/** Runs [show] when a map opens. While the page around it is still settling, its animation can be cut short, and then the map jumps there. */
+/** Runs [show] when a map opens. While the page around it is still settling, its animation can end on the way without a word, so the map jumps there afterwards. */
 private suspend fun CameraPositionState.openWith(context: Context, update: () -> CameraUpdate, show: suspend () -> Unit) {
     try {
         show()
     } catch (_: CancellationException) {
         currentCoroutineContext().ensureActive()
-        if (cameraMoveStartedReason != CameraMoveStartedReason.GESTURE && MapsInitializer.initialize(context) == ConnectionResult.SUCCESS) move(update())
     }
+    if (cameraMoveStartedReason != CameraMoveStartedReason.GESTURE && MapsInitializer.initialize(context) == ConnectionResult.SUCCESS) move(update())
 }
 
 private fun mapStyle(): String = when (ClusterStyle.design) {
@@ -211,9 +219,9 @@ internal fun detailedMapStyle(): String {
 
 /**
  * What panels over a map on the whole screen leave of it. Routes, the logo and the middle of the map stay in the [free] part.
- * Keys and dials are in the bottom corners, [cornerBottom] above the edge.
+ * Keys and dials are in the bottom corners, [cornerBottom] above the edge. A tap next to the markers does [onTap], which can hide the keys with [showsKeys].
  */
-internal class MapSpace(val free: PaddingValues, val cornerBottom: Dp)
+internal class MapSpace(val free: PaddingValues, val cornerBottom: Dp, val showsKeys: Boolean = true, val onTap: (() -> Unit)? = null)
 
 internal val LocalMapSpace = compositionLocalOf<MapSpace?> { null }
 
@@ -236,7 +244,7 @@ private fun DarkMap(
         properties = properties,
         uiSettings = hiddenControls,
         contentPadding = LocalMapSpace.current?.free ?: padding,
-        onMapClick = onClick?.let { action -> { action() } },
+        onMapClick = (onClick ?: LocalMapSpace.current?.onTap)?.let { action -> { action() } },
         content = content,
     )
 }
@@ -373,7 +381,7 @@ private fun markerClick(onClick: (() -> Unit)?): (Marker) -> Boolean = {
  * The whole route of a saved trip. [replayPosition] adds the replay marker, which moves without redrawing the rest. With [kept], the rest of the route is grey.
  * With [keysModifier], there are keys to zoom and to show the whole route again. A pin with [fastestLabel] marks [fastest].
  * With [speeds], a key colours the route by them, as long as [showSpeeds] is on. [weather] is in the order of the route.
- * [onTap] is for a tap next to the markers of an expanded map, which can hide the keys with [showKeys].
+ * While the replay [isPlaying], a map that shows only a part of the route follows the marker, until it is dragged away from it. Without a value, it never does.
  */
 @Composable
 internal fun RouteMap(
@@ -392,8 +400,7 @@ internal fun RouteMap(
     showSpeeds: Boolean = false,
     onShowSpeeds: (Boolean) -> Unit = {},
     weather: List<MapWeather> = emptyList(),
-    onTap: (() -> Unit)? = null,
-    showKeys: Boolean = true,
+    isPlaying: Boolean? = null,
 ) {
     val points = remember(segments) { segments.flatMap { it.points }.map { LatLng(it.lat, it.lng) } }
     if (points.isEmpty()) {
@@ -419,8 +426,13 @@ internal fun RouteMap(
         if (camera.cameraMoveStartedReason != CameraMoveStartedReason.GESTURE) camera.openWith(context, { wholeRoute() }) { showAll() }
     }
     val scope = rememberCoroutineScope()
+    val follower = remember(camera) { ReplayFollower(camera) }
+    if (isPlaying != null) {
+        LaunchedEffect(isPlaying) { if (isPlaying) follower.start() }
+        LaunchedEffect(follower, bounds) { snapshotFlow { replayPosition() }.collectLatest { if (it != null) follower.follow(it, bounds) } }
+    }
     Box(modifier.then(expandable("Map of the trip", onClick))) {
-        DarkMap(camera, Modifier.matchParentSize(), padding, onClick ?: onTap) {
+        DarkMap(camera, Modifier.matchParentSize().then(if (isPlaying != null) follower.touches else Modifier), padding, onClick) {
             if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
             if (showSpeeds && speeds != null) SpeedLines(segments, speeds, width = 12f) else RouteLines(kept ?: segments, width = 12f)
             StartMarker(start, onClick)
@@ -463,7 +475,7 @@ internal fun RouteMap(
                 // Below the title, if that is over the map.
                 val top = if (LocalMapSpace.current == null) 0.dp else 88.dp
                 if (showSpeeds) SpeedLegend(speeds.thresholdsKmh, Modifier.align(Alignment.TopStart).padding(top = top))
-                if (showKeys) CompositionLocalProvider(LocalKeysOnPicture provides true) {
+                if (LocalMapSpace.current?.showsKeys != false) CompositionLocalProvider(LocalKeysOnPicture provides true) {
                     IconKey(
                         WheelIcons.Dial,
                         if (showSpeeds) "Hide speed colors" else "Show speed colors",
@@ -476,14 +488,90 @@ internal fun RouteMap(
                 }
             }
         }
-        if (keysModifier != null && showKeys) {
+        if (keysModifier != null) {
             MapKeys(
                 camera,
                 WheelIcons.Map,
                 "Show the whole route",
-                onCentre = { scope.launch { showAll() } },
+                onCentre = {
+                    follower.stop()
+                    scope.launch { follower.pauseFor { camera.openWith(context, { wholeRoute() }) { showAll() } } }
+                },
                 keysModifier.align(Alignment.BottomEnd),
+                onZoom = { zoom ->
+                    follower.pauseFor { zoom() }
+                    if (isPlaying == true) follower.start()
+                },
             )
+        }
+    }
+}
+
+/** Keeps the marker of a replay in the middle of a map that shows only a part of the route. */
+private class ReplayFollower(private val camera: CameraPositionState) {
+    private var isOn = false
+    private var animations = 0
+    private var isTouched = false
+    private var wasDragged = false
+
+    /** Notices fingers that move the map, which would lose it to the next step of the camera. */
+    val touches = Modifier.pointerInput(this) {
+        awaitEachGesture {
+            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            isTouched = true
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.size > 1 || event.changes.any { (it.position - first.position).getDistance() > viewConfiguration.touchSlop }) wasDragged = true
+                } while (event.changes.any { it.pressed })
+            } finally {
+                isTouched = false
+            }
+        }
+    }
+
+    fun start() {
+        isOn = true
+        wasDragged = false
+    }
+
+    fun stop() {
+        isOn = false
+        wasDragged = false
+    }
+
+    /** Leaves the camera to the [animation] of a key. */
+    suspend fun pauseFor(animation: suspend () -> Unit) {
+        animations++
+        try {
+            animation()
+        } finally {
+            animations--
+        }
+    }
+
+    /** Glides to the [marker], which moves on meanwhile. Dragging the map away from it stops that, until the marker is in view again after another drag. */
+    suspend fun follow(marker: LatLng, route: LatLngBounds) {
+        while (isOn || wasDragged) {
+            withFrameNanos {}
+            if (animations > 0 || isTouched) continue
+            val shown = camera.projection?.visibleRegion?.latLngBounds ?: return
+            if (wasDragged) {
+                // It can still slide on after the fingers have left.
+                if (camera.isMoving) continue
+                wasDragged = false
+                isOn = marker in shown
+                continue
+            }
+            if (route.southwest in shown && route.northeast in shown) return
+            val middle = camera.position.target
+            val north = marker.latitude - middle.latitude
+            val east = marker.longitude - middle.longitude
+            val height = shown.northeast.latitude - shown.southwest.latitude
+            val isClose = maxOf(abs(north), abs(east)) < height / 2_000
+            val step = if (isClose) 1.0 else 0.12
+            camera.move(CameraUpdateFactory.newLatLng(LatLng(middle.latitude + north * step, middle.longitude + east * step)))
+            if (isClose) return
         }
     }
 }
@@ -619,7 +707,9 @@ fun RoutesMap(
     val opening = remember(points, focus) { if (focus.isEmpty()) all else boundsOf(focus) }
     val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(opening.center, 8f) }
     suspend fun show(bounds: LatLngBounds) = camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(bounds, 60) }
-    LaunchedEffect(opening) { camera.openWith(context, { CameraUpdateFactory.newLatLngBounds(opening, 60) }) { show(opening) } }
+    LaunchedEffect(opening, LocalMapSpace.current?.free) {
+        if (camera.cameraMoveStartedReason != CameraMoveStartedReason.GESTURE) camera.openWith(context, { CameraUpdateFactory.newLatLngBounds(opening, 60) }) { show(opening) }
+    }
     Box(modifier.then(expandable("Map of the year", onClick))) {
         DarkMap(camera, Modifier.matchParentSize(), onClick = onClick) {
             routes.forEach { RouteLines(it, width = 6f) }
@@ -672,7 +762,7 @@ fun RoadsMap(
         if (camera.isMoving && camera.cameraMoveStartedReason != CameraMoveStartedReason.DEVELOPER_ANIMATION) wasMoved = true
     }
     suspend fun show(bounds: LatLngBounds) = camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(bounds, 60) }
-    LaunchedEffect(opening) { if (!wasMoved) camera.openWith(context, { CameraUpdateFactory.newLatLngBounds(opening, 60) }) { show(opening) } }
+    LaunchedEffect(opening, LocalMapSpace.current?.free) { if (!wasMoved) camera.openWith(context, { CameraUpdateFactory.newLatLngBounds(opening, 60) }) { show(opening) } }
     Box(modifier.then(expandable("Map of all roads", onClick))) {
         DarkMap(camera, Modifier.matchParentSize(), onClick = onClick) {
             roads.forEach { road ->
@@ -923,7 +1013,15 @@ private fun MapKeyRow(camera: CameraPositionState, onCentre: () -> Unit) {
 
 /** Keys above each other to centre the map and to zoom. */
 @Composable
-private fun MapKeys(camera: CameraPositionState, centreIcon: ImageVector, centreLabel: String, onCentre: () -> Unit, modifier: Modifier) {
+private fun MapKeys(
+    camera: CameraPositionState,
+    centreIcon: ImageVector,
+    centreLabel: String,
+    onCentre: () -> Unit,
+    modifier: Modifier,
+    onZoom: suspend (zoom: suspend () -> Unit) -> Unit = { it() },
+) {
+    if (LocalMapSpace.current?.showsKeys == false) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val w201 = ClusterStyle.isW201
@@ -936,14 +1034,14 @@ private fun MapKeys(camera: CameraPositionState, centreIcon: ImageVector, centre
             IconKey(
                 WheelIcons.Plus,
                 "Zoom in",
-                { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomIn() } } },
+                { scope.launch { onZoom { camera.animateTo(context) { CameraUpdateFactory.zoomIn() } } } },
                 width = 48.dp,
                 height = 48.dp,
             )
             IconKey(
                 WheelIcons.Minus,
                 "Zoom out",
-                { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomOut() } } },
+                { scope.launch { onZoom { camera.animateTo(context) { CameraUpdateFactory.zoomOut() } } } },
                 width = 48.dp,
                 height = 48.dp,
             )

@@ -32,7 +32,7 @@ import com.shennarwp.wheel.ui.components.OnScreen
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.ValueRow
-import com.shennarwp.wheel.ui.components.WheelSheet
+import com.shennarwp.wheel.ui.components.WheelPopup
 import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.bottomDivider
 import com.shennarwp.wheel.ui.components.mutedInk
@@ -167,7 +167,7 @@ private fun PeriodSheet(
     onOpenTrip: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    WheelSheet(title, onDismiss) {
+    WheelPopup(title, onDismiss) {
         Caption("${formatCount(period.trips.size, "trip")}, ${formatDistance(period.meters)}", Modifier.padding(bottom = 10.dp))
         val list = @Composable {
             Column(verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 0.dp)) {
