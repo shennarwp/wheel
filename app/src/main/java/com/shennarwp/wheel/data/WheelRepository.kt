@@ -30,10 +30,13 @@ import com.shennarwp.wheel.core.recording.CountryDetector
 import com.shennarwp.wheel.core.recording.LookupTries
 import com.shennarwp.wheel.core.recording.TripEnricher
 import com.shennarwp.wheel.core.recording.TripNamer
+import com.shennarwp.wheel.core.stats.FuelLog
+import com.shennarwp.wheel.core.stats.FuelUse
 import com.shennarwp.wheel.core.stats.RoadMap
 import com.shennarwp.wheel.core.stats.RoadMapBuilder
 import com.shennarwp.wheel.core.stats.Town
 import com.shennarwp.wheel.core.stats.VisitedTowns
+import com.shennarwp.wheel.core.stats.usualUse
 import com.shennarwp.wheel.core.storage.BackupExportResult
 import com.shennarwp.wheel.core.storage.BackupImportMode
 import com.shennarwp.wheel.core.storage.BackupImportResult
@@ -103,6 +106,9 @@ data class VisitedPlaces(val countries: List<CountryOutline>, val towns: List<To
 
 /** Where the car of the latest trip has stood [sinceUtcMs]. The [place] is one of the user's own or a street, if it is known. */
 data class ParkedCar(val point: GeoPoint, val sinceUtcMs: Long, val place: String?, val vehicleId: String? = null)
+
+/** The fuel of the default vehicle, and how much it takes and uses if that is known. */
+data class UsualFuel(val grade: FuelGrade, val use: FuelUse?)
 
 class WheelRepository(
     rootDir: File,
@@ -174,6 +180,7 @@ class WheelRepository(
         countriesAround = { point, radiusKm -> countryDetector?.around(point, radiusKm) ?: setOf("DE", "FR") },
         tankerkoenigKey = tankerkoenigKey,
         geocoder = mapsApiKey.takeIf { it.isNotBlank() }?.let { GoogleGeocodingProvider(it) },
+        routes = mapsApiKey.takeIf { it.isNotBlank() }?.let { GoogleRoutesProvider(it) },
     )
     private val enricher: TripEnricher? = if (mapsApiKey.isNotBlank()) {
         TripEnricher(
@@ -271,17 +278,20 @@ class WheelRepository(
     }
 
     /** What the default vehicle takes, as far as there are prices for it: E5, E10 or diesel. */
-    suspend fun usualFuel(): FuelGrade {
+    suspend fun usualFuel(): UsualFuel {
         val vehicles = listVehicles()
         val id = loadSettings().defaultVehicleId
-        val vehicle = vehicles.firstOrNull { it.id == id } ?: vehicles.singleOrNull() ?: return FuelGrade.SUPER_95
-        val last = listFuelings(vehicle.id).filter { it.fuel != null }.maxByOrNull { it.epochDay }?.fuel
-        return when {
+        val vehicle = vehicles.firstOrNull { it.id == id } ?: vehicles.singleOrNull() ?: return UsualFuel(FuelGrade.SUPER_95, null)
+        val fuelings = listFuelings(vehicle.id)
+        val last = fuelings.filter { it.fuel != null }.maxByOrNull { it.epochDay }?.fuel
+        val grade = when {
             last == FuelGrade.DIESEL || last == FuelGrade.PREMIUM_DIESEL -> FuelGrade.DIESEL
             last == FuelGrade.E10 -> FuelGrade.E10
             last == null && vehicle.fuelType.contains("diesel", ignoreCase = true) -> FuelGrade.DIESEL
             else -> FuelGrade.SUPER_95
         }
+        // There are no prices for LPG, of which a car needs more.
+        return UsualFuel(grade, if (last == FuelGrade.LPG) null else FuelLog(fuelings).usualUse())
     }
 
     suspend fun vehiclePhoto(vehicleId: String): File? = withContext(Dispatchers.IO) { store.vehiclePhoto(vehicleId) }

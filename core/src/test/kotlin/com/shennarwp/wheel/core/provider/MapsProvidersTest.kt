@@ -67,6 +67,17 @@ class GoogleRoutesProviderTest {
     }
 
     @Test
+    fun findsTheWayWithoutTraffic() {
+        val transport = FakeTransport { HttpResponse(200, """{"routes":[{"duration":"360s","distanceMeters":2100}]}""") }
+        val way = assertNotNull(GoogleRoutesProvider(apiKey = "test-key", transport = transport).way(origin, destination))
+        assertEquals(2100.0, way.distanceMeters)
+        assertEquals(360, way.durationSeconds)
+        val body = Json.parseToJsonElement(transport.requests.single().body!!) as JsonObject
+        assertEquals("TRAFFIC_UNAWARE", body["routingPreference"]!!.jsonPrimitive.content)
+        assertEquals(null, body["departureTime"])
+    }
+
+    @Test
     fun asksForTheSameTimeOfTheWeekForOlderTrips(): Unit = runBlocking {
         val transport = FakeTransport { HttpResponse(200, """{"routes":[{"duration":"60s"}]}""") }
         val provider = GoogleRoutesProvider(

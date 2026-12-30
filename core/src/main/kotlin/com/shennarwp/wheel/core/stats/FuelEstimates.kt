@@ -32,11 +32,15 @@ fun FuelLog.kmToNextFillUp(odometerKm: Double?): Double? {
     if (odometerKm == null || since.any { it.isStart }) return null
     val driven = odometerKm - (entries.getOrNull(lastFull)?.fueling?.odometerKm ?: return null)
     if (driven < 0.0) return null
-    // What fits in when the tank gets full again is what was missing from it.
-    val missing = entries.filter { it.tank != null }.takeLast(RECENT).map { it.fueling.liters }.sorted()
-    if (missing.size < 2) return null
-    val usual = (missing[(missing.size - 1) / 2] + missing[missing.size / 2]) / 2
+    val usual = usualLiters() ?: return null
     return ((usual + since.sumOf { it.liters }) / consumption * 100 - driven).coerceAtLeast(0.0)
+}
+
+/** How much the last full tanks usually took, so what was missing from them. Null if there is too little to go by. */
+fun FuelLog.usualLiters(): Double? {
+    val liters = entries.filter { it.tank != null }.takeLast(RECENT).map { it.fueling.liters }.sorted()
+    if (liters.size < 2) return null
+    return (liters[(liters.size - 1) / 2] + liters[liters.size / 2]) / 2
 }
 
 private const val RECENT = 10

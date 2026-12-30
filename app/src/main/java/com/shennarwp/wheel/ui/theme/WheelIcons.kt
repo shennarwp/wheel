@@ -47,7 +47,7 @@ object WheelIcons {
     val Place = line("M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11zM12 8v3l2 1")
     val Plus = line("M12 5v14M5 12h14")
     val Receipt = line("M6 3.500h12v17l-2-1.500-2 1.500-2-1.500-2 1.500-2-1.500-2 1.500zM9 8h6M9 12h6")
-    val Refresh = line("M12 4a8 8 0 1 0 8 8M15 4h5v5M20 4l-4 4")
+    val Refresh = line("M20 4v6h-6M19.500 14.500A8 8 0 1 1 17.800 6.500L20 10")
     val Search = line("M10.5 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.300 15.300L20.500 20.500")
     val Settings = line("M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4")
     val Share = line("M12 15V4M8 8l4-4 4 4M5 13v7h14v-7")

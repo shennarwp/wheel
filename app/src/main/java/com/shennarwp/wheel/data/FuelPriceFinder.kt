@@ -5,11 +5,15 @@ import android.util.Log
 import com.shennarwp.wheel.core.geo.Geodesic
 import com.shennarwp.wheel.core.model.FuelStation
 import com.shennarwp.wheel.core.model.GeoPoint
+import com.shennarwp.wheel.core.provider.EtaEstimate
 import com.shennarwp.wheel.core.provider.FoundPlace
 import com.shennarwp.wheel.core.provider.FrenchFuelProvider
 import com.shennarwp.wheel.core.provider.FuelPriceException
 import com.shennarwp.wheel.core.provider.GoogleGeocodingProvider
+import com.shennarwp.wheel.core.provider.GoogleRoutesProvider
+import com.shennarwp.wheel.core.provider.MapsProviderException
 import com.shennarwp.wheel.core.provider.TankerkoenigProvider
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -29,7 +33,10 @@ class FuelPriceFinder(
     private val countriesAround: suspend (GeoPoint, Int) -> Set<String>,
     tankerkoenigKey: String,
     private val geocoder: GoogleGeocodingProvider?,
+    private val routes: GoogleRoutesProvider?,
 ) {
+    private val ways = ConcurrentHashMap<Pair<GeoPoint, GeoPoint>, EtaEstimate>()
+
     private val german = tankerkoenigKey.takeIf { it.isNotBlank() }?.let(::TankerkoenigProvider)
     private val french = FrenchFuelProvider()
     private val germany = Source("Germany") { point, radiusKm -> german!!.stationsAround(point, radiusKm) }
@@ -54,6 +61,16 @@ class FuelPriceFinder(
     /** Null if there is no such place. Fails without a connection. */
     suspend fun place(text: String): FoundPlace? = withContext(Dispatchers.IO) {
         checkNotNull(geocoder) { "No key for the search" }.find(text)
+    }
+
+    /** The way by road, asked for once. Null without a connection or a key, or once the daily limit of the key is reached. */
+    suspend fun way(from: GeoPoint, to: GeoPoint): EtaEstimate? = withContext(Dispatchers.IO) {
+        ways[from to to] ?: try {
+            routes?.way(from, to)?.takeIf { it.distanceMeters != null }?.also { ways[from to to] = it }
+        } catch (error: MapsProviderException) {
+            Log.w("FuelPriceFinder", "Could not look up the way to a station", error)
+            null
+        }
     }
 
     private class Answer(val stations: List<FuelStation>, val loadedUtcMs: Long? = null, val problem: String? = null)

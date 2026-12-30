@@ -28,8 +28,13 @@ class GoogleRoutesProvider(
         origin: GeoPoint,
         destination: GeoPoint,
         departureUtcMs: Long,
-    ): EtaEstimate? {
-        val departureTime = futureDeparture(departureUtcMs)?.let { TimeFormat.formatUtc(it) }
+    ): EtaEstimate? = route(origin, destination, "TRAFFIC_AWARE", futureDeparture(departureUtcMs))
+
+    /** The way by road without regard to the traffic, which is the cheapest kind of request. */
+    fun way(origin: GeoPoint, destination: GeoPoint): EtaEstimate? = route(origin, destination, "TRAFFIC_UNAWARE", departureUtcMs = null)
+
+    private fun route(origin: GeoPoint, destination: GeoPoint, preference: String, departureUtcMs: Long?): EtaEstimate? {
+        val departureTime = departureUtcMs?.let { TimeFormat.formatUtc(it) }
         val body = buildJsonObject {
             putJsonObject("origin") {
                 putJsonObject("location") {
@@ -48,7 +53,7 @@ class GoogleRoutesProvider(
                 }
             }
             put("travelMode", "DRIVE")
-            put("routingPreference", "TRAFFIC_AWARE")
+            put("routingPreference", preference)
             put("units", "METRIC")
             put("languageCode", "en")
             if (departureTime != null) {

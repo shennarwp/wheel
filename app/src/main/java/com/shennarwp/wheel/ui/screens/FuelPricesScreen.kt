@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
@@ -56,9 +58,14 @@ import com.shennarwp.wheel.core.model.FuelStation
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.PriceLevel
 import com.shennarwp.wheel.core.model.fuelOffers
+import com.shennarwp.wheel.core.provider.EtaEstimate
 import com.shennarwp.wheel.core.provider.FoundPlace
 import com.shennarwp.wheel.core.provider.MapsProviderException
+import com.shennarwp.wheel.core.stats.FuelDetour
+import com.shennarwp.wheel.core.stats.FuelUse
+import com.shennarwp.wheel.core.stats.detourFrom
 import com.shennarwp.wheel.data.FoundStations
+import com.shennarwp.wheel.data.UsualFuel
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
@@ -73,6 +80,7 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.MonthList
+import com.shennarwp.wheel.ui.components.ScreenColors
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.SwitchRow
@@ -87,15 +95,21 @@ import com.shennarwp.wheel.ui.components.monthRows
 import com.shennarwp.wheel.ui.components.onSurface
 import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.components.rowBackground
+import com.shennarwp.wheel.ui.formatConsumption
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
+import com.shennarwp.wheel.ui.formatHours
 import com.shennarwp.wheel.ui.formatMoment
 import com.shennarwp.wheel.ui.formatMoney
+import com.shennarwp.wheel.ui.formatTime
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 import java.util.Locale
 import kotlin.coroutines.resume
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -115,7 +129,11 @@ internal data class FuelPricesState(
     /** Why there is no position to search around. */
     val problem: String? = null,
     val canLocate: Boolean = true,
-)
+    val usual: UsualFuel? = null,
+) {
+    /** What the vehicle takes and uses, unless the prices are for another kind of fuel. */
+    val use: FuelUse? get() = usual?.takeIf { (it.grade == FuelGrade.DIESEL) == (grade == FuelGrade.DIESEL) }?.use
+}
 
 private val PlaceSaver = listSaver<FoundPlace?, Any>(
     save = { if (it == null) emptyList() else listOf(it.name, it.point.lat, it.point.lng) },
@@ -135,7 +153,8 @@ fun FuelPricesScreen(repository: WheelRepository, onBack: () -> Unit) {
 
     LaunchedEffect(repository) {
         val search = repository.loadSettings().fuelSearch
-        state = FuelPricesState(search.grade ?: repository.usualFuel(), search)
+        val usual = repository.usualFuel()
+        state = FuelPricesState(search.grade ?: usual.grade, search, usual = usual)
     }
     val radiusKm = state?.search?.radiusKm
     LaunchedEffect(place, canLocate, refreshes, radiusKm) {
@@ -163,6 +182,7 @@ fun FuelPricesScreen(repository: WheelRepository, onBack: () -> Unit) {
         },
         onRefresh = { refreshes++ },
         findPlace = { placeByPhone(context, it) ?: repository.fuelPrices.place(it) },
+        findWay = repository.fuelPrices::way,
         onPlace = { place = it },
         onAllowLocation = { permissions.request(PermissionLamp.Location) },
         onNavigate = { showWay(context, it, "driving") },
@@ -176,6 +196,7 @@ internal fun FuelPricesContent(
     onSearch: (FuelSearch) -> Unit,
     onRefresh: () -> Unit,
     findPlace: suspend (String) -> FoundPlace?,
+    findWay: suspend (GeoPoint, GeoPoint) -> EtaEstimate?,
     onPlace: (FoundPlace?) -> Unit,
     onAllowLocation: () -> Unit,
     onNavigate: (GeoPoint) -> Unit,
@@ -193,6 +214,12 @@ internal fun FuelPricesContent(
     val offers = remember(stations, state.centre, state.grade, search, brand) {
         state.centre?.let { fuelOffers(stations, it, state.grade, search, brand) }.orEmpty()
     }
+    // The nearest open station of any brand is what the others are compared with.
+    val nearest = remember(stations, state.centre, state.grade, search.radiusKm) {
+        state.centre?.let { fuelOffers(stations, it, state.grade, FuelSearch(radiusKm = search.radiusKm, nearestFirst = true)) }?.firstOrNull { it.station.isOpen != false }
+    }
+    val use = state.use
+    val detourOf = { offer: FuelOffer -> if (use == null || nearest == null) null else offer.detourFrom(nearest, use) }
     BackHandler(enabled = showsMap && !hasBoth) { showsMap = false }
 
     val map = @Composable { modifier: Modifier ->
@@ -204,7 +231,7 @@ internal fun FuelPricesContent(
         }
     }
     val header = @Composable {
-        BackHeader("Fuel prices", onBack) {
+        BackHeader("Fuel", onBack) {
             IconKeyTray {
                 if (!hasBoth) {
                     IconKey(if (showsMap) WheelIcons.List else WheelIcons.Map, if (showsMap) "Show the list" else "Show the map", { showsMap = !showsMap })
@@ -213,13 +240,15 @@ internal fun FuelPricesContent(
             }
         }
     }
-    val controls = @Composable {
+    val grades = @Composable {
         SelectorKeys(
             listOf(FuelGrade.SUPER_95 to "E5", FuelGrade.E10 to "E10", FuelGrade.DIESEL to "Diesel"),
             state.grade,
             { onSearch(search.copy(grade = it)) },
             Modifier.edgeToEdge().fillMaxWidth(),
         )
+    }
+    val sorting = @Composable {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("${state.place?.name ?: "Around you"}, ${search.radiusKm} km", style = WheelType.RowBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -232,12 +261,14 @@ internal fun FuelPricesContent(
     Row(Modifier.fillMaxSize().then(rowBackground())) {
         Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
             Box(Modifier.padding(top = 8.dp, bottom = 10.dp)) { header() }
-            controls()
+            grades()
             if (showsMap && !hasBoth) {
+                Column(Modifier.padding(vertical = 5.dp)) { if (state.centre != null) Status(state, offers, onAllowLocation) }
                 map(Modifier.overMargins().fillMaxWidth().weight(1f))
             } else {
+                sorting()
                 Status(state, offers, onAllowLocation)
-                Offers(offers, state.found != null, { openId = it.station.id })
+                Offers(offers, nearest?.takeIf { use != null }, detourOf, state.found != null, { openId = it.station.id })
             }
         }
         if (hasBoth) map(Modifier.weight(1.2f).fillMaxHeight())
@@ -247,14 +278,14 @@ internal fun FuelPricesContent(
         val brands = remember(stations) { stations.map { it.name }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() } }
         FilterSheet(state, brands, brand, { brand = it }, onSearch, findPlace, onPlace, onDismiss = { showsFilter = false })
     }
-    offers.firstOrNull { it.station.id == openId }?.let { StationSheet(it, onNavigate, onDismiss = { openId = null }) }
+    offers.firstOrNull { it.station.id == openId }?.let { StationSheet(it, state.centre, nearest, use, findWay, onNavigate, onDismiss = { openId = null }) }
 }
 
 private fun summary(state: FuelPricesState, offers: List<FuelOffer>, brand: String?): String = listOfNotNull(
     formatCount(offers.size, "station"),
     brand,
     "open only".takeIf { state.search.openOnly },
-    state.found?.loadedUtcMs?.let(::formatMoment),
+    state.found?.loadedUtcMs?.let(::formatTime),
 ).joinToString(" · ")
 
 /** What keeps prices from being shown, or what is missing among them. */
@@ -276,13 +307,21 @@ private fun Status(state: FuelPricesState, offers: List<FuelOffer>, onAllowLocat
 }
 
 @Composable
-private fun ColumnScope.Offers(offers: List<FuelOffer>, isLoaded: Boolean, onOpen: (FuelOffer) -> Unit) {
+private fun ColumnScope.Offers(
+    offers: List<FuelOffer>,
+    nearest: FuelOffer?,
+    detourOf: (FuelOffer) -> FuelDetour?,
+    isLoaded: Boolean,
+    onOpen: (FuelOffer) -> Unit,
+) {
     val columns = if (isLargeScreen() && !isLandscape()) 2 else 1
     val list = rememberLazyGridState()
     // The list would stay at the station that was at its top, or at the credits, wherever they are now.
     LaunchedEffect(offers) { list.scrollToItem(0) }
     MonthList(list, isEmpty = offers.isEmpty()) {
-        monthRows(offers, columns, keyOf = { it.station.id }) { _, offer, divider -> OfferRow(offer, divider) { onOpen(offer) } }
+        monthRows(offers, columns, keyOf = { it.station.id }) { _, offer, divider ->
+            OfferRow(offer, detourOf(offer), isNearest = offer.station.id == nearest?.station?.id, divider) { onOpen(offer) }
+        }
         if (isLoaded) item(key = "credits") { Credits() }
     }
 }
@@ -291,7 +330,7 @@ private fun ColumnScope.Offers(offers: List<FuelOffer>, isLoaded: Boolean, onOpe
 private val FuelStation.title: String get() = name.ifEmpty { street.ifEmpty { town } }
 
 @Composable
-private fun OfferRow(offer: FuelOffer, divider: Boolean, onClick: () -> Unit) {
+private fun OfferRow(offer: FuelOffer, detour: FuelDetour?, isNearest: Boolean, divider: Boolean, onClick: () -> Unit) {
     val station = offer.station
     EntryRow(
         title = station.title,
@@ -305,9 +344,23 @@ private fun OfferRow(offer: FuelOffer, divider: Boolean, onClick: () -> Unit) {
             PriceText(offer)
             val instead = if (offer.grade == FuelGrade.SUPER_98) offer.grade.label + " · " else ""
             EntryLine(instead + formatDistance(offer.distanceMeters))
-            if (station.isOpen == false) EntryLine("Closed") else offer.price.sinceUtcMs?.let { EntryLine(formatMoment(it)) }
+            when {
+                station.isOpen == false -> EntryLine("Closed")
+                isNearest -> EntryLine("Nearest")
+                detour != null -> EntryLine(detour.label(), WheelColors.Green.takeIf { detour.saving >= SAME_PRICE })
+                else -> offer.price.sinceUtcMs?.let { EntryLine(formatMoment(it)) }
+            }
         }
     }
+}
+
+/** Less than ten cents make no difference. */
+private const val SAME_PRICE = 0.1
+
+private fun FuelDetour.label(): String = when {
+    saving >= SAME_PRICE -> "Saves ${formatMoney(saving, "EUR")}"
+    saving <= -SAME_PRICE -> "${formatMoney(-saving, "EUR")} more"
+    else -> "About the same"
 }
 
 @Composable
@@ -341,15 +394,34 @@ private fun PriceLevel?.color(): Color? = when (this) {
 private fun Credits() {
     val uriHandler = LocalUriHandler.current
     fun open(address: String) = runCatching { uriHandler.openUri(address) }
-    Group {
-        LinkRow("Germany: MTS-K, by Tankerkönig", "Licence CC BY 4.0", { open("https://www.tankerkoenig.de/") }, icon = WheelIcons.Share)
-        LinkRow("France: prix-carburants.gouv.fr", "Licence Ouverte 2.0", { open("https://www.prix-carburants.gouv.fr/") }, divider = false, icon = WheelIcons.Share)
+    // An item of a list does not put its rows below each other by itself.
+    Column(if (ClusterStyle.isW220) Modifier.background(ScreenColors.Row).padding(horizontal = 12.dp) else Modifier) {
+        Group {
+            LinkRow("Germany: MTS-K, by Tankerkönig", "Licence CC BY 4.0", { open("https://www.tankerkoenig.de/") }, icon = WheelIcons.Share)
+            LinkRow("France: prix-carburants.gouv.fr", "Licence Ouverte 2.0", { open("https://www.prix-carburants.gouv.fr/") }, divider = false, icon = WheelIcons.Share)
+        }
     }
 }
 
 @Composable
-private fun StationSheet(offer: FuelOffer, onNavigate: (GeoPoint) -> Unit, onDismiss: () -> Unit) {
+private fun StationSheet(
+    offer: FuelOffer,
+    from: GeoPoint?,
+    nearest: FuelOffer?,
+    use: FuelUse?,
+    findWay: suspend (GeoPoint, GeoPoint) -> EtaEstimate?,
+    onNavigate: (GeoPoint) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val station = offer.station
+    val estimated = if (use == null || nearest == null) null else offer.detourFrom(nearest, use)
+    // Until the ways by road are known, and without a connection, the figures are estimated.
+    val way by produceState<EtaEstimate?>(null, station.id, from) { value = from?.let { findWay(it, station.point) } }
+    val nearestWay by produceState<EtaEstimate?>(null, estimated?.nearest?.station?.id, from) {
+        value = estimated?.let { detour -> from?.let { findWay(it, detour.nearest.station.point) } }
+    }
+    val farther = way?.distanceMeters?.let { it - (nearestWay?.distanceMeters ?: return@let null) }
+    val detour = if (farther == null || use == null || nearest == null) estimated else offer.detourFrom(nearest, use, farther)
     WheelSheet(station.title, onDismiss) {
         val address = listOf(if (station.name.isEmpty()) "" else station.street, station.town).filter { it.isNotEmpty() }.joinToString(", ")
         Caption(address)
@@ -358,7 +430,9 @@ private fun StationSheet(offer: FuelOffer, onNavigate: (GeoPoint) -> Unit, onDis
             false -> "Closed now"
             null -> "Opening hours unknown"
         }
-        Caption("$opening · ${formatDistance(offer.distanceMeters)} as the crow flies", Modifier.padding(bottom = 10.dp))
+        val distance = way?.let { "${formatDistance(it.distanceMeters!!)}, ${formatHours(it.durationSeconds.coerceAtLeast(60).toDouble())} by car" }
+            ?: "${formatDistance(offer.distanceMeters)} in a straight line"
+        Caption("$opening · $distance", Modifier.padding(bottom = 10.dp))
         Group {
             val prices = listOf(FuelGrade.SUPER_95, FuelGrade.SUPER_98, FuelGrade.E10, FuelGrade.DIESEL).mapNotNull { grade -> station.prices[grade]?.let { grade to it } }
             prices.forEachIndexed { index, (grade, price) ->
@@ -366,10 +440,27 @@ private fun StationSheet(offer: FuelOffer, onNavigate: (GeoPoint) -> Unit, onDis
                 ValueRow(grade.label + since, formatMoney(price.perLiter, "EUR", decimals = 3), divider = index < prices.lastIndex)
             }
         }
+        if (detour != null && use != null) DetourFigures(detour, use, nearestWay?.distanceMeters.takeIf { farther != null })
         KeyTray(Modifier.edgeToEdge().fillMaxWidth().padding(top = 16.dp)) {
             LabelKey("Navigate", { onNavigate(station.point) }, Modifier.weight(1f), WheelIcons.Navigation, KeyTone.Primary, height = 52.dp)
         }
     }
+}
+
+/** How the saving comes about. [nearestByRoad] is the way to the nearest station, or null if the ways are estimated. */
+@Composable
+private fun DetourFigures(detour: FuelDetour, use: FuelUse, nearestByRoad: Double?) {
+    fun signed(amount: Double) = (if (amount < 0) "−" else "+") + formatMoney(abs(amount), "EUR")
+    val nearest = detour.nearest
+    Caption("Instead of the nearest, ${nearest.station.title}, ${formatDistance(nearestByRoad ?: nearest.distanceMeters)}", Modifier.padding(top = 14.dp, bottom = 4.dp), WheelColors.Ink)
+    Group {
+        val comparison = if (abs(detour.less) < 0.005) "the same" else if (detour.less > 0) "less" else "more"
+        ValueRow("${use.liters.roundToInt()} litres cost $comparison", signed(-detour.less))
+        ValueRow("${if (detour.extraKm < 0) "Less" else "Extra"} driving, ${formatDistance(abs(detour.extraKm) * 1_000)}", signed(detour.driving))
+        ValueRow("In all", detour.label(), divider = false)
+    }
+    val estimate = if (nearestByRoad == null) " The way by road is estimated." else ""
+    Caption("With your usual fill-up and ${formatConsumption(use.litersPer100Km)}, there and back.$estimate", Modifier.padding(top = 4.dp))
 }
 
 @Composable
