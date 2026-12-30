@@ -3,6 +3,7 @@ package com.shennarwp.wheel.core.provider
 import com.shennarwp.wheel.core.model.FuelGrade
 import com.shennarwp.wheel.core.model.FuelPrice
 import com.shennarwp.wheel.core.model.GeoPoint
+import java.io.File
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -92,5 +93,64 @@ class FuelPriceProvidersTest {
         assertEquals(FoundPlace("66111 Saarbrücken, Germany", GeoPoint(49.23, 6.99)), place)
         assertTrue("?address=66111+Saarbr%C3%BCcken&region=de&language=en&key=k" in requests.single(), requests.single())
         assertNull(GoogleGeocodingProvider("k", transport = transport("""{"status":"ZERO_RESULTS","results":[]}""")).find("xyz"))
+    }
+
+    private val stationList = """# id, latitude, longitude, name, street, town, hours
+n1\t49.47959\t6.36620\tShell\tSchengerwis 1\t5439 Remerschen\t
+n2\t49.55000\t6.36500\tAral\t\tRemich\t360-1320,360-1320,360-1320,360-1320,360-1320,closed,420-1320
+n3\t50.18197\t6.02242\tQ8\t\tHuldange\t0-1440
+""".replace("\\t", "\t")
+
+    private fun pricePage(vararg rows: String) = "<table><thead><tr>" +
+        listOf("date", "super-98", "super-95", "diesel", "heating-oil", "heating-oil-ls", "vat").joinToString("") { "<th class=\"prices__$it\">\n $it </th>" } +
+        "</tr></thead><tbody>" + rows.joinToString("") { row -> "<tr>\n" + row.split(' ').joinToString("\n") { "<td>$it</td>" } + "\n</tr>" } + "</tbody></table>"
+
+    private val pricesOfDecember = pricePage(
+        "31/12/2026 1.800 1.700 1.900 - 1.3 TVAC",
+        "31/12/2026 1.5385 1.4530 1.6239 - 1.1 HTVA",
+        "22/12/2026 1.702 1.583 1.745 - 1.234 TVAC",
+        "22/12/2026 1.4547 1.3530 1.4915 - 1.0825 HTVA",
+        "19/12/2026 1.677 1.558 1.745 - 1.234 TVAC",
+    )
+
+    private fun luxembourg(now: String, page: String = pricesOfDecember, cache: File? = null) =
+        LuxembourgFuelProvider({ stationList }, cache, transport(page)) { ms(now) }.stationsAround(GeoPoint(49.5, 6.36), 10)
+
+    @Test
+    fun givesTheStationsInLuxembourgTheMaximumPricesOfTheDay() {
+        val (shell, aral) = luxembourg("2026-12-30T12:00:00Z")
+        val since = ms("2026-12-21T23:00:00Z")
+        assertEquals(
+            mapOf(FuelGrade.SUPER_98 to FuelPrice(1.702, since, true), FuelGrade.E10 to FuelPrice(1.583, since, true), FuelGrade.DIESEL to FuelPrice(1.745, since, true)),
+            shell.prices,
+        )
+        assertEquals(listOf("lu-n1", "Shell", "Schengerwis 1", "5439 Remerschen"), listOf(shell.id, shell.name, shell.street, shell.town))
+        assertNull(shell.isOpen)
+        assertEquals(true, aral.isOpen)
+        // The new prices apply from midnight in Luxembourg, which is an hour earlier here. The station has closed by then.
+        val (_, later) = luxembourg("2026-12-30T23:00:00Z")
+        assertEquals(1.7, later.prices.getValue(FuelGrade.E10).perLiter)
+        assertEquals(false, later.isOpen)
+        assertEquals(false, luxembourg("2027-01-02T12:00:00Z")[1].isOpen)
+    }
+
+    @Test
+    fun loadsTheMaximumPricesOnceADayAndOnlyNearLuxembourg() {
+        val cache = File.createTempFile("prices", ".txt").apply { deleteOnExit() }
+        val first = luxembourg("2026-12-30T12:00:00Z", cache = cache)
+        assertEquals(first, luxembourg("2026-12-30T12:00:00Z", cache = cache))
+        assertEquals(1, requests.size)
+        assertEquals(1.7, luxembourg("2026-12-31T12:00:00Z", cache = cache)[0].prices.getValue(FuelGrade.E10).perLiter)
+        assertEquals(2, requests.size)
+        assertTrue(LuxembourgFuelProvider({ stationList }, null, transport("")).stationsAround(GeoPoint(49.24, 6.99), 25).isEmpty())
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun showsNoMaximumPricesFromAPageThatHasChanged() {
+        val now = "2026-12-30T12:00:00Z"
+        for (page in listOf("<html></html>", pricesOfDecember.replace("prices__super-95", "prices__other"), pricePage("22/12/2026 170.2 158.3 174.5 - 123.4 TVAC"))) {
+            assertFailsWith<FuelPriceException> { luxembourg(now, page) }
+        }
     }
 }

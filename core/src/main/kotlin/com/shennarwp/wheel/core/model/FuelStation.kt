@@ -4,8 +4,8 @@ import com.shennarwp.wheel.core.geo.Geodesic
 import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
 
-/** The price of a litre in euros. Not every country says since when it applies. */
-data class FuelPrice(val perLiter: Double, val sinceUtcMs: Long? = null)
+/** The price of a litre in euros. Not every country says since when it applies. A station can charge less than a [isMaximum] price. */
+data class FuelPrice(val perLiter: Double, val sinceUtcMs: Long? = null, val isMaximum: Boolean = false)
 
 /** A petrol station with its current prices. */
 data class FuelStation(

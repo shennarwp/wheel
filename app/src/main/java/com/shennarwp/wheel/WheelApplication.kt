@@ -7,6 +7,7 @@ import android.os.PowerManager
 import android.util.Log
 import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.ClusterDesign
+import com.shennarwp.wheel.core.provider.LuxembourgFuelProvider
 import com.shennarwp.wheel.data.AutoBackup
 import com.shennarwp.wheel.data.DailyLookup
 import com.shennarwp.wheel.data.DeviceSync
@@ -54,6 +55,7 @@ class WheelApplication : Application() {
             countryPolygonsProvider = {
                 assets.open("countries.json").use { CountryPolygons.load(it) }
             },
+            luxembourgFuel = LuxembourgFuelProvider({ assets.open("luxembourg-stations.tsv").bufferedReader().use { it.readText() } }, File(cacheDir, "luxembourg-prices.txt")),
         )
         AutoBackup.load(this)
         DeviceSync.load(this)

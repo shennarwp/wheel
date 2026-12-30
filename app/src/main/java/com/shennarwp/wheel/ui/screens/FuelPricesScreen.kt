@@ -118,6 +118,7 @@ import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.components.rowBackground
 import com.shennarwp.wheel.ui.formatConsumption
 import com.shennarwp.wheel.ui.formatCount
+import com.shennarwp.wheel.ui.formatDay
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatHours
 import com.shennarwp.wheel.ui.formatMoment
@@ -127,6 +128,8 @@ import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.abs
@@ -412,7 +415,7 @@ private fun SheetStation(offer: FuelOffer, saving: String?, divider: Boolean, on
         Column(Modifier.weight(1f)) {
             Text(offer.station.title, style = WheelType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val state = if (offer.station.isOpen == false) "closed" else saving
-            Caption(listOfNotNull(formatDistance(offer.distanceMeters), state).joinToString(" · "))
+            Caption(listOfNotNull(formatDistance(offer.distanceMeters), "maximum price".takeIf { offer.price.isMaximum }, state).joinToString(" · "))
         }
         PriceText(offer)
     }
@@ -492,12 +495,13 @@ private fun OfferRow(offer: FuelOffer, detour: FuelDetour?, isNearest: Boolean, 
         Column(horizontalAlignment = Alignment.End) {
             PriceText(offer)
             val instead = if (offer.grade == FuelGrade.SUPER_98) offer.grade.label + " · " else ""
+            if (offer.price.isMaximum) EntryLine("Maximum price")
             EntryLine(instead + formatDistance(offer.distanceMeters))
             when {
                 station.isOpen == false -> EntryLine("Closed")
                 isNearest -> EntryLine("Nearest")
                 detour != null -> EntryLine(detour.label(), WheelColors.Green.takeIf { detour.saving >= SAME_PRICE })
-                else -> offer.price.sinceUtcMs?.let { EntryLine(formatMoment(it)) }
+                else -> offer.price.sinceUtcMs?.takeIf { !offer.price.isMaximum }?.let { EntryLine(formatMoment(it)) }
             }
         }
     }
@@ -547,7 +551,9 @@ private fun Credits() {
     Column(if (ClusterStyle.isW220) Modifier.background(ScreenColors.Row).padding(horizontal = 12.dp) else Modifier) {
         Group {
             LinkRow("Germany: MTS-K, by Tankerkönig", "Licence CC BY 4.0", { open("https://www.tankerkoenig.de/") }, icon = WheelIcons.Share)
-            LinkRow("France: prix-carburants.gouv.fr", "Licence Ouverte 2.0", { open("https://www.prix-carburants.gouv.fr/") }, divider = false, icon = WheelIcons.Share)
+            LinkRow("France: prix-carburants.gouv.fr", "Licence Ouverte 2.0", { open("https://www.prix-carburants.gouv.fr/") }, icon = WheelIcons.Share)
+            LinkRow("Luxembourg: petrol.lu", "Official maximum prices", { open("https://www.petrol.lu/en/official-prices/") }, icon = WheelIcons.Share)
+            LinkRow("Stations in Luxembourg: OpenStreetMap", "Open Database Licence", { open("https://www.openstreetmap.org/copyright") }, divider = false, icon = WheelIcons.Share)
         }
     }
 }
@@ -586,9 +592,13 @@ private fun StationSheet(
         Group {
             val prices = listOf(FuelGrade.SUPER_95, FuelGrade.SUPER_98, FuelGrade.E10, FuelGrade.DIESEL).mapNotNull { grade -> station.prices[grade]?.let { grade to it } }
             prices.forEachIndexed { index, (grade, price) ->
-                val since = price.sinceUtcMs?.let { ", ${formatMoment(it)}" }.orEmpty()
+                val since = price.sinceUtcMs?.takeIf { !price.isMaximum }?.let { ", ${formatMoment(it)}" }.orEmpty()
                 ValueRow(grade.label + since, formatMoney(price.perLiter, "EUR", decimals = 3), divider = index < prices.lastIndex)
             }
+        }
+        offer.price.takeIf { it.isMaximum }?.sinceUtcMs?.let {
+            val day = formatDay(Instant.ofEpochMilli(it).atZone(ZoneId.of("Europe/Luxembourg")).toLocalDate())
+            Caption("The maximum prices in Luxembourg since $day. The station may charge less.", Modifier.padding(top = 4.dp))
         }
         if (detour != null && use != null) DetourFigures(detour, use, nearestWay?.distanceMeters.takeIf { farther != null })
         KeyTray(Modifier.edgeToEdge().fillMaxWidth().padding(top = 16.dp)) {

@@ -24,6 +24,7 @@ import com.shennarwp.wheel.core.overspeed.OverspeedAnalyzer
 import com.shennarwp.wheel.core.overspeed.RoadSpeedIndex
 import com.shennarwp.wheel.core.provider.GoogleGeocodingProvider
 import com.shennarwp.wheel.core.provider.GoogleRoutesProvider
+import com.shennarwp.wheel.core.provider.LuxembourgFuelProvider
 import com.shennarwp.wheel.core.provider.OpenMeteoProvider
 import com.shennarwp.wheel.core.provider.WeatherLimitException
 import com.shennarwp.wheel.core.recording.CountryDetector
@@ -120,6 +121,7 @@ class WheelRepository(
     mapsApiKey: String = BuildConfig.MAPS_API_KEY,
     tankerkoenigKey: String = BuildConfig.TANKERKOENIG_API_KEY,
     private val countryPolygonsProvider: () -> CountryPolygons? = { null },
+    luxembourgFuel: LuxembourgFuelProvider = LuxembourgFuelProvider({ "" }),
 ) {
     private val database = AndroidSqliteConnection.open(rootDir)
     private val store = TripStore(rootDir, database)
@@ -184,6 +186,7 @@ class WheelRepository(
         // Without the outlines, both services are asked.
         countriesAround = { point, radiusKm -> countryDetector?.around(point, radiusKm) ?: setOf("DE", "FR") },
         tankerkoenigKey = tankerkoenigKey,
+        luxembourg = luxembourgFuel,
         geocoder = mapsApiKey.takeIf { it.isNotBlank() }?.let { GoogleGeocodingProvider(it) },
         routes = mapsApiKey.takeIf { it.isNotBlank() }?.let { GoogleRoutesProvider(it) },
     )
