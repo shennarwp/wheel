@@ -35,6 +35,33 @@ class SpendingTest {
     }
 
     @Test
+    fun estimatesWhatIsLeftInTheTank() {
+        // The largest fill-up was 50 l, and the car uses 7 l.
+        val log = FuelLog(fills)
+        assertEquals(1.0, log.tankLeft(2_000.0))
+        assertEquals(0.3, log.tankLeft(2_500.0)!!, 1e-9)
+        assertEquals(0.0, log.tankLeft(2_900.0))
+        assertEquals(0.5, FuelLog(fills + fill(25, 10.0, 2_250.0, full = false)).tankLeft(2_500.0)!!, 1e-9)
+        assertEquals(listOf(null, null, null), listOf(log.tankLeft(null), log.tankLeft(1_900.0), FuelLog(fills.take(2)).tankLeft(1_600.0)))
+        assertEquals(listOf(true, false), listOf(100L, 400L).map { log.isUpToDate(start.plusDays(it)) })
+        assertEquals(false, FuelLog(emptyList()).isUpToDate(start))
+        // The size of the tank takes the place of the largest fill-up, and one measured tank is enough then.
+        assertEquals(0.5, log.tankLeft(2_500.0, 70.0)!!, 1e-9)
+        assertEquals(0.8, FuelLog(fills.take(2)).tankLeft(1_600.0, 40.0)!!, 1e-9)
+        assertEquals(listOf(null, null), listOf(log.tankLeft(null, 70.0), FuelLog(fills.take(1)).tankLeft(1_100.0, 70.0)))
+    }
+
+    @Test
+    fun saysWhenAKnownTankIsLow() {
+        val log = FuelLog(fills)
+        // Three quarters of 56 l are 42 l, which are good for 600 km.
+        assertEquals(600.0, log.kmToNextFillUp(2_000.0, 56.0)!!, 1e-9)
+        assertEquals(LOW_TANK, log.tankLeft(2_600.0, 56.0)!!, 1e-9)
+        assertEquals(0.0, log.kmToNextFillUp(2_700.0, 56.0))
+        assertEquals(null, FuelLog(fills.take(1)).kmToNextFillUp(1_100.0, 56.0))
+    }
+
+    @Test
     fun saysWhenToFillUpAgain() {
         val log = FuelLog(fills)
         // Usually, 35 l are missing, which are good for 500 km.

@@ -127,6 +127,9 @@ fun DashboardScreen(
     val isParked by produceState(initialValue = false, repository, dataVersion) {
         value = runCatching { repository.parkedCar() }.getOrNull() != null
     }
+    val isFuelLow by produceState(initialValue = false, repository, dataVersion) {
+        value = runCatching { repository.usualFuel().isLow }.getOrDefault(false)
+    }
     DashboardContent(
         trips,
         status,
@@ -142,6 +145,7 @@ fun DashboardScreen(
         // While driving, the car is not parked.
         onParkedCar = onParkedCar.takeIf { isParked && !status.isRecording && !status.isFinalizing },
         onFuelPrices = onFuelPrices,
+        isFuelLow = isFuelLow,
     )
 }
 
@@ -159,6 +163,7 @@ internal fun DashboardContent(
     limitHint: LimitHint? = null,
     onParkedCar: (() -> Unit)? = null,
     onFuelPrices: () -> Unit = {},
+    isFuelLow: Boolean = false,
 ) {
     val context = LocalContext.current
     val isViewer = LocalIsViewer.current
@@ -172,7 +177,7 @@ internal fun DashboardContent(
     val titleKeys = @Composable {
         Row(verticalAlignment = Alignment.CenterVertically) {
             onParkedCar?.takeIf { !parksBesideDial }?.let { ParkingKey(it) }
-            FuelKey(onFuelPrices)
+            FuelKey(onFuelPrices, isFuelLow)
         }
     }
     val besideDial: @Composable BoxScope.() -> Unit = {

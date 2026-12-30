@@ -1203,6 +1203,7 @@ class TripStore(
                 odometerKm = row.doubleOrNull("odometer_km"),
                 notes = row.str("notes") ?: "",
                 guid = row.str("guid"),
+                tankLiters = row.doubleOrNull("tank_liters"),
             )
         }
 
@@ -1212,8 +1213,8 @@ class TripStore(
         db.prepare(
             """
             INSERT OR REPLACE INTO vehicles(
-                id, make, model, year, plate, nickname, fuel_type, odometer_km, notes, guid, sort_order
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                id, make, model, year, plate, nickname, fuel_type, odometer_km, notes, guid, tank_liters, sort_order
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
         ).use { st ->
             vehicles.forEachIndexed { sortOrder, vehicle ->
@@ -1228,6 +1229,7 @@ class TripStore(
                 st.bind(index++, vehicle.odometerKm)
                 st.bind(index++, vehicle.notes)
                 st.bind(index++, vehicle.guid)
+                st.bind(index++, vehicle.tankLiters)
                 st.bind(index, sortOrder)
                 st.executeInsert()
             }
@@ -1369,6 +1371,7 @@ class TripStore(
             )
             """.trimIndent(),
         )
+        if ("tank_liters" !in columnsOf("vehicles")) db.execute("ALTER TABLE vehicles ADD COLUMN tank_liters REAL")
         vehicleRecords.forEach { it.createTable() }
         // Worked out from the routes, and so not part of a backup.
         db.execute(

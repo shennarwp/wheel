@@ -173,6 +173,8 @@ internal fun VehicleEditContent(
     var year by rememberSaveable { mutableStateOf(original?.year?.toString().orEmpty()) }
     var plate by rememberSaveable { mutableStateOf(original?.plate.orEmpty()) }
     var fuelType by rememberSaveable { mutableStateOf(original?.fuelType.orEmpty()) }
+    val originalTank = tankText(original?.tankLiters)
+    var tank by rememberSaveable { mutableStateOf(originalTank) }
     var notes by rememberSaveable { mutableStateOf(original?.notes.orEmpty()) }
     val originalKm = original?.odometerKm?.toLong() ?: 0L
     var odometer by rememberSaveable { mutableStateOf(originalKm) }
@@ -203,6 +205,7 @@ internal fun VehicleEditContent(
                                     // Keeps an unset odometer and the tenths unless a wheel was turned.
                                     odometerKm = if (odometer == originalKm) original?.odometerKm else odometer.toDouble(),
                                     notes = notes.trim(),
+                                    tankLiters = if (tank == originalTank) original?.tankLiters else tank.toNumber(),
                                 ),
                             )
                         }
@@ -222,7 +225,13 @@ internal fun VehicleEditContent(
                         KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                     WheelTextField("Plate", plate, { plate = it }, Modifier.weight(1f), "Plate")
-                    WheelTextField("Fuel type", fuelType, { fuelType = it }, Modifier.weight(1f), "Not set")
+                }
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        WheelTextField("Fuel type", fuelType, { fuelType = it }, Modifier.weight(1f), "Not set")
+                        NumberField("Tank, litres", tank, { tank = it }, Modifier.weight(1f), "Not set")
+                    }
+                    Caption("With the size of the tank, Wheel knows better when to fill up again.", Modifier.padding(top = 8.dp))
                 }
                 Column {
                     Caption("Odometer, km", Modifier.padding(bottom = 6.dp))
@@ -292,6 +301,9 @@ internal fun VehicleEditContent(
         )
     }
 }
+
+/** The size of a tank, with a tenth only if it has one. */
+internal fun tankText(liters: Double?): String = numberText(liters, 1).removeSuffix(".0")
 
 /** One wheel per digit. Each digit wraps around on its own, without carrying over. */
 @Composable

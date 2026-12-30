@@ -16,4 +16,6 @@ data class Vehicle(
     val odometerKm: Double? = null,
     val notes: String = "",
     val guid: String? = null,
+    /** The size of the fuel tank. */
+    val tankLiters: Double? = null,
 )

@@ -38,9 +38,12 @@ import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.launch
 
-/** Adds a fill-up, or edits the one with [fuelingId]. */
+/** The [station] where the user fills up, and what a litre of its [fuel] costs. */
+data class FuelStop(val station: String, val fuel: FuelGrade, val perLiter: Double)
+
+/** Adds a fill-up, which may be at a [stop], or edits the one with [fuelingId]. */
 @Composable
-fun FuelingScreen(repository: WheelRepository, vehicleId: String, fuelingId: String?, onBack: () -> Unit) {
+fun FuelingScreen(repository: WheelRepository, vehicleId: String, fuelingId: String?, onBack: () -> Unit, stop: FuelStop? = null) {
     val scope = rememberCoroutineScope()
     var loaded by remember { mutableStateOf<Pair<Vehicle, FuelLog>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -76,6 +79,7 @@ fun FuelingScreen(repository: WheelRepository, vehicleId: String, fuelingId: Str
         },
         onDelete = { change("Could not delete the fill-up") { repository.deleteFueling(it) } },
         onBack = onBack,
+        stop = stop,
     )
 }
 
@@ -90,6 +94,7 @@ internal fun FuelingContent(
     onDelete: (String) -> Unit,
     onBack: () -> Unit,
     today: LocalDate = LocalDate.now(),
+    stop: FuelStop? = null,
 ) {
     // What rarely changes from one fill-up to the next starts as it was the last time.
     val template = original ?: log.entries.lastOrNull()?.fueling
@@ -99,13 +104,13 @@ internal fun FuelingContent(
     var odometer by rememberSaveable { mutableLongStateOf(startKm) }
     var liters by rememberSaveable { mutableStateOf(numberText(original?.liters, 2)) }
     // Only one of the two prices is typed. The other one follows from it.
-    var price by rememberSaveable { mutableStateOf(numberText(original?.price, 2)) }
-    var isPerLiter by rememberSaveable { mutableStateOf(false) }
+    var price by rememberSaveable { mutableStateOf(stop?.let { numberText(it.perLiter, 3) } ?: numberText(original?.price, 2)) }
+    var isPerLiter by rememberSaveable { mutableStateOf(stop != null) }
     var isFull by rememberSaveable { mutableStateOf(original?.isFull ?: true) }
     var isStart by rememberSaveable { mutableStateOf(original?.isStart ?: false) }
     var trip by rememberSaveable { mutableStateOf(numberText(original?.tripKm, 1)) }
-    var fuel by rememberSaveable { mutableStateOf(template?.fuel) }
-    var station by rememberSaveable { mutableStateOf(original?.station.orEmpty()) }
+    var fuel by rememberSaveable { mutableStateOf(stop?.fuel ?: template?.fuel) }
+    var station by rememberSaveable { mutableStateOf(stop?.station ?: original?.station.orEmpty()) }
     var note by rememberSaveable { mutableStateOf(original?.note.orEmpty()) }
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
     var showDelete by remember { mutableStateOf(false) }
@@ -130,7 +135,7 @@ internal fun FuelingContent(
                 odometerKm = odometerKm,
                 tripKm = if (trip == numberText(original?.tripKm, 1)) original?.tripKm else trip.toNumber(),
                 price = total?.let { Math.round(it * 100) / 100.0 },
-                currency = template?.currency ?: "EUR",
+                currency = if (stop != null) "EUR" else template?.currency ?: "EUR",
                 isFull = isFull,
                 isStart = isStart,
                 fuel = fuel,

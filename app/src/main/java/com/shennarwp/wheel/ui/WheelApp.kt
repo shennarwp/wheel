@@ -1,5 +1,6 @@
 package com.shennarwp.wheel.ui
 
+import android.net.Uri
 import android.util.Log
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -54,6 +55,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.shennarwp.wheel.WheelActivity
 import com.shennarwp.wheel.core.model.ClusterDesign
+import com.shennarwp.wheel.core.model.FuelGrade
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.data.DeviceSync
 import com.shennarwp.wheel.data.SyncRole
@@ -82,6 +84,7 @@ import com.shennarwp.wheel.ui.screens.DashboardScreen
 import com.shennarwp.wheel.ui.screens.FuelLogScreen
 import com.shennarwp.wheel.ui.screens.FuelPricesScreen
 import com.shennarwp.wheel.ui.screens.FuelStatsScreen
+import com.shennarwp.wheel.ui.screens.FuelStop
 import com.shennarwp.wheel.ui.screens.FuelingScreen
 import com.shennarwp.wheel.ui.screens.GpsScreen
 import com.shennarwp.wheel.ui.screens.ParkedCarScreen
@@ -123,7 +126,7 @@ object Routes {
     const val FUEL_PRICES = "fuel-prices"
     const val VEHICLE_TRIPS = "vehicle/{vehicleId}/trips"
     const val FUEL_LOG = "vehicle/{vehicleId}/fuel"
-    const val FUELING = "vehicle/{vehicleId}/fueling?id={id}"
+    const val FUELING = "vehicle/{vehicleId}/fueling?id={id}&station={station}&fuel={fuel}&price={price}"
     const val FUEL_STATS = "vehicle/{vehicleId}/fuel-stats"
     const val COSTS = "vehicle/{vehicleId}/costs"
     const val COST = "vehicle/{vehicleId}/cost?id={id}"
@@ -147,6 +150,10 @@ object Routes {
     /** The fill-up with this [id], or without it a new one. */
     fun fueling(vehicleId: String, id: String? = null): String =
         if (id == null) "vehicle/$vehicleId/fueling" else "vehicle/$vehicleId/fueling?id=$id"
+
+    /** A new fill-up at a [stop]. */
+    fun fueling(vehicleId: String, stop: FuelStop): String =
+        "vehicle/$vehicleId/fueling?station=${Uri.encode(stop.station)}&fuel=${stop.fuel.name}&price=${stop.perLiter}"
 
     fun fuelStats(vehicleId: String): String = "vehicle/$vehicleId/fuel-stats"
 
@@ -319,7 +326,11 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                         ParkedCarScreen(repository, onBack = { navController.popBackStack(Routes.PARKED_CAR, inclusive = true) })
                     }
                     composable(Routes.FUEL_PRICES) {
-                        FuelPricesScreen(repository, onBack = { navController.popBackStack(Routes.FUEL_PRICES, inclusive = true) })
+                        FuelPricesScreen(
+                            repository,
+                            onFuelUp = { vehicleId, stop -> navController.navigate(Routes.fueling(vehicleId, stop)) { launchSingleTop = true } },
+                            onBack = { navController.popBackStack(Routes.FUEL_PRICES, inclusive = true) },
+                        )
                     }
                     composable(Routes.RECORD, listOf(optionalArgument("start"))) { entry ->
                         fun leaveTo(route: String) = navController.navigate(route) {
@@ -435,12 +446,15 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                             onBack = { navController.popBackStack() },
                         )
                     }
-                    composable(Routes.FUELING, listOf(optionalArgument("id"))) { entry ->
+                    composable(Routes.FUELING, listOf("id", "station", "fuel", "price").map(::optionalArgument)) { entry ->
+                        val fuel = FuelGrade.entries.firstOrNull { it.name == entry.argument("fuel") }
+                        val price = entry.argument("price")?.toDoubleOrNull()
                         FuelingScreen(
                             repository = repository,
                             vehicleId = entry.argument("vehicleId").orEmpty(),
                             fuelingId = entry.argument("id"),
                             onBack = { navController.popBackStack(Routes.FUELING, inclusive = true) },
+                            stop = if (fuel != null && price != null) FuelStop(entry.argument("station").orEmpty(), fuel, price) else null,
                         )
                     }
                     composable(Routes.FUEL_STATS) { entry ->

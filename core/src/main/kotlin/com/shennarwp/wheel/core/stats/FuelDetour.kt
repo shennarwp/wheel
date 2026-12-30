@@ -26,5 +26,10 @@ fun FuelOffer.detourFrom(nearest: FuelOffer, use: FuelUse, fartherByRoad: Double
     return FuelDetour(nearest, less, extraKm, extraKm * use.litersPer100Km / 100 * price.perLiter)
 }
 
+/** Those that save the most first, and closed stations last. The [nearest] one saves nothing. */
+fun List<FuelOffer>.bestFirst(nearest: FuelOffer, use: FuelUse): List<FuelOffer> = sortedWith(
+    compareBy<FuelOffer> { it.station.isOpen == false }.thenByDescending { it.detourFrom(nearest, use)?.saving ?: 0.0 }.thenBy { it.distanceMeters },
+)
+
 /** Roads are about this much longer than the way as the crow flies. */
 private const val ROADS = 1.3

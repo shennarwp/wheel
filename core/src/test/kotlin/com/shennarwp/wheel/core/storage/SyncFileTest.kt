@@ -52,7 +52,7 @@ class SyncFileTest {
 
     @Test
     fun followsTheMainPhone() {
-        main.saveVehicles(listOf(Vehicle(id = "car", make = "VW", odometerKm = 100.0)))
+        main.saveVehicles(listOf(Vehicle(id = "car", make = "VW", odometerKm = 100.0, tankLiters = 66.5)))
         main.saveVehiclePhoto("car", byteArrayOf(1, 2, 3))
         main.saveCost(Cost(id = "c", vehicleId = "car", epochDay = 1, kind = CostKind.entries.first(), amount = 5.0), isReading = false)
         listOf("a", "b", "c").forEach { main.saveTrip(trip(it)) }

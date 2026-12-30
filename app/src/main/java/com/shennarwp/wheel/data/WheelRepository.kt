@@ -32,10 +32,13 @@ import com.shennarwp.wheel.core.recording.TripEnricher
 import com.shennarwp.wheel.core.recording.TripNamer
 import com.shennarwp.wheel.core.stats.FuelLog
 import com.shennarwp.wheel.core.stats.FuelUse
+import com.shennarwp.wheel.core.stats.LOW_TANK
 import com.shennarwp.wheel.core.stats.RoadMap
 import com.shennarwp.wheel.core.stats.RoadMapBuilder
 import com.shennarwp.wheel.core.stats.Town
 import com.shennarwp.wheel.core.stats.VisitedTowns
+import com.shennarwp.wheel.core.stats.isUpToDate
+import com.shennarwp.wheel.core.stats.tankLeft
 import com.shennarwp.wheel.core.stats.usualUse
 import com.shennarwp.wheel.core.storage.BackupExportResult
 import com.shennarwp.wheel.core.storage.BackupImportMode
@@ -107,8 +110,10 @@ data class VisitedPlaces(val countries: List<CountryOutline>, val towns: List<To
 /** Where the car of the latest trip has stood [sinceUtcMs]. The [place] is one of the user's own or a street, if it is known. */
 data class ParkedCar(val point: GeoPoint, val sinceUtcMs: Long, val place: String?, val vehicleId: String? = null)
 
-/** The fuel of the default vehicle, and how much it takes and uses if that is known. */
-data class UsualFuel(val grade: FuelGrade, val use: FuelUse?)
+/** The fuel of the default vehicle, how much it takes and uses, and how much of the tank is left, as far as that is known. */
+data class UsualFuel(val grade: FuelGrade, val use: FuelUse? = null, val vehicleId: String? = null, val tankLeft: Double? = null) {
+    val isLow: Boolean get() = tankLeft != null && tankLeft <= LOW_TANK
+}
 
 class WheelRepository(
     rootDir: File,
@@ -281,7 +286,7 @@ class WheelRepository(
     suspend fun usualFuel(): UsualFuel {
         val vehicles = listVehicles()
         val id = loadSettings().defaultVehicleId
-        val vehicle = vehicles.firstOrNull { it.id == id } ?: vehicles.singleOrNull() ?: return UsualFuel(FuelGrade.SUPER_95, null)
+        val vehicle = vehicles.firstOrNull { it.id == id } ?: vehicles.singleOrNull() ?: return UsualFuel(FuelGrade.SUPER_95)
         val fuelings = listFuelings(vehicle.id)
         val last = fuelings.filter { it.fuel != null }.maxByOrNull { it.epochDay }?.fuel
         val grade = when {
@@ -291,7 +296,9 @@ class WheelRepository(
             else -> FuelGrade.SUPER_95
         }
         // There are no prices for LPG, of which a car needs more.
-        return UsualFuel(grade, if (last == FuelGrade.LPG) null else FuelLog(fuelings).usualUse())
+        val log = FuelLog(fuelings)
+        val tankLeft = if (log.isUpToDate(LocalDate.now())) log.tankLeft(vehicle.odometerKm, vehicle.tankLiters) else null
+        return UsualFuel(grade, if (last == FuelGrade.LPG) null else log.usualUse(), vehicle.id, tankLeft)
     }
 
     suspend fun vehiclePhoto(vehicleId: String): File? = withContext(Dispatchers.IO) { store.vehiclePhoto(vehicleId) }

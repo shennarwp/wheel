@@ -22,13 +22,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.ui.theme.ClusterStyle
+import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 
-/** Opens the fuel prices. In the clusters it is the pump of the fuel gauge, with the arrow to the side of the filler cap. */
+/** Opens the fuel prices. In the clusters it is the pump of the fuel gauge, with the arrow to the side of the filler cap. It turns amber once the fuel [isLow]. */
 @Composable
-internal fun FuelKey(onClick: () -> Unit) {
+internal fun FuelKey(onClick: () -> Unit, isLow: Boolean = false) {
+    val description = if (isLow) "Fuel prices, the tank is nearly empty" else "Fuel prices"
     if (ClusterStyle.isModern) {
-        IconKeyTray { IconKey(WheelIcons.Fuel, "Fuel prices", onClick) }
+        // The colour for warnings in writing is too brown for a symbol on a light key.
+        val lowColor = if (ClusterStyle.isLight) Color(0xFFD96200) else WheelColors.Warning
+        IconKeyTray { IconKey(WheelIcons.Fuel, description, onClick, contentColor = if (isLow) lowColor else KeyTone.Neutral.content) }
         return
     }
     val simple = ClusterStyle.isSimple
@@ -39,15 +43,15 @@ internal fun FuelKey(onClick: () -> Unit) {
             .size(52.dp, 48.dp)
             .drawWithCache {
                 val symbol = when {
-                    ClusterStyle.isW201 -> LitSymbol(PaintedPump, PaintedLamp, simple)
-                    ClusterStyle.isW206 -> LitSymbol(PaintedPump, FlatLamp, simple = true)
-                    else -> LitSymbol(OutlinedPump, TellTaleLight.White.colors, simple)
+                    ClusterStyle.isW201 -> LitSymbol(PaintedPump, if (isLow) TellTaleLight.Amber.colors else PaintedLamp, simple)
+                    ClusterStyle.isW206 -> LitSymbol(PaintedPump, if (isLow) FlatAmberLamp else FlatLamp, simple = true)
+                    else -> LitSymbol(OutlinedPump, (if (isLow) TellTaleLight.Amber else TellTaleLight.White).colors, simple)
                 }
                 onDrawBehind { with(symbol) { draw(size.center, 38.dp.toPx()) } }
             }
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Fuel prices" },
+            .semantics { contentDescription = description },
     )
 }
 
@@ -56,6 +60,7 @@ private val PaintedLamp = LampColors(Color(0xFFF4F4F0), Color(0x80FFF5DC), Color
 
 /** Without any glow, as on the screens of the W206. */
 private val FlatLamp = LampColors(Color(0xFFF1EFEA), Color.Transparent, Color.Transparent)
+private val FlatAmberLamp = LampColors(Color(0xFFFFCB2E), Color.Transparent, Color.Transparent)
 
 private const val ARROW = "M24.300 7.900L29.700 12.200 24.300 16.500z"
 

@@ -53,6 +53,7 @@ import androidx.core.location.LocationManagerCompat
 import androidx.core.location.LocationRequestCompat
 import com.shennarwp.wheel.core.model.FuelGrade
 import com.shennarwp.wheel.core.model.FuelOffer
+import com.shennarwp.wheel.core.model.FuelOrder
 import com.shennarwp.wheel.core.model.FuelSearch
 import com.shennarwp.wheel.core.model.FuelStation
 import com.shennarwp.wheel.core.model.GeoPoint
@@ -63,6 +64,7 @@ import com.shennarwp.wheel.core.provider.FoundPlace
 import com.shennarwp.wheel.core.provider.MapsProviderException
 import com.shennarwp.wheel.core.stats.FuelDetour
 import com.shennarwp.wheel.core.stats.FuelUse
+import com.shennarwp.wheel.core.stats.bestFirst
 import com.shennarwp.wheel.core.stats.detourFrom
 import com.shennarwp.wheel.data.FoundStations
 import com.shennarwp.wheel.data.UsualFuel
@@ -79,6 +81,7 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.ScreenColors
 import com.shennarwp.wheel.ui.components.SelectorKeys
@@ -142,7 +145,7 @@ private val PlaceSaver = listSaver<FoundPlace?, Any>(
 
 /** The petrol stations around the user or a place, with their prices. */
 @Composable
-fun FuelPricesScreen(repository: WheelRepository, onBack: () -> Unit) {
+fun FuelPricesScreen(repository: WheelRepository, onFuelUp: (vehicleId: String, FuelStop) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val permissions = rememberPermissionRequests()
     val canLocate = PermissionLamp.Location !in permissions.missing
@@ -186,6 +189,7 @@ fun FuelPricesScreen(repository: WheelRepository, onBack: () -> Unit) {
         onPlace = { place = it },
         onAllowLocation = { permissions.request(PermissionLamp.Location) },
         onNavigate = { showWay(context, it, "driving") },
+        onFuelUp = onFuelUp,
         onBack = onBack,
     )
 }
@@ -200,6 +204,7 @@ internal fun FuelPricesContent(
     onPlace: (FoundPlace?) -> Unit,
     onAllowLocation: () -> Unit,
     onNavigate: (GeoPoint) -> Unit,
+    onFuelUp: (vehicleId: String, FuelStop) -> Unit,
     onBack: () -> Unit,
     startsWithMap: Boolean = false,
 ) {
@@ -211,14 +216,18 @@ internal fun FuelPricesContent(
     var brand by rememberSaveable { mutableStateOf<String?>(null) }
     val search = state.search
     val stations = state.found?.stations.orEmpty()
-    val offers = remember(stations, state.centre, state.grade, search, brand) {
-        state.centre?.let { fuelOffers(stations, it, state.grade, search, brand) }.orEmpty()
-    }
     // The nearest open station of any brand is what the others are compared with.
     val nearest = remember(stations, state.centre, state.grade, search.radiusKm) {
-        state.centre?.let { fuelOffers(stations, it, state.grade, FuelSearch(radiusKm = search.radiusKm, nearestFirst = true)) }?.firstOrNull { it.station.isOpen != false }
+        state.centre?.let { fuelOffers(stations, it, state.grade, FuelSearch(radiusKm = search.radiusKm, order = FuelOrder.NEAREST)) }?.firstOrNull { it.station.isOpen != false }
     }
     val use = state.use
+    // Without figures from the fuel log, there is no saving to sort by.
+    val canSave = use != null && nearest != null
+    val order = if (search.order == FuelOrder.SAVING && !canSave) FuelOrder.CHEAPEST else search.order
+    val offers = remember(stations, state.centre, state.grade, search, brand, order, nearest, use) {
+        val found = state.centre?.let { fuelOffers(stations, it, state.grade, search, brand) }.orEmpty()
+        if (order == FuelOrder.SAVING && use != null && nearest != null) found.bestFirst(nearest, use) else found
+    }
     val detourOf = { offer: FuelOffer -> if (use == null || nearest == null) null else offer.detourFrom(nearest, use) }
     BackHandler(enabled = showsMap && !hasBoth) { showsMap = false }
 
@@ -255,7 +264,8 @@ internal fun FuelPricesContent(
                 if (state.isLoading || state.found != null) Caption(if (state.isLoading) "Looking up prices…" else summary(state, offers, brand))
             }
             IconKeyTray { IconKey(WheelIcons.Refresh, "Look up the prices again", onRefresh, enabled = !state.isLoading) }
-            SmallKey(if (search.nearestFirst) "Nearest" else "Cheapest", { onSearch(search.copy(nearestFirst = !search.nearestFirst)) })
+            val orders = FuelOrder.entries.filter { it != FuelOrder.SAVING || canSave }
+            SmallKey(order.label, { onSearch(search.copy(order = orders[(orders.indexOf(order) + 1) % orders.size])) })
         }
     }
     Row(Modifier.fillMaxSize().then(rowBackground())) {
@@ -278,8 +288,21 @@ internal fun FuelPricesContent(
         val brands = remember(stations) { stations.map { it.name }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() } }
         FilterSheet(state, brands, brand, { brand = it }, onSearch, findPlace, onPlace, onDismiss = { showsFilter = false })
     }
-    offers.firstOrNull { it.station.id == openId }?.let { StationSheet(it, state.centre, nearest, use, findWay, onNavigate, onDismiss = { openId = null }) }
+    val fuelUp = state.usual?.vehicleId?.let { vehicleId ->
+        { stop: FuelStop ->
+            openId = null
+            onFuelUp(vehicleId, stop)
+        }
+    }
+    offers.firstOrNull { it.station.id == openId }?.let { StationSheet(it, state.centre, nearest, use, findWay, onNavigate, fuelUp, onDismiss = { openId = null }) }
 }
+
+private val FuelOrder.label: String
+    get() = when (this) {
+        FuelOrder.CHEAPEST -> "Cheapest"
+        FuelOrder.NEAREST -> "Nearest"
+        FuelOrder.SAVING -> "Best deal"
+    }
 
 private fun summary(state: FuelPricesState, offers: List<FuelOffer>, brand: String?): String = listOfNotNull(
     formatCount(offers.size, "station"),
@@ -297,6 +320,11 @@ private fun Status(state: FuelPricesState, offers: List<FuelOffer>, onAllowLocat
                 Caption("Allow Wheel to use your location, or choose a place in the filters.", Modifier.weight(1f))
                 SmallKey("Allow", onAllowLocation)
             }
+        }
+        state.usual?.takeIf { it.isLow }?.let {
+            val percent = (it.tankLeft!! * 20).roundToInt() * 5
+            val left = if (percent == 0) "The tank is nearly empty" else "About $percent% of the tank is left"
+            Caption("$left, going by your fuel log.", Modifier.padding(vertical = 4.dp), WheelColors.Warning)
         }
         val notes = listOfNotNull(state.problem) + state.found?.notes.orEmpty()
         notes.forEach { Caption(it, Modifier.padding(vertical = 4.dp), WheelColors.Ink) }
@@ -411,6 +439,7 @@ private fun StationSheet(
     use: FuelUse?,
     findWay: suspend (GeoPoint, GeoPoint) -> EtaEstimate?,
     onNavigate: (GeoPoint) -> Unit,
+    onFuelUp: ((FuelStop) -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val station = offer.station
@@ -442,6 +471,10 @@ private fun StationSheet(
         }
         if (detour != null && use != null) DetourFigures(detour, use, nearestWay?.distanceMeters.takeIf { farther != null })
         KeyTray(Modifier.edgeToEdge().fillMaxWidth().padding(top = 16.dp)) {
+            if (onFuelUp != null && !LocalIsViewer.current) {
+                val stop = FuelStop(listOf(station.title, station.town.trimStart { it.isDigit() || it == ' ' }).filter { it.isNotEmpty() }.distinct().joinToString(", "), offer.grade, offer.price.perLiter)
+                LabelKey("Filled up", { onFuelUp(stop) }, Modifier.weight(1f), WheelIcons.Fuel, height = 52.dp)
+            }
             LabelKey("Navigate", { onNavigate(station.point) }, Modifier.weight(1f), WheelIcons.Navigation, KeyTone.Primary, height = 52.dp)
         }
     }

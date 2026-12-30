@@ -54,6 +54,7 @@ import com.shennarwp.wheel.core.model.ReminderStatus
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.photo.PhotoCrop
 import com.shennarwp.wheel.core.stats.FuelLog
+import com.shennarwp.wheel.core.stats.isUpToDate
 import com.shennarwp.wheel.core.stats.kmToNextFillUp
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackKey
@@ -282,7 +283,7 @@ private val cardInset get() = if (ClusterStyle.isW201) 20.dp else if (ClusterSty
 private fun VehicleFigures(summary: VehicleSummary, today: LocalDate, onReminders: () -> Unit, modifier: Modifier = Modifier) {
     val vehicle = summary.vehicle
     val inset = cardInset
-    val fuel = fuelFigures(summary.fuelLog, vehicle.odometerKm, today)
+    val fuel = fuelFigures(summary.fuelLog, vehicle, today)
     Column(modifier.padding(start = inset, end = inset, top = 16.dp, bottom = 14.dp)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -340,14 +341,14 @@ private fun VehicleFigures(summary: VehicleSummary, today: LocalDate, onReminder
 private fun inTens(km: Double): Int = (km / 10).roundToInt() * 10
 
 /** What the fuel log says in short. Without a fill-up for long, the distance to the next one means nothing. */
-private fun fuelFigures(log: FuelLog, odometerKm: Double?, today: LocalDate): List<Pair<String, String>> {
+private fun fuelFigures(log: FuelLog, vehicle: Vehicle, today: LocalDate): List<Pair<String, String>> {
     val last = log.entries.lastOrNull()?.fueling?.date
-    val isRecent = last != null && last > today.minusDays(300)
+    val isRecent = log.isUpToDate(today)
     return listOfNotNull(
         log.litersPer100Km?.let { "l/100 km" to String.format(Locale.ROOT, "%.2f", it) },
         // A recent day needs no year, which leaves room for the third figure.
         last?.let { "Last fill-up" to formatShortDay(it, if (isRecent) it else today) },
-        if (isRecent) log.kmToNextFillUp(odometerKm)?.let { "Next in, km" to inTens(it).toString() } else null,
+        if (isRecent) log.kmToNextFillUp(vehicle.odometerKm, vehicle.tankLiters)?.let { "Next in, km" to inTens(it).toString() } else null,
     )
 }
 
@@ -551,8 +552,9 @@ internal fun VehicleContent(
                     }
                 }
                 ValueRow("Fuel type", vehicle.fuelType.ifBlank { "Not set" })
+                vehicle.tankLiters?.let { ValueRow("Tank", "${tankText(it)} l") }
                 if (vehicle.notes.isNotBlank()) ValueRow("Notes", vehicle.notes)
-                summary.fuelLog.kmToNextFillUp(vehicle.odometerKm)?.let { km ->
+                summary.fuelLog.kmToNextFillUp(vehicle.odometerKm, vehicle.tankLiters)?.let { km ->
                     ValueRow("Next fill-up", if (inTens(km) == 0) "About now" else "In about ${inTens(km)} km")
                 }
                 LinkRow("Fuel log", fuelSummary(summary.fuelLog), onFuelLog, icon = WheelIcons.Fuel)

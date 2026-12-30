@@ -69,6 +69,16 @@ class FuelStoreTest {
     }
 
     @Test
+    fun addsTheTankToAnOlderDatabase() {
+        val car = Vehicle("car", make = "VW", odometerKm = 5_000.0, notes = "Blue", guid = "g")
+        newStore("tank-old").saveVehicles(listOf(car))
+        JdbcSqliteConnection(File(temp.root, "tank-old/wheel.db")).use { it.execute("ALTER TABLE vehicles DROP COLUMN tank_liters") }
+        assertEquals(listOf(car), newStore("tank-old").loadVehicles())
+        newStore("tank-old").saveVehicles(listOf(car.copy(tankLiters = 66.0)))
+        assertEquals(listOf(car.copy(tankLiters = 66.0)), newStore("tank-old").loadVehicles())
+    }
+
+    @Test
     fun aReadingOnlyMovesTheOdometerForward() {
         val store = newStore("odometer")
         store.saveVehicles(listOf(Vehicle("car", odometerKm = 5_000.0)))

@@ -20,13 +20,17 @@ data class FuelStation(
     val isOpen: Boolean? = null,
 )
 
+/** By the price, by the distance, or by what is saved after the detour. */
+@Serializable
+enum class FuelOrder { CHEAPEST, NEAREST, SAVING }
+
 /** What the user last looked for. Without a [grade], it is the fuel of the default vehicle. */
 @Serializable
 data class FuelSearch(
     val grade: FuelGrade? = null,
     val radiusKm: Int = 5,
     val openOnly: Boolean = false,
-    val nearestFirst: Boolean = false,
+    val order: FuelOrder = FuelOrder.CHEAPEST,
 )
 
 /** How a price compares with the others that were found. */
@@ -35,7 +39,7 @@ enum class PriceLevel { LOWEST, NORMAL, HIGH }
 /** The [price] of a [grade] at a [station]. A closed station has no [level]. */
 data class FuelOffer(val station: FuelStation, val grade: FuelGrade, val price: FuelPrice, val distanceMeters: Double, val level: PriceLevel?)
 
-/** The stations around a place that sell the fuel, the cheapest or the nearest first. Where there is no Super 95, as at many French stations, Super 98 takes its place. */
+/** The stations around a place that sell the fuel, the cheapest or the nearest first. For [FuelOrder.SAVING], they still have to be sorted. Where there is no Super 95, as at many French stations, Super 98 takes its place. */
 fun fuelOffers(stations: List<FuelStation>, from: GeoPoint, grade: FuelGrade, search: FuelSearch, brand: String? = null): List<FuelOffer> {
     val found = stations.mapNotNull { station ->
         val sold = if (grade == FuelGrade.SUPER_95 && grade !in station.prices) FuelGrade.SUPER_98 else grade
@@ -61,7 +65,7 @@ fun fuelOffers(stations: List<FuelStation>, from: GeoPoint, grade: FuelGrade, se
         offer.copy(level = level)
     }
     val byPrice = compareBy(::tenths).thenBy { offer: FuelOffer -> offer.distanceMeters }
-    return if (search.nearestFirst) rated.sortedBy { it.distanceMeters } else rated.sortedWith(byPrice)
+    return if (search.order == FuelOrder.NEAREST) rated.sortedBy { it.distanceMeters } else rated.sortedWith(byPrice)
 }
 
 /** Three cents above the middle price are a high price. */

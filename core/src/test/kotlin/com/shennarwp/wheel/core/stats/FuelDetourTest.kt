@@ -43,6 +43,15 @@ class FuelDetourTest {
     }
 
     @Test
+    fun sortsByTheSaving() {
+        val far = offer("far", 20.0, 1.69)
+        val good = offer("good", 3.0, 1.70)
+        val dear = offer("dear", 1.5, 1.90)
+        val closed = offer("closed", 1.0, 1.50, isOpen = false)
+        assertEquals(listOf("good", "near", "far", "dear", "closed"), listOf(closed, dear, far, nearest, good).bestFirst(nearest, use).map { it.station.id })
+    }
+
+    @Test
     fun leavesOutTheNearestAndClosedStations() {
         assertNull(nearest.detourFrom(nearest, use))
         assertNull(offer("a", 2.0, 1.5, isOpen = false).detourFrom(nearest, use))

@@ -28,7 +28,7 @@ class FuelStationTest {
     fun sortsAndFilters() {
         fun find(search: FuelSearch, brand: String? = null) = ids(fuelOffers(stations, here, FuelGrade.E10, search, brand))
         assertEquals("dcbae", find(FuelSearch()))
-        assertEquals("eacdb", find(FuelSearch(nearestFirst = true)))
+        assertEquals("eacdb", find(FuelSearch(order = FuelOrder.NEAREST)))
         assertEquals("cbae", find(FuelSearch(openOnly = true)))
         assertEquals("fdcbae", find(FuelSearch(radiusKm = 10)))
         assertEquals("b", find(FuelSearch(), brand = "brand B"))
