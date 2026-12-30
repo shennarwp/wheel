@@ -266,6 +266,7 @@ fun RecordingScreen(
     startSource: TriggerSource?,
     onSaved: (String) -> Unit,
     onClosed: () -> Unit,
+    startsWithMap: Boolean = false,
 ) {
     val context = LocalContext.current
     val status by RecordingController.status.collectAsStateWithLifecycle()
@@ -336,6 +337,7 @@ fun RecordingScreen(
         isNight = isDark && setup.nightDimming,
         isDark = isDark,
         limitKmh = rememberSpeedLimit(repository, status),
+        startsWithMap = startsWithMap,
     )
 }
 
@@ -350,6 +352,7 @@ internal fun RecordingContent(
     isNight: Boolean = false,
     isDark: Boolean = isNight,
     limitKmh: Int? = null,
+    startsWithMap: Boolean = false,
 ) {
     val backlight by animateFloatAsState(if (isNight) 1f else 0f, tween(800))
     CompositionLocalProvider(
@@ -366,7 +369,7 @@ internal fun RecordingContent(
                     if (backlight > 0f) drawRect(Color.Black.copy(alpha = nightShade * backlight))
                 },
         ) {
-            RecordingPage(status, setup, limitKmh, message, onStart, onStop, onBack)
+            RecordingPage(status, setup, limitKmh, message, onStart, onStop, onBack, startsWithMap)
         }
     }
 }
@@ -380,8 +383,9 @@ private fun RecordingPage(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onBack: () -> Unit,
+    startsWithMap: Boolean,
 ) {
-    var showMap by rememberSaveable { mutableStateOf(false) }
+    var showMap by rememberSaveable { mutableStateOf(startsWithMap) }
     val elapsed = rememberElapsedSeconds(status)
     val hasGps = status.lastFixAtUtcMs?.let {
         // Reads the clock again on every elapsed tick.
@@ -772,7 +776,7 @@ private fun triggerLabel(source: TriggerSource?): Pair<String, ImageVector> = wh
     else -> "Manual" to WheelIcons.Play
 }
 
-private fun triggerTellTale(source: TriggerSource?): Pair<String, ImageVector> {
+internal fun triggerTellTale(source: TriggerSource?): Pair<String, ImageVector> {
     val (label, icon) = triggerLabel(source)
     return when (source) {
         TriggerSource.CAR_BLUETOOTH, TriggerSource.ANDROID_AUTO -> "Started by $label" to icon

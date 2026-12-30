@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The figures of the running trip. Android draws the frame of the card and the keys around them. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:baselineAligned="false"
+    android:orientation="horizontal">
+
+    <LinearLayout style="@style/TripFigure">
+        <TextView style="@style/TripFigure.Label" android:id="@+id/speed_label" android:text="@string/notification_speed" />
+        <TextView style="@style/TripFigure.Value" android:id="@+id/speed" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/TripFigure">
+        <TextView style="@style/TripFigure.Label" android:id="@+id/distance_label" android:text="@string/notification_trip" />
+        <TextView style="@style/TripFigure.Value" android:id="@+id/distance" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/TripFigure">
+        <TextView style="@style/TripFigure.Label" android:id="@+id/elapsed_label" android:text="@string/notification_elapsed" />
+        <TextView style="@style/TripFigure.Value" android:id="@+id/elapsed" />
+    </LinearLayout>
+</LinearLayout>

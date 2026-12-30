@@ -6,4 +6,29 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowBackground">@color/background</item>
     </style>
+
+    <style name="TripFigure">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <!-- The colours of the notifications of the phone, light or dark. -->
+    <style name="TripFigure.Label" parent="android:TextAppearance.Material.Notification">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <style name="TripFigure.Value" parent="android:TextAppearance.Material.Notification.Title">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textSize">24sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
 </resources>

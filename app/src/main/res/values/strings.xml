@@ -5,4 +5,7 @@
     <string name="widget_description">Start or stop Wheel recording</string>
     <string name="overview_widget_name">Wheel overview</string>
     <string name="overview_widget_description">This month, the last trip, the parked car and the next reminder</string>
+    <string name="notification_speed">Speed</string>
+    <string name="notification_trip">Trip</string>
+    <string name="notification_elapsed">Elapsed</string>
 </resources>

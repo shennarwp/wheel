@@ -110,7 +110,7 @@ import kotlinx.coroutines.launch
 
 object Routes {
     const val DASHBOARD = "dashboard"
-    const val RECORD = "record?start={start}"
+    const val RECORD = "record?start={start}&map={map}"
     const val STATS = "stats"
     const val YEAR_REVIEW = "year-review?year={year}"
     const val VEHICLES = "vehicles"
@@ -139,6 +139,9 @@ object Routes {
 
     /** [start] begins a recording with that trigger as soon as the screen opens. */
     fun record(start: TriggerSource? = null): String = if (start == null) "record" else "record?start=${start.name}"
+
+    /** The recording that is running, on the map. */
+    const val RECORD_MAP = "record?map=true"
 
     /** The review of one [year], or without it of all finished years. */
     fun yearReview(year: Int? = null): String = if (year == null) "year-review" else "year-review?year=$year"
@@ -251,6 +254,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                 WheelActivity.ACTION_TRIP -> if (initialTrip != null) navController.navigate(Routes.tripDetail(initialTrip))
                 WheelActivity.ACTION_PARKED_CAR -> navController.navigate(Routes.PARKED_CAR) { launchSingleTop = true }
                 WheelActivity.ACTION_RECORDING -> navController.navigate(Routes.record()) { launchSingleTop = true }
+                WheelActivity.ACTION_RECORDING_MAP -> navController.navigate(Routes.RECORD_MAP) { launchSingleTop = true }
             }
         }
     }
@@ -332,7 +336,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                             onBack = { navController.popBackStack(Routes.FUEL_PRICES, inclusive = true) },
                         )
                     }
-                    composable(Routes.RECORD, listOf(optionalArgument("start"))) { entry ->
+                    composable(Routes.RECORD, listOf(optionalArgument("start"), optionalArgument("map"))) { entry ->
                         fun leaveTo(route: String) = navController.navigate(route) {
                             popUpTo(Routes.RECORD) { inclusive = true }
                             launchSingleTop = true
@@ -351,6 +355,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                                 navController.navigate(Routes.tripDetail(tripId))
                             },
                             onClosed = { leaveTo(Routes.DASHBOARD) },
+                            startsWithMap = entry.argument("map") != null,
                         )
                     }
                     composable(Routes.ALL_TRIPS) { entry ->

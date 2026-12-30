@@ -92,6 +92,9 @@ class WheelActivity : ComponentActivity() {
         /** Opens the page of the recording that is running. */
         const val ACTION_RECORDING = "recording"
 
+        /** The same, with the map. */
+        const val ACTION_RECORDING_MAP = "recording-map"
+
         /** Starts the app on another page. A page that is still open from before goes away. */
         fun intent(context: Context, action: String, vehicle: String? = null, trip: String? = null): Intent =
             Intent(context, WheelActivity::class.java)

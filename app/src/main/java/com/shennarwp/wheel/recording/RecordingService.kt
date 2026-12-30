@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -19,12 +18,9 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.shennarwp.wheel.WheelActivity
-import com.shennarwp.wheel.R
 import com.shennarwp.wheel.WheelApplication
 import com.shennarwp.wheel.core.filter.GateDecision
 import com.shennarwp.wheel.core.model.ActiveRecording
@@ -35,7 +31,6 @@ import com.shennarwp.wheel.core.recording.RecordingEngine
 import com.shennarwp.wheel.core.recording.TripFinalizer
 import com.shennarwp.wheel.triggers.AutomationEvents
 import com.shennarwp.wheel.triggers.RecordingAutomation
-import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +57,7 @@ class RecordingService : Service() {
     private var discardWindowSeconds = 0
     private var sessionAutoStarted = false
     private var stationaryTicks = 0
+    private var isPinned = true
 
     private val repository by lazy {
         (application as WheelApplication).repository
@@ -151,6 +147,15 @@ class RecordingService : Service() {
                 return START_NOT_STICKY
             }
 
+            ACTION_UNPIN -> {
+                if (engine == null && !finalizing) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                isPinned = false
+                return START_STICKY
+            }
+
             else -> {
                 startForegroundCompat(buildNotification())
                 if (finalizing) return START_STICKY
@@ -223,6 +228,7 @@ class RecordingService : Service() {
         sessionAutoStarted = active.triggerSource == TriggerSource.CAR_BLUETOOTH ||
             active.triggerSource == TriggerSource.ANDROID_AUTO
         stationaryTicks = 0
+        isPinned = true
         RecordingController.onStarted(active.triggerSource, active.startUtcMs, active.vehicleId)
         RecordingController.onLiveSpeed(newEngine.liveSpeedKmh ?: 0.0)
         RecordingController.onLiveTrack(newEngine.liveTrack)
@@ -432,89 +438,18 @@ class RecordingService : Service() {
 
     private fun buildNotification(): Notification {
         val status = RecordingController.status.value
-        val elapsedSeconds = status.startedAtUtcMs?.let { started ->
-            ((System.currentTimeMillis() - started) / 1_000L).coerceAtLeast(0L)
-        } ?: 0L
-        val speed = String.format(Locale.ROOT, "%.0f", status.liveSpeedKmh)
-        val latestPoint = status.liveTrack.latest
-        val triggerLabel = status.triggerSource
-            ?.name
-            ?.lowercase(Locale.ROOT)
-            ?.replace('_', ' ')
-            ?.replaceFirstChar { it.titlecase(Locale.ROOT) }
-            ?: "Manual"
-        val title = if (status.isFinalizing) "Wheel" else "Wheel · $triggerLabel"
-        val text = when {
-            status.isFinalizing -> "Saving trip…"
-            latestPoint == null -> "Waiting for GPS… · ${formatElapsed(elapsedSeconds)}"
-            else -> buildList {
-                add("$speed km/h")
-                add(formatElapsed(elapsedSeconds))
-                latestPoint.bearingDegrees?.let { bearing ->
-                    add(String.format(Locale.ROOT, "heading %.0f°", bearing))
-                }
-                latestPoint.accuracyMeters?.takeIf { it > 0f }?.let { accuracy ->
-                    add(String.format(Locale.ROOT, "±%.0f m", accuracy))
-                }
-            }.joinToString(" · ")
-        }
-
-        val stopIntent = Intent(this, RecordingService::class.java).setAction(ACTION_STOP)
-        val stopPendingIntent = PendingIntent.getService(
-            this,
-            1,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val openIntent = Intent(this, WheelActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val openPendingIntent = PendingIntent.getActivity(
-            this,
-            2,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_wheel_mono)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(openPendingIntent)
-            .addAction(0, "Stop", stopPendingIntent)
-        val showDiscard = !status.isFinalizing && sessionAutoStarted &&
-            discardWindowSeconds > 0 && elapsedSeconds <= discardWindowSeconds
-        if (showDiscard) {
-            val discardIntent = Intent(this, RecordingService::class.java).setAction(ACTION_DISCARD)
-            val discardPendingIntent = PendingIntent.getService(
-                this,
-                3,
-                discardIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            builder.addAction(0, "Discard", discardPendingIntent)
-        }
-        return builder.build()
-    }
-
-    private fun formatElapsed(totalSeconds: Long): String {
-        val hours = totalSeconds / 3600
-        val minutes = (totalSeconds % 3600) / 60
-        val seconds = totalSeconds % 60
-        return if (hours > 0) {
-            String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
-        } else {
-            String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
-        }
+        val elapsedSeconds = status.startedAtUtcMs?.let { ((System.currentTimeMillis() - it) / 1_000L).coerceAtLeast(0L) } ?: 0L
+        val canDiscard = sessionAutoStarted && discardWindowSeconds > 0 && elapsedSeconds <= discardWindowSeconds
+        return TripNotification.build(this, CHANNEL_ID, status, canDiscard, isPinned)
     }
 
     companion object {
         const val ACTION_START = "com.shennarwp.wheel.recording.START"
         const val ACTION_STOP = "com.shennarwp.wheel.recording.STOP"
         const val ACTION_DISCARD = "com.shennarwp.wheel.recording.DISCARD"
+
+        /** The user swiped the live notification away. The trip goes on, with an ordinary one. */
+        const val ACTION_UNPIN = "com.shennarwp.wheel.recording.UNPIN"
         const val ACTION_ASSIGN_VEHICLE = "com.shennarwp.wheel.recording.ASSIGN_VEHICLE"
         const val EXTRA_SOURCE = "source"
         const val EXTRA_VEHICLE = "vehicle"
