@@ -31,7 +31,7 @@ import com.shennarwp.wheel.ui.theme.ClusterStyle
 import kotlin.math.roundToInt
 
 /** The lamps of the W204 and W220 designs are symbols that glow on black. [ink] is the symbol, [light] its glow and [haze] the glow around it. */
-private class LampColors(val ink: Color, val light: Color, val haze: Color, val reflection: Float = 0.75f)
+internal class LampColors(val ink: Color, val light: Color, val haze: Color, val reflection: Float = 0.75f)
 
 private val RedLamp = LampColors(Color(0xFFFF6A5C), Color(0xFFF5141E), Color(0x6BF50F1C))
 private val AmberLamp = LampColors(Color(0xFFFFC247), Color(0xFFF08A00), Color(0x4DF08700))
@@ -43,7 +43,7 @@ private val W220AmberLamp = LampColors(Color(0xFFFFD93B), Color(0xFFE08A00), Col
 private val W220GreenLamp = LampColors(Color(0xFF6BE97C), Color(0xFF14AE38), Color(0x4214AF3A))
 private val W220CreamLamp = LampColors(Color(0xFFFFF4DE), Color(0x99DEC496), Color(0x21FFE8C4))
 
-private val TellTaleLight.colors: LampColors
+internal val TellTaleLight.colors: LampColors
     get() {
         val w220 = ClusterStyle.isW220
         return when (this) {
@@ -54,17 +54,19 @@ private val TellTaleLight.colors: LampColors
         }
     }
 
-/** A glowing symbol, with its outlines made once. */
-private class LitSymbol(icon: ImageVector, private val colors: LampColors, private val simple: Boolean) {
+/** A glowing symbol, with its outlines made once. It may be wider than high. */
+internal class LitSymbol(icon: ImageVector, private val colors: LampColors, private val simple: Boolean) {
     private class Part(val path: Path, val width: Float, val filled: Boolean)
 
-    private val viewport = icon.viewportWidth
+    private val width = icon.viewportWidth
+    private val height = icon.viewportHeight
     private val parts = icon.root.filterIsInstance<VectorPath>().map { Part(it.pathData.toPath(), it.strokeLineWidth, it.fill != null) }
 
+    /** Draws it as wide as [side]. */
     fun DrawScope.draw(center: Offset, side: Float) {
         drawCircle(Brush.radialGradient(listOf(colors.haze, Color.Transparent), center, side), side, center)
-        val unit = side / viewport
-        translate(center.x - side / 2, center.y - side / 2) {
+        val unit = side / width
+        translate(center.x - side / 2, center.y - height * unit / 2) {
             scale(unit, Offset.Zero) {
                 if (!simple) for (layer in 7 downTo 1) draw(colors.light.copy(alpha = colors.light.alpha * 0.025f * (8 - layer)), layer * 1.3f)
                 draw(colors.ink, 0f)

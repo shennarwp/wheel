@@ -2,13 +2,9 @@ package com.shennarwp.wheel.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,24 +27,22 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.shennarwp.wheel.ui.theme.ClusterStyle
-import com.shennarwp.wheel.ui.theme.WheelColors
-import com.shennarwp.wheel.ui.theme.WheelIcons
 
-/** A parking sign with an arrow, which opens where the car is. */
+/** The space around the sign that can be tapped too. */
+internal val ParkingKeyMargin = 8.dp
+
+/** A parking sign, which opens where the car is. */
 @Composable
 internal fun ParkingKey(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
+    Box(
         modifier
-            .height(48.dp)
+            .size(32.dp + ParkingKeyMargin * 2)
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Where the car is parked" }
-            .padding(start = 8.dp),
-        Arrangement.spacedBy(4.dp),
-        Alignment.CenterVertically,
+            .semantics { contentDescription = "Where the car is parked" },
+        Alignment.Center,
     ) {
         Canvas(Modifier.size(32.dp)) { drawParkingSign(size.width) }
-        Icon(WheelIcons.Chevron, contentDescription = null, Modifier.size(20.dp), WheelColors.Muted)
     }
 }
 

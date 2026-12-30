@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,8 +61,8 @@ import com.shennarwp.wheel.ui.components.DistanceDial
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
 import com.shennarwp.wheel.ui.components.FigureStack
+import com.shennarwp.wheel.ui.components.FuelKey
 import com.shennarwp.wheel.ui.components.IconKey
-import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.Key
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
@@ -73,6 +75,7 @@ import com.shennarwp.wheel.ui.components.ModernTotals
 import com.shennarwp.wheel.ui.components.OnScreen
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.ParkingKey
+import com.shennarwp.wheel.ui.components.ParkingKeyMargin
 import com.shennarwp.wheel.ui.components.ScreenTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SideAction
@@ -164,10 +167,17 @@ internal fun DashboardContent(
     val last30Threshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
     val last30 = allTrips.filter { it.startUtcMs >= last30Threshold }
 
+    // Upright, the round dials of the W204 and W206 designs leave a free corner for the parking sign.
+    val parksBesideDial = !landscape && (ClusterStyle.isW204 || ClusterStyle.isW206)
     val titleKeys = @Composable {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconKeyTray { IconKey(WheelIcons.Fuel, "Fuel prices", onFuelPrices) }
-            onParkedCar?.let { ParkingKey(it) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            onParkedCar?.takeIf { !parksBesideDial }?.let { ParkingKey(it) }
+            FuelKey(onFuelPrices)
+        }
+    }
+    val besideDial: @Composable BoxScope.() -> Unit = {
+        onParkedCar?.takeIf { parksBesideDial }?.let {
+            ParkingKey(it, Modifier.align(Alignment.BottomEnd).offset(x = ParkingKeyMargin))
         }
     }
 
@@ -257,6 +267,7 @@ internal fun DashboardContent(
                         last30.size,
                         if (landscape) Modifier else Modifier.widthIn(max = 300.dp),
                     )
+                    besideDial()
                 }
                 FigureStack(
                     String.format(Locale.ROOT, "%.1f", allTrips.sumOf { it.stats?.distanceMeters ?: 0.0 } / 1_000.0),
@@ -276,6 +287,7 @@ internal fun DashboardContent(
                     allTrips.size,
                     if (landscape) Modifier.padding(bottom = 14.dp) else Modifier.widthIn(max = largest),
                 )
+                besideDial()
             }
         }
         return
