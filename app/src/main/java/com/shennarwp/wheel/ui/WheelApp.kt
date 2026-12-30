@@ -80,6 +80,7 @@ import com.shennarwp.wheel.ui.screens.CostScreen
 import com.shennarwp.wheel.ui.screens.CostsScreen
 import com.shennarwp.wheel.ui.screens.DashboardScreen
 import com.shennarwp.wheel.ui.screens.FuelLogScreen
+import com.shennarwp.wheel.ui.screens.FuelPricesScreen
 import com.shennarwp.wheel.ui.screens.FuelStatsScreen
 import com.shennarwp.wheel.ui.screens.FuelingScreen
 import com.shennarwp.wheel.ui.screens.GpsScreen
@@ -119,6 +120,7 @@ object Routes {
     const val SETTINGS_SYNC = "settings/sync"
     const val ALL_TRIPS = "all-trips"
     const val PARKED_CAR = "parked-car"
+    const val FUEL_PRICES = "fuel-prices"
     const val VEHICLE_TRIPS = "vehicle/{vehicleId}/trips"
     const val FUEL_LOG = "vehicle/{vehicleId}/fuel"
     const val FUELING = "vehicle/{vehicleId}/fueling?id={id}"
@@ -307,6 +309,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                                 onSpeedLimits = { navController.navigate(Routes.SETTINGS_GPS) },
                                 onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
                                 onParkedCar = { navController.navigate(Routes.PARKED_CAR) { launchSingleTop = true } },
+                                onFuelPrices = { navController.navigate(Routes.FUEL_PRICES) { launchSingleTop = true } },
                                 // Small phones have no room for both.
                                 showsHints = deletion == null && !isViewer,
                             )
@@ -314,6 +317,9 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                     }
                     composable(Routes.PARKED_CAR) {
                         ParkedCarScreen(repository, onBack = { navController.popBackStack(Routes.PARKED_CAR, inclusive = true) })
+                    }
+                    composable(Routes.FUEL_PRICES) {
+                        FuelPricesScreen(repository, onBack = { navController.popBackStack(Routes.FUEL_PRICES, inclusive = true) })
                     }
                     composable(Routes.RECORD, listOf(optionalArgument("start"))) { entry ->
                         fun leaveTo(route: String) = navController.navigate(route) {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +61,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
@@ -94,7 +97,9 @@ import com.google.maps.android.compose.rememberUpdatedMarkerState
 import com.shennarwp.wheel.core.geo.CountryOutline
 import com.shennarwp.wheel.core.geo.Geodesic
 import com.shennarwp.wheel.core.model.ClusterDesign
+import com.shennarwp.wheel.core.model.FuelOffer
 import com.shennarwp.wheel.core.model.GeoPoint
+import com.shennarwp.wheel.core.model.PriceLevel
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.recording.LiveTrack
@@ -108,7 +113,9 @@ import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -660,15 +667,18 @@ internal fun SpeedPin(text: String) {
         ) {
             Text(text, style = WheelType.Lamp.copy(fontWeight = FontWeight.Bold), color = WheelColors.Ink, maxLines = 1)
         }
-        Canvas(Modifier.size(12.dp, 9.dp)) {
-            val tip = Path().apply {
-                lineTo(size.width, 0f)
-                lineTo(size.width / 2f, size.height)
-                close()
-            }
-            drawPath(tip, color)
-        }
+        PinTip(color)
     }
+}
+
+@Composable
+private fun PinTip(color: Color) = Canvas(Modifier.size(12.dp, 9.dp)) {
+    val tip = Path().apply {
+        lineTo(size.width, 0f)
+        lineTo(size.width / 2f, size.height)
+        close()
+    }
+    drawPath(tip, color)
 }
 
 /** A street name beside its point, on the side that has more room. */
@@ -1028,6 +1038,98 @@ internal fun ParkedMap(car: GeoPoint, position: GeoPoint?, modifier: Modifier = 
         )
     }
 }
+
+/** The prices around the [centre]. The [position] of the user can be somewhere else. A key shows the whole area again. */
+@Composable
+internal fun FuelMap(centre: GeoPoint, position: GeoPoint?, radiusKm: Int, offers: List<FuelOffer>, onOpen: (FuelOffer) -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val area = remember(centre, radiusKm) {
+        val north = radiusKm / 111.2
+        val east = north / cos(Math.toRadians(centre.lat))
+        LatLngBounds(LatLng(centre.lat - north, centre.lng - east), LatLng(centre.lat + north, centre.lng + east))
+    }
+    val camera = rememberCameraPositionState { this.position = CameraPosition.fromLatLngZoom(LatLng(centre.lat, centre.lng), 11f) }
+    var shown by rememberSaveable { mutableStateOf<String?>(null) }
+    suspend fun showArea() = camera.animateTo(context) { CameraUpdateFactory.newLatLngBounds(area, 0) }
+    LaunchedEffect(area) {
+        // After a rotation, the map stays where it was.
+        if (shown == area.toString()) return@LaunchedEffect
+        camera.openWith(context, { CameraUpdateFactory.newLatLngBounds(area, 0) }) { showArea() }
+        shown = area.toString()
+    }
+    Box(modifier.semantics { contentDescription = "Map of the fuel prices" }) {
+        DarkMap(camera, Modifier.matchParentSize()) {
+            if (position != null) {
+                MarkerComposable(
+                    state = rememberUpdatedMarkerState(LatLng(position.lat, position.lng)),
+                    anchor = Offset(0.5f, 0.5f),
+                    title = "Your position",
+                ) { PositionDot() }
+            }
+            offers.forEach { offer ->
+                key(offer.station.id) {
+                    val point = offer.station.point
+                    MarkerComposable(
+                        offer,
+                        state = rememberUpdatedMarkerState(LatLng(point.lat, point.lng)),
+                        anchor = Offset(0.5f, 1f),
+                        // Where they overlap, the best one is on top.
+                        zIndex = when (offer.level) {
+                            PriceLevel.LOWEST -> 4f
+                            PriceLevel.NORMAL -> 3f
+                            PriceLevel.HIGH -> 2f
+                            null -> 1f
+                        },
+                        onClick = {
+                            onOpen(offer)
+                            true
+                        },
+                    ) { PricePin(offer) }
+                }
+            }
+        }
+        MapKeys(
+            camera,
+            WheelIcons.Gps,
+            "Show the whole area",
+            onCentre = { scope.launch { showArea() } },
+            Modifier.padding(end = 16.dp, bottom = 16.dp).align(Alignment.BottomEnd),
+        )
+    }
+}
+
+/** A pin with the brand and the price. Its edge is green for the lowest price, and grey if the station is closed. */
+@Composable
+private fun PricePin(offer: FuelOffer) {
+    val color = when (offer.level) {
+        PriceLevel.LOWEST -> WheelColors.Green
+        PriceLevel.NORMAL -> WheelColors.WellBorder
+        PriceLevel.HIGH -> WheelColors.Warning
+        null -> WheelColors.Divider
+    }
+    val isClosed = offer.level == null
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.background(WheelColors.Panel, PinShape).border(2.dp, color, PinShape).padding(horizontal = 8.dp, vertical = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val name = offer.station.name
+            if (name.isNotEmpty()) {
+                Text(name, Modifier.widthIn(max = 72.dp), style = WheelType.Lamp, color = WheelColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                String.format(Locale.ROOT, "%.3f", offer.price.perLiter),
+                style = WheelType.Lamp.copy(fontWeight = FontWeight.Bold, textDecoration = if (isClosed) TextDecoration.LineThrough else null),
+                color = if (isClosed) WheelColors.Muted else WheelColors.Ink,
+                maxLines = 1,
+            )
+        }
+        PinTip(color)
+    }
+}
+
+private val PinShape = RoundedCornerShape(10.dp)
 
 @Composable
 internal fun PositionDot() {

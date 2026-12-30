@@ -52,7 +52,7 @@ internal fun ImportRow(onClick: () -> Unit) {
 
 private val EntryCard = RoundedCornerShape(18.dp)
 
-/** A row of a [MonthList] with small [lines] and [below] under its title, and [figure] on the right. */
+/** A row of a [MonthList] with small [lines] and [below] under its title, and [figure] on the right. With [onlyEdits], it opens for editing, which a viewer cannot do. */
 @Composable
 internal fun EntryRow(
     title: String,
@@ -61,11 +61,11 @@ internal fun EntryRow(
     modifier: Modifier,
     divider: Boolean,
     titleLines: Int = 1,
+    onlyEdits: Boolean = true,
     below: @Composable () -> Unit = {},
     figure: @Composable () -> Unit,
 ) {
-    // These open for editing.
-    val openable = if (LocalIsViewer.current) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
+    val openable = if (onlyEdits && LocalIsViewer.current) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
     val face = when {
         ClusterStyle.isModern -> modifier.card(EntryCard).then(openable).padding(horizontal = 14.dp)
         ClusterStyle.isW220 ->

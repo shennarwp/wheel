@@ -7,6 +7,8 @@ import com.shennarwp.wheel.core.geo.CountryOutline
 import com.shennarwp.wheel.core.geo.CountryPolygons
 import com.shennarwp.wheel.core.model.AppSettings
 import com.shennarwp.wheel.core.model.Cost
+import com.shennarwp.wheel.core.model.FuelGrade
+import com.shennarwp.wheel.core.model.FuelSearch
 import com.shennarwp.wheel.core.model.Fueling
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.NamedPlace
@@ -105,6 +107,7 @@ data class ParkedCar(val point: GeoPoint, val sinceUtcMs: Long, val place: Strin
 class WheelRepository(
     rootDir: File,
     mapsApiKey: String = BuildConfig.MAPS_API_KEY,
+    tankerkoenigKey: String = BuildConfig.TANKERKOENIG_API_KEY,
     private val countryPolygonsProvider: () -> CountryPolygons? = { null },
 ) {
     private val database = AndroidSqliteConnection.open(rootDir)
@@ -165,6 +168,13 @@ class WheelRepository(
             .getOrNull()
             ?.let { CountryDetector(it) }
     }
+    /** The prices of petrol stations. */
+    val fuelPrices = FuelPriceFinder(
+        // Without the outlines, both services are asked.
+        countriesAround = { point, radiusKm -> countryDetector?.around(point, radiusKm) ?: setOf("DE", "FR") },
+        tankerkoenigKey = tankerkoenigKey,
+        geocoder = mapsApiKey.takeIf { it.isNotBlank() }?.let { GoogleGeocodingProvider(it) },
+    )
     private val enricher: TripEnricher? = if (mapsApiKey.isNotBlank()) {
         TripEnricher(
             routingProvider = GoogleRoutesProvider(mapsApiKey),
@@ -251,6 +261,27 @@ class WheelRepository(
     suspend fun closeSpeedLimitHint() = withContext(settingsDispatcher) {
         store.saveSettings(store.loadSettings().copy(speedLimitHintClosed = true))
         notifyDataChanged()
+    }
+
+    fun saveFuelSearch(search: FuelSearch) {
+        settingsScope.launch {
+            runCatching { store.saveSettings(store.loadSettings().copy(fuelSearch = search)) }
+                .onFailure { Log.e(TAG, "Could not save the fuel search", it) }
+        }
+    }
+
+    /** What the default vehicle takes, as far as there are prices for it: E5, E10 or diesel. */
+    suspend fun usualFuel(): FuelGrade {
+        val vehicles = listVehicles()
+        val id = loadSettings().defaultVehicleId
+        val vehicle = vehicles.firstOrNull { it.id == id } ?: vehicles.singleOrNull() ?: return FuelGrade.SUPER_95
+        val last = listFuelings(vehicle.id).filter { it.fuel != null }.maxByOrNull { it.epochDay }?.fuel
+        return when {
+            last == FuelGrade.DIESEL || last == FuelGrade.PREMIUM_DIESEL -> FuelGrade.DIESEL
+            last == FuelGrade.E10 -> FuelGrade.E10
+            last == null && vehicle.fuelType.contains("diesel", ignoreCase = true) -> FuelGrade.DIESEL
+            else -> FuelGrade.SUPER_95
+        }
     }
 
     suspend fun vehiclePhoto(vehicleId: String): File? = withContext(Dispatchers.IO) { store.vehiclePhoto(vehicleId) }

@@ -132,6 +132,7 @@ data class AppSettings(
     val places: List<NamedPlace> = emptyList(),
     /** Whether the weather of trips is looked up. */
     val weather: Boolean = false,
+    val fuelSearch: FuelSearch = FuelSearch(),
 ) {
     /** The vehicle for a new trip while the Bluetooth devices with these addresses are connected. */
     fun vehicleFor(connectedDevices: Set<String>): String? =

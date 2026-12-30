@@ -123,6 +123,14 @@ class CountryDetectorTest {
     }
 
     @Test
+    fun findsTheCountriesAroundAPlace() {
+        assertEquals(listOf("DE"), detector.around(GeoPoint(50.0, 8.0), 25).toList())
+        assertEquals(listOf("DE", "AT"), detector.around(GeoPoint(50.0, 8.9), 10).toList())
+        assertEquals(listOf("DE"), detector.around(GeoPoint(50.0, 8.9), 5).toList())
+        assertEquals(emptyList(), detector.around(GeoPoint(40.0, 0.0), 25).toList())
+    }
+
+    @Test
     fun findsThePointsWhereMostWasDriven() {
         val inGermany = List(5) { point(it.toDouble(), 50.0, 8.0 + it * 0.001) }
         // Fewer points, but a longer way.

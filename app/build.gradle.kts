@@ -13,6 +13,8 @@ val localProperties = Properties().apply {
 }
 val mapsApiKey: String = localProperties.getProperty("MAPS_API_KEY", "")
 val escapedMapsApiKey = mapsApiKey.replace("\\", "\\\\").replace("\"", "\\\"")
+// The personal key for the fuel prices in Germany, from tankerkoenig.de. It must not be published.
+val tankerkoenigKey: String = localProperties.getProperty("TANKERKOENIG_API_KEY", "").trim()
 val releaseStoreFile = localProperties.getProperty("WHEEL_RELEASE_STORE_FILE")
 val releaseStorePassword = localProperties.getProperty("WHEEL_RELEASE_STORE_PASSWORD")
 val releaseKeyAlias = localProperties.getProperty("WHEEL_RELEASE_KEY_ALIAS")
@@ -35,6 +37,7 @@ android {
         versionName = "0.1.0"
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
         buildConfigField("String", "MAPS_API_KEY", "\"$escapedMapsApiKey\"")
+        buildConfigField("String", "TANKERKOENIG_API_KEY", "\"$tankerkoenigKey\"")
     }
 
     signingConfigs {

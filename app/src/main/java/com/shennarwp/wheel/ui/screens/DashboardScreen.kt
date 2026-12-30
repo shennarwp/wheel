@@ -60,6 +60,7 @@ import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
 import com.shennarwp.wheel.ui.components.FigureStack
 import com.shennarwp.wheel.ui.components.IconKey
+import com.shennarwp.wheel.ui.components.IconKeyTray
 import com.shennarwp.wheel.ui.components.Key
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
@@ -108,6 +109,7 @@ fun DashboardScreen(
     onSpeedLimits: () -> Unit,
     onOpenTrip: (String) -> Unit,
     onParkedCar: () -> Unit,
+    onFuelPrices: () -> Unit,
     showsHints: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
@@ -136,6 +138,7 @@ fun DashboardScreen(
         },
         // While driving, the car is not parked.
         onParkedCar = onParkedCar.takeIf { isParked && !status.isRecording && !status.isFinalizing },
+        onFuelPrices = onFuelPrices,
     )
 }
 
@@ -152,6 +155,7 @@ internal fun DashboardContent(
     onOpenTrip: (String) -> Unit,
     limitHint: LimitHint? = null,
     onParkedCar: (() -> Unit)? = null,
+    onFuelPrices: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val isViewer = LocalIsViewer.current
@@ -160,11 +164,16 @@ internal fun DashboardContent(
     val last30Threshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
     val last30 = allTrips.filter { it.startUtcMs >= last30Threshold }
 
-    val parkingKey: (@Composable () -> Unit)? = onParkedCar?.let { { ParkingKey(it) } }
+    val titleKeys = @Composable {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconKeyTray { IconKey(WheelIcons.Fuel, "Fuel prices", onFuelPrices) }
+            onParkedCar?.let { ParkingKey(it) }
+        }
+    }
 
     if (ClusterStyle.isModern) {
         WheelPage(
-            header = { ModernHomeTitle(parkingKey) },
+            header = { ModernHomeTitle(titleKeys) },
             footer = if (isViewer) null else ({ ModernHomeKeys(status, onStartTrip, onOpenRecording) }),
             scrolls = false,
             second = {
@@ -185,7 +194,7 @@ internal fun DashboardContent(
     if (ClusterStyle.isW220) {
         val control = @Composable { HomeControl(status, onStartTrip, onOpenRecording) }
         WheelPage(
-            header = { PageTitle("Wheel", parkingKey) },
+            header = { PageTitle("Wheel", titleKeys) },
             scrolls = false,
             second = {
                 Column(Modifier.weight(1f).padding(top = if (landscape) 4.dp else 14.dp, bottom = 14.dp)) {
@@ -221,7 +230,7 @@ internal fun DashboardContent(
     if (!ClusterStyle.isW201) {
         val control = @Composable { HomeControl(status, onStartTrip, onOpenRecording) }
         WheelPage(
-            header = { PageTitle("Wheel", parkingKey) },
+            header = { PageTitle("Wheel", titleKeys) },
             footer = if (landscape || isViewer) null else control,
             scrolls = false,
             second = {
@@ -299,7 +308,7 @@ internal fun DashboardContent(
         }
     }
     WheelPage(
-        header = { PageTitle("Wheel", parkingKey) },
+        header = { PageTitle("Wheel", titleKeys) },
         footer = if (isViewer) null else homeKeys,
         scrolls = false,
         second = {

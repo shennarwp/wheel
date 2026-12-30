@@ -20,8 +20,27 @@ class GoogleGeocodingProvider(
     override suspend fun reverseGeocode(point: GeoPoint): ReverseGeocodeResult? {
         val lat = String.format(Locale.ROOT, "%.7f", point.lat)
         val lng = String.format(Locale.ROOT, "%.7f", point.lng)
+        val result = request("latlng=$lat,$lng") ?: return null
+        val address = result.formattedAddress.trim().takeIf { it.isNotEmpty() } ?: return null
+        val country = result.addressComponents
+            .firstOrNull { "country" in it.types }
+            ?.shortName
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        return ReverseGeocodeResult(address = address, countryCode = country)
+    }
+
+    /** The place that best matches a postcode, a town or an address. A postcode alone is taken as a German one. */
+    fun find(text: String): FoundPlace? {
+        val result = request("address=${URLEncoder.encode(text, Charsets.UTF_8.name())}&region=de") ?: return null
+        val location = result.geometry?.location ?: return null
+        return FoundPlace(result.formattedAddress.trim().ifEmpty { text }, GeoPoint(location.lat, location.lng))
+    }
+
+    /** The first result, or null if there is none. */
+    private fun request(query: String): GeocodingResult? {
         val key = URLEncoder.encode(apiKey, Charsets.UTF_8.name())
-        val url = "$endpointUrl?latlng=$lat,$lng&language=en&key=$key"
+        val url = "$endpointUrl?$query&language=en&key=$key"
         val headers = linkedMapOf("Accept" to "application/json")
         headers.putAll(extraHeaders)
 
@@ -39,17 +58,7 @@ class GoogleGeocodingProvider(
             throw MapsProviderException("Invalid Geocoding API response", error)
         }
         return when (parsed.status) {
-            "OK" -> {
-                val result = parsed.results.firstOrNull() ?: return null
-                val address = result.formattedAddress.trim().takeIf { it.isNotEmpty() } ?: return null
-                val country = result.addressComponents
-                    .firstOrNull { "country" in it.types }
-                    ?.shortName
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                ReverseGeocodeResult(address = address, countryCode = country)
-            }
-
+            "OK" -> parsed.results.firstOrNull()
             "ZERO_RESULTS" -> null
             else -> throw MapsProviderException(
                 "Geocoding API error ${parsed.status}: ${parsed.errorMessage.orEmpty()}",
@@ -62,6 +71,9 @@ class GoogleGeocodingProvider(
         val providerJson = Json { ignoreUnknownKeys = true }
     }
 }
+
+/** A place that was looked up by its name. */
+data class FoundPlace(val name: String, val point: GeoPoint)
 
 @Serializable
 private data class GeocodingResponse(
@@ -77,7 +89,14 @@ private data class GeocodingResult(
     val formattedAddress: String = "",
     @SerialName("address_components")
     val addressComponents: List<GeocodingAddressComponent> = emptyList(),
+    val geometry: GeocodingGeometry? = null,
 )
+
+@Serializable
+private data class GeocodingGeometry(val location: GeocodingLocation? = null)
+
+@Serializable
+private data class GeocodingLocation(val lat: Double, val lng: Double)
 
 @Serializable
 private data class GeocodingAddressComponent(

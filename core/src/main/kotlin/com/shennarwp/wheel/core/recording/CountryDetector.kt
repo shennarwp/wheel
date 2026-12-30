@@ -3,8 +3,11 @@ package com.shennarwp.wheel.core.recording
 import com.shennarwp.wheel.core.filter.PointMath
 import com.shennarwp.wheel.core.geo.CountryOutline
 import com.shennarwp.wheel.core.geo.CountryPolygons
+import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
+import kotlin.math.cos
+import kotlin.math.sin
 
 class CountryDetector(
     private val polygons: CountryPolygons,
@@ -33,6 +36,20 @@ class CountryDetector(
             }
         }
         return present.toList()
+    }
+
+    /** The codes of the countries within about [radiusKm] of a [point], its own first. */
+    fun around(point: GeoPoint, radiusKm: Int): Set<String> = buildSet {
+        fun add(lat: Double, lng: Double) = polygons.lookup(lat, lng)?.let { add(it) }
+        add(point.lat, point.lng)
+        val north = radiusKm / 111.2
+        val east = north / cos(Math.toRadians(point.lat))
+        for (ring in 1..4) {
+            for (step in 0 until 16) {
+                val angle = step * Math.PI / 8
+                add(point.lat + north * ring / 4 * cos(angle), point.lng + east * ring / 4 * sin(angle))
+            }
+        }
     }
 
     /** The country with this [code], to draw on a map. */

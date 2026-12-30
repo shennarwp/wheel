@@ -85,7 +85,7 @@ fun ParkedCarScreen(repository: WheelRepository, onBack: () -> Unit) {
         position = rememberPosition(canLocate),
         canLocate = canLocate,
         onAllowLocation = { permissions.request(PermissionLamp.Location) },
-        onWalk = { walkTo(context, it) },
+        onWalk = { showWay(context, it, "walking") },
         onBack = onBack,
     )
 }
@@ -166,9 +166,9 @@ private fun requestPosition(manager: LocationManager, listener: LocationListener
 internal fun isBetter(new: Location, current: Location?): Boolean =
     current == null || new.accuracy <= current.accuracy * 1.5f || new.elapsedRealtimeNanos - current.elapsedRealtimeNanos > 10_000_000_000L
 
-/** Shows the way on foot to [point] in Google Maps, or in the browser on a phone without it. */
-internal fun walkTo(context: Context, point: GeoPoint) {
-    val uri = "https://www.google.com/maps/dir/?api=1&destination=${point.lat},${point.lng}&travelmode=walking".toUri()
+/** Shows the way to [point] in Google Maps, or in the browser on a phone without it. The [mode] is "walking" or "driving". */
+internal fun showWay(context: Context, point: GeoPoint, mode: String) {
+    val uri = "https://www.google.com/maps/dir/?api=1&destination=${point.lat},${point.lng}&travelmode=$mode".toUri()
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, uri))
     } catch (_: ActivityNotFoundException) {
