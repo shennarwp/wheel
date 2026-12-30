@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -135,33 +134,58 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
         val text = DpRect(if (hasPicture) glass.left + side + 21.dp else glass.left + inset, upper, glass.right - inset, lower)
 
         // The date and the figures have the time at the right edge. A low display leaves out the date.
-        val figures = line(trip.figures, 16, text)
-        val date = line(trip.date.first().split(", ", limit = 2), 13, text)
-        val figuresHeight = figures.maxOfOrNull { it.size.height } ?: 0
-        val dateHeight = date.maxOf { it.size.height }
-        val height = text.height.toPx()
-        val showsDate = height >= figuresHeight + dateHeight + 17.sp.toPx()
-        if (showsDate) ends(date, text, text.top.toPx())
-        ends(figures, text, text.bottom.toPx() - figuresHeight)
-        val titleTop = text.top + if (showsDate) dateHeight.toDp() else 0.dp
-        title(trip.title, DpRect(text.left, titleTop, text.right, text.bottom - figuresHeight.toDp()))
+        val figures = trip.figures.map { segmentCells(it, marksApart = true).orEmpty() }
+        val date = trip.date.first().split(", ", limit = 2).map { segmentCells(it, marksApart = true).orEmpty() }
+        val figuresSide = endsSide(figures, 13f, text)
+        val dateSide = endsSide(date, 11f, text)
+        val gap = 5.dp.toPx()
+        if (text.height.toPx() < figuresSide + gap + 11.sp.toPx()) {
+            title(trip.title, text)
+            return
+        }
+        val showsDate = text.height.toPx() >= figuresSide + dateSide + 2 * gap + 17.sp.toPx()
+        if (showsDate) ends(date, text, text.top.toPx() + 1.dp.toPx(), dateSide)
+        ends(figures, text, text.bottom.toPx() - figuresSide - 1.dp.toPx(), figuresSide)
+        val titleTop = text.top + if (showsDate) (dateSide + gap).toDp() else 0.dp
+        title(trip.title, DpRect(text.left, titleTop, text.right, text.bottom - (figuresSide + gap).toDp()))
     }
 
     private fun pixelStyle(size: Int) = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = size.sp, lineHeight = (size * 1.15f).sp, fontFeatureSettings = "\"kern\" 0")
 
-    /** The [texts] in pixel letters that are small enough to be next to each other in the [area]. */
-    private fun line(texts: List<String>, size: Int, area: DpRect) = (size downTo 9)
-        .map { fontSize -> texts.map { measure(it.uppercase(Locale.ROOT), pixelStyle(fontSize)) } }
-        .let { sizes -> sizes.firstOrNull { line -> line.sumOf { it.size.width } + 10.dp.toPx() * (line.size - 1) <= area.width.toPx() } ?: sizes.last() }
+    /** The height of at most [size] in which the [texts] are next to each other in the [area]. */
+    private fun endsSide(texts: List<List<String>>, size: Float, area: DpRect) =
+        minOf(size.sp.toPx(), area.width.toPx() / ((texts.sumOf(::steps) + 1f).toFloat() * SEGMENT_STEP))
 
-    private fun ends(texts: List<TextLayoutResult>, area: DpRect, y: Float) {
-        texts.firstOrNull()?.let { drawText(it, Ink, Offset(area.left.toPx(), y)) }
-        texts.drop(1).lastOrNull()?.let { drawText(it, Ink, Offset(area.right.toPx() - it.size.width, y)) }
+    /** How many cells the [letters] take. Dots and colons have narrow ones, unless they are in that of a letter. */
+    private fun steps(letters: List<String>): Double = letters.sumOf { if (it.isMark()) MARK_STEP else 1.0 }
+
+    private fun String.isMark() = this == "." || this == ":"
+
+    /** The first of the [texts] at the left end of a row of cells, and the last one at its right end. */
+    private fun ends(texts: List<List<String>>, area: DpRect, y: Float, side: Float) {
+        val first = texts.firstOrNull().orEmpty()
+        val last = texts.drop(1).lastOrNull().orEmpty()
+        val step = side * SEGMENT_STEP
+        val free = area.width.toPx() / step - steps(first) - steps(last)
+        segments(first + List(free.toInt().coerceAtLeast(0)) { "" }, Offset(area.left.toPx(), y), side, 0, SMALL_LINE)
+        segments(last, Offset(area.right.toPx() - (steps(last) * step).toFloat(), y), side, 0, SMALL_LINE)
     }
 
-    /** In segments, on two lines if one would make them small. Pixel letters are for what segments cannot show, and for very long names. */
+    /** As many [cells] as fit on each line, broken between words where that is possible. */
+    private fun wrapped(cells: List<String>, count: Int): List<List<String>> {
+        val lines = mutableListOf<List<String>>()
+        var rest = cells
+        while (rest.size > count) {
+            val end = (count downTo 1).firstOrNull { rest[it].isEmpty() }
+            lines += rest.take(end ?: count)
+            rest = rest.drop(if (end == null) count else end + 1)
+        }
+        return lines.plusElement(rest)
+    }
+
+    /** In segments, on several lines if one would make them small. Pixel letters are only for scripts that segments cannot show. */
     private fun title(title: String, area: DpRect) {
-        val text = title.uppercase(Locale.ROOT).replace('→', '>')
+        val text = title.uppercase(Locale.ROOT)
         val room = area.width.toPx()
         val height = area.height.toPx()
         val middle = area.top.toPx() + height / 2
@@ -179,34 +203,53 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
                 lines.forEachIndexed { index, line -> segments(line, Offset(area.left.toPx(), top + index * side * SEGMENT_LINE_STEP), side, (room / (side * SEGMENT_STEP)).toInt()) }
                 return
             }
+            // Very long names are smaller, and in the end cut off.
+            fun lineCount(side: Float) = (1 + (height - side) / (side * SEGMENT_LINE_STEP)).toInt().coerceAtLeast(1)
+            fun lines(side: Float) = wrapped(cells, (room / (side * SEGMENT_STEP)).toInt())
+            val small = generateSequence(12f) { it - 0.5f }.takeWhile { it >= 9f }.map { it.sp.toPx() }
+            val fitting = small.firstOrNull { lines(it).size <= lineCount(it) } ?: 9.sp.toPx()
+            val shown = lines(fitting).take(lineCount(fitting))
+            val top = middle - fitting * (1 + (shown.size - 1) * SEGMENT_LINE_STEP) / 2
+            shown.forEachIndexed { index, line -> segments(line, Offset(area.left.toPx(), top + index * fitting * SEGMENT_LINE_STEP), fitting, (room / (fitting * SEGMENT_STEP)).toInt()) }
+            return
         }
         val shown = shrunk(text, listOf(17 to 1, 15 to 1, 14 to 2, 12 to 2, 11 to 2).map { (size, lines) -> pixelStyle(size) to lines }, room, height)
         drawText(shown, Ink, Offset(area.left.toPx(), middle - shown.size.height / 2f))
     }
 
-    /** The segments of each letter in the [text], or null if they cannot show it. A dot is in the same cell as the letter before it. */
-    private fun segmentCells(text: String): List<String>? {
-        val spelled = text.replace("Ä", "AE").replace("Ö", "OE").replace("Ü", "UE").replace(',', '.').replace('–', '-').replace('’', '\'').replace('&', '+')
+    /** The segments of each letter in the [text], or null if they cannot show most of it. A dot is in the same cell as the letter before it, unless [marksApart]. */
+    private fun segmentCells(text: String, marksApart: Boolean = false): List<String>? {
+        val spelled = text.uppercase(Locale.ROOT).replace('→', '>').replace("Ä", "AE").replace("Ö", "OE").replace("Ü", "UE").replace(',', '.').replace('–', '-').replace('’', '\'').replace('&', '+').replace('Ø', 'O').replace('Ł', 'L').replace("Æ", "AE").replace("Œ", "OE")
         val plain = Normalizer.normalize(spelled, Normalizer.Form.NFD).filter { it.category != CharCategory.NON_SPACING_MARK }.trim()
         val cells = mutableListOf<String>()
+        if (plain.count { it !in Segments } * 2 > plain.length) return null
         plain.forEach { letter ->
-            if (letter == '.' && cells.lastOrNull()?.endsWith('.') == false) cells += cells.removeAt(cells.lastIndex) + "." else cells += Segments[letter] ?: return null
+            val isMark = letter == '.' || letter == ':'
+            if (isMark && !marksApart && cells.lastOrNull()?.lastOrNull()?.isLetter() == true) cells += cells.removeAt(cells.lastIndex) + letter else cells += Segments[letter].orEmpty()
         }
         return cells.takeIf { it.isNotEmpty() }
     }
 
     /** The [letters] in this [height], each in 14 segments. The segments that are off can still be seen a little, in all [cells]. */
-    private fun segments(letters: List<String>, at: Offset, height: Float, cells: Int) {
+    private fun segments(letters: List<String>, at: Offset, height: Float, cells: Int, thickness: Float = 0.09f) {
         val width = height * 0.47f
-        val line = height * 0.09f
+        val line = height * thickness
+        var x = at.x + height * 0.05f
         for (index in 0 until maxOf(cells, letters.size)) {
             val on = letters.getOrNull(index).orEmpty()
-            val left = at.x + index * height * SEGMENT_STEP + height * 0.05f
+            val left = x
+            x += height * SEGMENT_STEP * if (on.isMark()) MARK_STEP.toFloat() else 1f
             // They lean a little to the right.
             fun point(x: Float, y: Float) = Offset(left + x + (0.5f - y / height) * height * 0.09f, at.y + y)
+            if (on.isMark()) {
+                val heights = if (on == ":") listOf(0.28f, 0.64f) else listOf(0.93f)
+                heights.forEach { drawRect(Ink, point(height * 0.03f, height * it), Size(line * 1.3f, line * 1.3f)) }
+                continue
+            }
             segmentLines(width, height, line).forEach { (name, ends) ->
                 drawLine(Ink, point(ends[0], ends[1]), point(ends[2], ends[3]), line, alpha = if (name in on) 1f else 0.055f)
             }
+            if (':' in on) listOf(0.3f, 0.7f).forEach { drawRect(Ink, point(width + line * 0.9f, height * it - line * 0.6f), Size(line * 1.2f, line * 1.2f)) }
             if ('.' in on) drawRect(Ink, point(width + line * 0.7f, height - line * 0.9f), Size(line * 1.4f, line * 1.4f))
         }
     }
@@ -282,6 +325,12 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
         /** From one line to the next, as a share of the height of the letters. */
         const val SEGMENT_LINE_STEP = 1.35f
 
+        /** The width of the cell of a dot or a colon, as a share of that of a letter. */
+        const val MARK_STEP = 0.45
+
+        /** How thick the segments of small letters are, as a share of their height. */
+        const val SMALL_LINE = 0.11f
+
         val Ink = Color(0xFF1C0E04)
         val Pixel = 2.8.dp
 
@@ -291,9 +340,9 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
             'H' to "bcefgG", 'I' to "adil", 'J' to "bcde", 'K' to "efgjm", 'L' to "def", 'M' to "bcefhj", 'N' to "bcefhm",
             'O' to "abcdef", 'P' to "abefgG", 'Q' to "abcdefm", 'R' to "abefgGm", 'S' to "acdfgG", 'T' to "ail", 'U' to "bcdef",
             'V' to "efkj", 'W' to "bcefkm", 'X' to "hjkm", 'Y' to "hjl", 'Z' to "adjk",
-            '0' to "abcdefjk", '1' to "bcj", '2' to "abdegG", '3' to "abcdG", '4' to "bcfgG", '5' to "acdfgG", '6' to "acdefgG",
+            '0' to "abcdef", '1' to "bcj", '2' to "abdegG", '3' to "abcdG", '4' to "bcfgG", '5' to "acdfgG", '6' to "acdefgG",
             '7' to "abc", '8' to "abcdefgG", '9' to "abcdfgG",
-            '>' to "hk", '-' to "gG", '/' to "jk", '+' to "gGil", '\'' to "i", '(' to "jm", ')' to "hk", '.' to ".", ' ' to "",
+            '>' to "hk", '-' to "gG", '/' to "jk", '+' to "gGil", '\'' to "i", '(' to "jm", ')' to "hk", '.' to ".", ':' to ":", ' ' to "",
         )
     }
 }
