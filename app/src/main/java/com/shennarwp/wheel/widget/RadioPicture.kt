@@ -25,6 +25,7 @@ import com.shennarwp.wheel.ui.theme.DisplayFont
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -158,34 +159,55 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
         texts.drop(1).lastOrNull()?.let { drawText(it, Ink, Offset(area.right.toPx() - it.size.width, y)) }
     }
 
-    /** In segments if they can show it in one line, and otherwise in pixel letters. */
+    /** In segments, on two lines if one would make them small. Pixel letters are for what segments cannot show, and for very long names. */
     private fun title(title: String, area: DpRect) {
         val text = title.uppercase(Locale.ROOT).replace('→', '>')
         val room = area.width.toPx()
         val height = area.height.toPx()
         val middle = area.top.toPx() + height / 2
-        val side = minOf(20.5.sp.toPx(), room / (text.length * SEGMENT_STEP), height - 4.dp.toPx())
-        if (side >= 16.sp.toPx() && text.all { it in Segments }) {
-            segments(text, Offset(area.left.toPx(), middle - side / 2), side, (room / (side * SEGMENT_STEP)).toInt())
-            return
+        val cells = segmentCells(text)
+        if (cells != null) {
+            fun side(lines: List<List<String>>) = minOf(20.5.sp.toPx(), room / (lines.maxOf { it.size } * SEGMENT_STEP), (height - 4.dp.toPx()) / (1 + (lines.size - 1) * SEGMENT_LINE_STEP))
+            val oneLine = listOf(cells)
+            val breaks = cells.indices.filter { cells[it].isEmpty() }.map { listOf(cells.take(it), cells.drop(it + 1)) }
+            // Best before the arrow, unless that makes the letters small.
+            val twoLines = breaks.firstOrNull { it[1].firstOrNull() == Segments['>'] && side(it) >= 14.sp.toPx() } ?: breaks.minByOrNull { lines -> lines.maxOf { it.size } }
+            val lines = if (twoLines == null || side(oneLine) >= 16.sp.toPx() || side(oneLine) >= side(twoLines)) oneLine else twoLines
+            val side = side(lines)
+            if (side >= 10.sp.toPx()) {
+                val top = middle - side * (1 + (lines.size - 1) * SEGMENT_LINE_STEP) / 2
+                lines.forEachIndexed { index, line -> segments(line, Offset(area.left.toPx(), top + index * side * SEGMENT_LINE_STEP), side, (room / (side * SEGMENT_STEP)).toInt()) }
+                return
+            }
         }
         val shown = shrunk(text, listOf(17 to 1, 15 to 1, 14 to 2, 12 to 2, 11 to 2).map { (size, lines) -> pixelStyle(size) to lines }, room, height)
         drawText(shown, Ink, Offset(area.left.toPx(), middle - shown.size.height / 2f))
     }
 
-    /** The [text] in letters of 14 segments and this [height]. The segments that are off can still be seen a little, in all [cells]. */
-    private fun segments(text: String, at: Offset, height: Float, cells: Int) {
+    /** The segments of each letter in the [text], or null if they cannot show it. A dot is in the same cell as the letter before it. */
+    private fun segmentCells(text: String): List<String>? {
+        val spelled = text.replace("Ä", "AE").replace("Ö", "OE").replace("Ü", "UE").replace(',', '.').replace('–', '-').replace('’', '\'').replace('&', '+')
+        val plain = Normalizer.normalize(spelled, Normalizer.Form.NFD).filter { it.category != CharCategory.NON_SPACING_MARK }.trim()
+        val cells = mutableListOf<String>()
+        plain.forEach { letter ->
+            if (letter == '.' && cells.lastOrNull()?.endsWith('.') == false) cells += cells.removeAt(cells.lastIndex) + "." else cells += Segments[letter] ?: return null
+        }
+        return cells.takeIf { it.isNotEmpty() }
+    }
+
+    /** The [letters] in this [height], each in 14 segments. The segments that are off can still be seen a little, in all [cells]. */
+    private fun segments(letters: List<String>, at: Offset, height: Float, cells: Int) {
         val width = height * 0.47f
         val line = height * 0.09f
-        for (index in 0 until maxOf(cells, text.length)) {
-            val on = text.getOrNull(index)?.let(Segments::getValue).orEmpty()
+        for (index in 0 until maxOf(cells, letters.size)) {
+            val on = letters.getOrNull(index).orEmpty()
             val left = at.x + index * height * SEGMENT_STEP + height * 0.05f
             // They lean a little to the right.
             fun point(x: Float, y: Float) = Offset(left + x + (0.5f - y / height) * height * 0.09f, at.y + y)
             segmentLines(width, height, line).forEach { (name, ends) ->
                 drawLine(Ink, point(ends[0], ends[1]), point(ends[2], ends[3]), line, alpha = if (name in on) 1f else 0.055f)
             }
-            if ('.' in on) drawRect(Ink, point(width / 2 - line * 0.7f, height - line), Size(line * 1.4f, line * 1.4f))
+            if ('.' in on) drawRect(Ink, point(width + line * 0.7f, height - line * 0.9f), Size(line * 1.4f, line * 1.4f))
         }
     }
 
@@ -257,6 +279,9 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
         /** From one letter to the next, as a share of their height. */
         const val SEGMENT_STEP = 0.7f
 
+        /** From one line to the next, as a share of the height of the letters. */
+        const val SEGMENT_LINE_STEP = 1.35f
+
         val Ink = Color(0xFF1C0E04)
         val Pixel = 2.8.dp
 
@@ -268,7 +293,7 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
             'V' to "efkj", 'W' to "bcefkm", 'X' to "hjkm", 'Y' to "hjl", 'Z' to "adjk",
             '0' to "abcdefjk", '1' to "bcj", '2' to "abdegG", '3' to "abcdG", '4' to "bcfgG", '5' to "acdfgG", '6' to "acdefgG",
             '7' to "abc", '8' to "abcdefgG", '9' to "abcdfgG",
-            '>' to "hk", '-' to "gG", '/' to "jk", '+' to "gGil", '\'' to "i", '.' to ".", ' ' to "",
+            '>' to "hk", '-' to "gG", '/' to "jk", '+' to "gGil", '\'' to "i", '(' to "jm", ')' to "hk", '.' to ".", ' ' to "",
         )
     }
 }
