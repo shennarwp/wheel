@@ -193,6 +193,20 @@ private const val GREEN_MAP_STYLE = """[
 {"featureType":"water","elementType":"geometry","stylers":[{"color":"#22394b"}]}
 ]"""
 
+private const val BLACK_MAP_STYLE = """[
+{"elementType":"geometry","stylers":[{"color":"#15191d"}]},
+{"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+{"elementType":"labels.text.fill","stylers":[{"color":"#a5abb3"}]},
+{"elementType":"labels.text.stroke","stylers":[{"color":"#0b0d0f"}]},
+{"featureType":"poi","stylers":[{"visibility":"off"}]},
+{"featureType":"poi.park","elementType":"geometry","stylers":[{"visibility":"on"},{"color":"#16241c"}]},
+{"featureType":"transit","stylers":[{"visibility":"off"}]},
+{"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#3a4149"}]},
+{"featureType":"road","elementType":"geometry","stylers":[{"color":"#2a3138"}]},
+{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#3d4650"}]},
+{"featureType":"water","elementType":"geometry","stylers":[{"color":"#17324a"}]}
+]"""
+
 private val hiddenControls = MapUiSettings(
     compassEnabled = false,
     mapToolbarEnabled = false,
@@ -221,6 +235,7 @@ private fun mapStyle(): String = when (ClusterStyle.design) {
     ClusterDesign.W220 -> SCREEN_MAP_STYLE
     ClusterDesign.LIGHT_BLUE -> LIGHT_MAP_STYLE
     ClusterDesign.DARK_GREEN -> GREEN_MAP_STYLE
+    ClusterDesign.ONE_UI_DARK -> BLACK_MAP_STYLE
 }
 
 /** The map for a picture, which cannot be zoomed: with the names of towns and clearer roads. */
@@ -317,7 +332,9 @@ private fun StartMarker(position: LatLng, onClick: (() -> Unit)? = null) {
         title = "Start",
         onClick = markerClick(onClick),
     ) {
-        if (ClusterStyle.isModern) {
+        if (ClusterStyle.isOneUi) {
+            RouteEnd(OneUiColors.Teal)
+        } else if (ClusterStyle.isModern) {
             Box(Modifier.size(18.dp).background(WheelColors.Accent, CircleShape).border(2.5.dp, WheelColors.Background, CircleShape))
         } else {
             val ring = if (ClusterStyle.isW220) Color.White else WheelColors.Ink
@@ -454,11 +471,13 @@ internal fun RouteMap(
             StartMarker(start, onClick)
             MarkerComposable(
                 state = rememberUpdatedMarkerState(end),
-                anchor = Offset(0.5f, if (ClusterStyle.isModern) 1f else 0.5f),
+                anchor = Offset(0.5f, if (ClusterStyle.isModern && !ClusterStyle.isOneUi) 1f else 0.5f),
                 title = "End",
                 onClick = markerClick(onClick),
             ) {
-                if (ClusterStyle.isModern) {
+                if (ClusterStyle.isOneUi) {
+                    RouteEnd(OneUiColors.Red)
+                } else if (ClusterStyle.isModern) {
                     Canvas(Modifier.size(26.dp, 34.dp)) { drawPin(Offset(size.width / 2f, size.height - 1.dp.toPx()), 1.05f) }
                 } else if (ClusterStyle.isW220) {
                     Box(Modifier.size(18.dp).background(WheelColors.Route, CircleShape).border(3.dp, Color.White, CircleShape))
@@ -651,7 +670,7 @@ private fun WeatherMarker(weather: MapWeather, below: Boolean, onClick: (() -> U
 internal fun speedPinColor(): Color = when (ClusterStyle.design) {
     ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W220 -> WheelColors.Accent
     ClusterDesign.W206 -> WheelColors.Green
-    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> ModernColors.Second
+    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> ModernColors.Second
 }
 
 /** A pin that carries a speed. The picture of a trip draws the same one. */
@@ -1102,6 +1121,10 @@ internal fun FuelMap(centre: GeoPoint, position: GeoPoint?, radiusKm: Int, offer
 /** A pin with the brand and the price. Its edge is green for the lowest price, and grey if the station is closed. */
 @Composable
 private fun PricePin(offer: FuelOffer) {
+    if (ClusterStyle.isOneUi) {
+        PricePill(offer)
+        return
+    }
     val color = when (offer.level) {
         PriceLevel.LOWEST -> WheelColors.Green
         PriceLevel.NORMAL -> WheelColors.WellBorder
@@ -1130,6 +1153,23 @@ private fun PricePin(offer: FuelOffer) {
 }
 
 private val PinShape = RoundedCornerShape(10.dp)
+
+/** The price alone, in blue where it is the lowest. */
+@Composable
+private fun PricePill(offer: FuelOffer) {
+    val isLowest = offer.level == PriceLevel.LOWEST
+    val face = if (isLowest) ModernColors.Filled else OneUiColors.Floating
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            String.format(Locale.ROOT, "%.3f", offer.price.perLiter),
+            Modifier.background(face, CircleShape).border(1.dp, if (isLowest) face else WheelColors.WellBorder, CircleShape).padding(horizontal = 11.dp, vertical = 5.dp),
+            style = WheelType.Caption.copy(fontWeight = FontWeight.Bold, textDecoration = if (offer.level == null) TextDecoration.LineThrough else null),
+            color = if (offer.level == null) WheelColors.Muted else Color.White,
+            maxLines = 1,
+        )
+        PinTip(if (isLowest) face else WheelColors.WellBorder)
+    }
+}
 
 @Composable
 internal fun PositionDot() {

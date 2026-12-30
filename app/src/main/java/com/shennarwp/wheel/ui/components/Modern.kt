@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -79,20 +81,24 @@ import kotlin.math.roundToInt
 
 // Cards and rows
 
-internal val CardShape = RoundedCornerShape(20.dp)
+internal val CardShape get() = if (ClusterStyle.isOneUi) OneUiCardShape else ModernCardShape
+
+private val ModernCardShape = RoundedCornerShape(20.dp)
+private val OneUiCardShape = RoundedCornerShape(26.dp)
 
 internal fun Modifier.card(shape: Shape = CardShape): Modifier = this
     .clip(shape)
     .background(WheelColors.Panel)
-    .border(1.dp, WheelColors.PanelBorder, shape)
+    // It would cover the lines between the rows of a list.
+    .then(if (ClusterStyle.isOneUi) Modifier else Modifier.border(1.dp, WheelColors.PanelBorder, shape))
 
-private val RowPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)
+private val RowPadding get() = if (ClusterStyle.isOneUi) PaddingValues(horizontal = 24.dp, vertical = 6.dp) else PaddingValues(horizontal = 14.dp, vertical = 2.dp)
 
 /** Puts rows on a card in the modern designs. The others leave them on the page. */
 @Composable
 fun Group(modifier: Modifier = Modifier, padding: PaddingValues = RowPadding, content: @Composable () -> Unit) {
     if (ClusterStyle.isModern) {
-        Column(modifier.fillMaxWidth().card().padding(padding)) { content() }
+        Column(modifier.fillMaxWidth().wideCard().padding(padding)) { content() }
     } else {
         content()
     }
@@ -109,13 +115,18 @@ fun Section(title: String, titleModifier: Modifier = Modifier, titleOnCard: Bool
     } else if (!ClusterStyle.isModern) {
         SectionTitle(title, titleModifier)
         content()
+    } else if (titleOnCard && ClusterStyle.isOneUi) {
+        Column(Modifier.padding(top = 12.dp).fillMaxWidth().wideCard().padding(horizontal = 24.dp, vertical = 18.dp)) {
+            SectionTitle(title, Modifier.padding(bottom = 10.dp))
+            content()
+        }
     } else if (titleOnCard) {
         Column(Modifier.padding(top = 10.dp).fillMaxWidth().card().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp)) {
             SectionTitle(title, Modifier.padding(bottom = 6.dp))
             content()
         }
     } else {
-        SectionTitle(title, titleModifier)
+        SectionTitle(title, if (ClusterStyle.isOneUi) titleModifier.padding(start = 4.dp) else titleModifier)
         Group(Modifier.padding(top = 6.dp), content = content)
     }
 }
@@ -123,6 +134,12 @@ fun Section(title: String, titleModifier: Modifier = Modifier, titleOnCard: Bool
 /** The symbol at the start of a row. */
 @Composable
 internal fun IconSquare(icon: ImageVector) {
+    if (ClusterStyle.isOneUi) {
+        Box(Modifier.size(36.dp).background(OneUiColors.square(icon), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, Modifier.size(20.dp), Color.White)
+        }
+        return
+    }
     Box(Modifier.size(40.dp).background(ModernColors.Tonal, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, Modifier.size(22.dp), WheelColors.Accent)
     }
@@ -130,14 +147,16 @@ internal fun IconSquare(icon: ImageVector) {
 
 /** Large figures side by side on a tonal panel, each below its label. */
 @Composable
-internal fun TonalStrip(vararg figures: Pair<String, String>, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).background(ModernColors.TonalPanel, CardShape).padding(vertical = 12.dp)) {
+internal fun TonalStrip(vararg figures: Pair<String, String>, modifier: Modifier = Modifier, isOnCard: Boolean = false) {
+    val oneUi = ClusterStyle.isOneUi
+    val face = if (oneUi && isOnCard) Modifier else if (oneUi) Modifier.wideCard() else Modifier.background(ModernColors.TonalPanel, CardShape)
+    Row(modifier.fillMaxWidth().then(face).padding(vertical = if (oneUi && !isOnCard) 16.dp else if (oneUi) 4.dp else 12.dp).height(IntrinsicSize.Min)) {
         figures.forEachIndexed { index, (label, value) ->
             if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(ModernColors.TonalTrack))
-            val padding = if (figures.size > 2) PaddingValues(start = 10.dp, end = 2.dp) else PaddingValues(start = 18.dp, end = 6.dp)
+            val padding = if (oneUi) PaddingValues(start = if (index > 0) 16.dp else if (isOnCard) 0.dp else 24.dp, end = 4.dp) else if (figures.size > 2) PaddingValues(start = 10.dp, end = 2.dp) else PaddingValues(start = 18.dp, end = 6.dp)
             Column(Modifier.weight(1f).padding(padding).semantics(mergeDescendants = true) {}) {
                 Caption(label)
-                Text(value, style = WheelType.Figure, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (oneUi) withSmallUnits(value) else AnnotatedString(value), style = WheelType.Figure, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -145,6 +164,10 @@ internal fun TonalStrip(vararg figures: Pair<String, String>, modifier: Modifier
 
 @Composable
 internal fun ModernSwitch(checked: Boolean) {
+    if (ClusterStyle.isOneUi) {
+        OneUiSwitch(checked)
+        return
+    }
     Switch(
         checked = checked,
         onCheckedChange = null,
@@ -218,6 +241,10 @@ internal fun <T> MenuRow(label: String, options: List<T>, selected: T, text: (T)
 /** The options side by side in one pill, with the selected one filled. */
 @Composable
 internal fun <T> PillSelector(options: List<Pair<T, String>>, selected: Set<T>, role: Role, onSelect: (T) -> Unit, modifier: Modifier, height: Dp) {
+    if (ClusterStyle.isOneUi) {
+        OneUiSelector(options, selected, role, onSelect, modifier, minOf(height, 44.dp))
+        return
+    }
     Row(modifier.background(ModernColors.Tonal, CircleShape).padding(4.dp).selectableGroup()) {
         options.forEach { (value, label) ->
             val isSelected = value in selected
@@ -243,13 +270,38 @@ internal fun <T> PillSelector(options: List<Pair<T, String>>, selected: Set<T>, 
     }
 }
 
+/** The options as pills of their own, with the selected one in white. */
+@Composable
+private fun <T> OneUiSelector(options: List<Pair<T, String>>, selected: Set<T>, role: Role, onSelect: (T) -> Unit, modifier: Modifier, height: Dp) {
+    Row(modifier.selectableGroup(), Arrangement.spacedBy(8.dp)) {
+        options.forEach { (value, label) ->
+            val isSelected = value in selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(height)
+                    .clip(CircleShape)
+                    .background(if (isSelected) WheelColors.Ink else WheelColors.Well)
+                    .selectable(isSelected, role = role) { onSelect(value) }
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = WheelType.RowBold, color = if (isSelected) Color.Black else WheelColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
 @Composable
 internal fun PillTab(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val ink = if (selected) WheelColors.Accent else WheelColors.Ink
+    val oneUi = ClusterStyle.isOneUi
+    // Five names side by side have no room for the largest text sizes of the phone.
+    val tooLarge = (LocalDensity.current.fontScale / 1.15f).coerceAtLeast(1f)
+    val ink = if (oneUi) { if (selected) WheelColors.Ink else WheelColors.Muted } else if (selected) WheelColors.Accent else WheelColors.Ink
     Column(
         modifier
             .clip(CardShape)
-            .background(if (selected) ModernColors.Tonal else Color.Transparent)
+            .background(if (selected && !oneUi) ModernColors.Tonal else Color.Transparent)
             .selectable(selected, role = Role.Tab, onClick = onClick),
         Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
         Alignment.CenterHorizontally,
@@ -257,7 +309,7 @@ internal fun PillTab(label: String, icon: ImageVector, selected: Boolean, onClic
         Icon(icon, contentDescription = null, Modifier.size(25.dp), ink)
         Text(
             label,
-            style = WheelType.Caption.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+            style = if (oneUi) WheelType.Lamp.copy(fontSize = WheelType.Lamp.fontSize / tooLarge, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) else WheelType.Caption.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
             color = ink,
             maxLines = 1,
         )
@@ -267,16 +319,16 @@ internal fun PillTab(label: String, icon: ImageVector, selected: Boolean, onClic
 // Dials
 
 /** Zero stands at this angle and the end of the scale at its mirror image. */
-private const val SCALE_START = -126f
+internal const val SCALE_START = -126f
 
 private fun scaleAngle(value: Double, end: Double): Float =
     (SCALE_START - 2 * SCALE_START * (value / end).coerceIn(0.0, 1.0)).toFloat()
 
 private const val SPEED_END = 240.0
 
-private fun speedAngle(kmh: Double) = scaleAngle(kmh, SPEED_END)
+internal fun openDialAngle(kmh: Double) = scaleAngle(kmh, SPEED_END)
 
-private fun InstrumentScope.arc(c: Float, radius: Float, width: Float, from: Float, to: Float, color: Color) {
+internal fun InstrumentScope.arc(c: Float, radius: Float, width: Float, from: Float, to: Float, color: Color) {
     if (to - from < 0.5f) return
     draw.drawArc(
         color,
@@ -289,33 +341,54 @@ private fun InstrumentScope.arc(c: Float, radius: Float, width: Float, from: Flo
     )
 }
 
-/** An open dial with [c] as its centre and half of its width: a ring that arcs are drawn on, with a scale inside. */
-private class OpenDial(private val scope: InstrumentScope, private val c: Float) {
+/** An open dial with [c] as its centre and half of its width: a ring that arcs are drawn on, with a scale inside. In the One UI design, the ring consists of ticks that light up. */
+internal class OpenDial(private val scope: InstrumentScope, private val c: Float) {
     private val ringWidth = c * 0.072f
     private val ringRadius = c - ringWidth / 2f - c * 0.006f
 
-    fun ring() = scope.draw.drawCircle(
-        WheelColors.Track,
-        ringRadius * scope.unit,
-        Offset(c * scope.unit, c * scope.unit),
-        style = Stroke(ringWidth * scope.unit),
-    )
+    fun ring() {
+        if (ClusterStyle.isOneUi) {
+            ticksTo(-SCALE_START) { OneUiColors.Unlit }
+            return
+        }
+        scope.draw.drawCircle(WheelColors.Track, ringRadius * scope.unit, Offset(c * scope.unit, c * scope.unit), style = Stroke(ringWidth * scope.unit))
+    }
 
-    fun arcTo(angle: Float, color: Color) = scope.arc(c, ringRadius, ringWidth, SCALE_START, angle, color)
+    fun arcTo(angle: Float, color: Color) {
+        if (ClusterStyle.isOneUi) {
+            // The second of two values stays in the background.
+            ticksTo(angle) { if (color == WheelColors.Accent) OneUiColors.speed(it) else WheelColors.Muted }
+        } else {
+            scope.arc(c, ringRadius, ringWidth, SCALE_START, angle, color)
+        }
+    }
 
-    fun dot(angle: Float, color: Color) =
-        scope.draw.drawCircle(color, c * 0.0197f * scope.unit, scope.polar(c, c, ringRadius, angle))
+    private fun ticksTo(angle: Float, color: (part: Float) -> Color) {
+        val count = if (c > 100f) 80 else 48
+        for (tick in 0..count) {
+            val part = tick / count.toFloat()
+            val at = SCALE_START - 2 * SCALE_START * part
+            // The first one is lit only if there is something to show.
+            if (at > angle || (tick == 0 && angle <= SCALE_START)) return
+            scope.draw.drawLine(color(part), scope.polar(c, c, c * 0.985f, at), scope.polar(c, c, c * 0.885f, at), c * 0.017f * scope.unit, StrokeCap.Round)
+        }
+    }
+
+    fun dot(angle: Float, color: Color) {
+        if (!ClusterStyle.isOneUi) scope.draw.drawCircle(color, c * 0.0197f * scope.unit, scope.polar(c, c, ringRadius, angle))
+    }
 
     /** A bar across the ring, for the speed limit. */
     fun bar(angle: Float, color: Color) =
         scope.tick(c, c, ringRadius + ringWidth / 2f, ringWidth * 1.5f, angle, c * 0.028f, color)
 
     fun scale(steps: Int, majorEvery: Int, textSize: Float, numbersAt: Float, number: (Int) -> String?) {
+        val oneUi = ClusterStyle.isOneUi
         for (step in 0..steps) {
             val angle = SCALE_START - 2 * SCALE_START * step / steps
             val outer = c * 0.862f
             if (step % majorEvery == 0) {
-                scope.tick(c, c, outer, c * 0.067f, angle, 2.6f.coerceAtMost(c * 0.03f))
+                if (!oneUi) scope.tick(c, c, outer, c * 0.067f, angle, 2.6f.coerceAtMost(c * 0.03f))
                 val text = number(step) ?: continue
                 val centre = scope.polar(c, c, c * numbersAt, angle)
                 scope.label(
@@ -323,15 +396,18 @@ private class OpenDial(private val scope: InstrumentScope, private val c: Float)
                     centre.x / scope.unit,
                     centre.y / scope.unit + textSize * 0.36f,
                     textSize,
-                    weight = FontWeight.SemiBold,
+                    color = if (oneUi) WheelColors.Muted else scope.ink,
+                    weight = if (oneUi) FontWeight.Normal else FontWeight.SemiBold,
                 )
-            } else {
+            } else if (!oneUi) {
                 scope.tick(c, c, outer, c * 0.038f, angle, 1.3f, WheelColors.Muted.copy(alpha = 0.6f))
             }
         }
     }
 
     fun needle(angle: Float, color: Color, isMain: Boolean = true) {
+        // The lit ticks end where it would point.
+        if (ClusterStyle.isOneUi) return
         val centre = Offset(c * scope.unit, c * scope.unit)
         val base = c * (if (isMain) 0.04f else 0.028f) * scope.unit
         val tip = 1.2f * scope.unit
@@ -351,7 +427,7 @@ private class OpenDial(private val scope: InstrumentScope, private val c: Float)
 /** The speed on a large dial. The dots on its ring are the thresholds from Settings, the red bar is the speed limit. */
 @Composable
 internal fun ModernSpeedometer(speedKmh: Double, thresholdsKmh: List<Double>, limitKmh: Int?, modifier: Modifier = Modifier) {
-    val needle = rememberNeedle(speedAngle(speedKmh), SCALE_START, full = -SCALE_START)
+    val needle = rememberNeedle(openDialAngle(speedKmh), SCALE_START, full = -SCALE_START)
     val text = speedKmh.roundToInt().toString()
     val limit = limitKmh?.let { ". Speed limit $it km/h" }.orEmpty()
     val face = Still {
@@ -364,19 +440,19 @@ internal fun ModernSpeedometer(speedKmh: Double, thresholdsKmh: List<Double>, li
         with(OpenDial(this, 173f)) {
             arcTo(needle.value, WheelColors.Accent)
             thresholdsKmh.filter { it in 1.0..<SPEED_END }.forEach {
-                val angle = speedAngle(it)
+                val angle = openDialAngle(it)
                 dot(angle, if (angle < needle.value) WheelColors.Background else WheelColors.Muted)
             }
-            limitKmh?.let { bar(speedAngle(it.toDouble()), WheelColors.Red) }
+            limitKmh?.let { bar(openDialAngle(it.toDouble()), WheelColors.Red) }
             needle(needle.value, WheelColors.Accent)
         }
         label(text, 173f, 265f, 58f, weight = FontWeight.Bold)
         label("km/h", 173f, 289f, 17f, color = WheelColors.Muted, weight = FontWeight.SemiBold)
-        limitKmh?.let { limitSign(173f, 312f, 16f, it) }
+        limitKmh?.let { modernLimitSign(173f, 312f, 16f, it) }
     }
 }
 
-private fun InstrumentScope.limitSign(x: Float, y: Float, radius: Float, limitKmh: Int) {
+internal fun InstrumentScope.modernLimitSign(x: Float, y: Float, radius: Float, limitKmh: Int) {
     val centre = Offset(x * unit, y * unit)
     draw.drawCircle(Color.White, radius * unit, centre)
     draw.drawCircle(Color(0xFFC5221F), radius * 0.86f * unit, centre, style = Stroke(radius * 0.26f * unit))
@@ -387,12 +463,16 @@ private fun InstrumentScope.limitSign(x: Float, y: Float, radius: Float, limitKm
 
 @Composable
 internal fun ModernLimitSign(limitKmh: Int) =
-    Instrument(44f, "Speed limit $limitKmh km/h", Modifier.size(44.dp)) { limitSign(22f, 22f, 21f, limitKmh) }
+    Instrument(44f, "Speed limit $limitKmh km/h", Modifier.size(44.dp)) { modernLimitSign(22f, 22f, 21f, limitKmh) }
 
 /** The small dial beside the figures below the live map. */
 @Composable
 internal fun ModernCompactSpeedometer(speedKmh: Double, limitKmh: Int?, modifier: Modifier = Modifier) {
-    val needle = rememberNeedle(speedAngle(speedKmh), SCALE_START, full = -SCALE_START)
+    if (ClusterStyle.isOneUi) {
+        OneUiCompactSpeedometer(speedKmh, limitKmh, modifier)
+        return
+    }
+    val needle = rememberNeedle(openDialAngle(speedKmh), SCALE_START, full = -SCALE_START)
     val face = Still {
         with(OpenDial(this, 68f)) {
             ring()
@@ -402,7 +482,7 @@ internal fun ModernCompactSpeedometer(speedKmh: Double, limitKmh: Int?, modifier
     Instrument(136f, "Speedometer, ${speedKmh.roundToInt()} km/h", modifier, face = face) {
         with(OpenDial(this, 68f)) {
             arcTo(needle.value, WheelColors.Accent)
-            limitKmh?.let { bar(speedAngle(it.toDouble()), WheelColors.Red) }
+            limitKmh?.let { bar(openDialAngle(it.toDouble()), WheelColors.Red) }
             needle(needle.value, WheelColors.Accent)
         }
     }
@@ -418,8 +498,8 @@ internal fun ModernPeriodSpeeds(
     thresholdsKmh: List<Double>,
     modifier: Modifier,
 ) {
-    val average = rememberNeedle(speedAngle(averageKmh), SCALE_START)
-    val maximum = rememberNeedle(speedAngle(maximumKmh), SCALE_START)
+    val average = rememberNeedle(openDialAngle(averageKmh), SCALE_START)
+    val maximum = rememberNeedle(openDialAngle(maximumKmh), SCALE_START)
     val averageText = averageKmh.roundToInt().toString()
     val maximumText = maximumKmh.roundToInt().toString()
     Column(modifier, Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
@@ -427,6 +507,8 @@ internal fun ModernPeriodSpeeds(
             300f,
             "Average speed $averageText km/h, maximum speed $maximumText km/h",
             Modifier.widthIn(max = 320.dp).fillMaxWidth(0.86f),
+            // There is nothing in the gap of the scale.
+            aspectRatio = if (ClusterStyle.isOneUi) 300f / 254f else 1f,
             face = Still {
                 with(OpenDial(this, 150f)) {
                     ring()
@@ -437,11 +519,17 @@ internal fun ModernPeriodSpeeds(
             with(OpenDial(this, 150f)) {
                 arcTo(maximum.value, ModernColors.Second)
                 arcTo(average.value, WheelColors.Accent)
-                thresholdsKmh.filter { it in 1.0..<SPEED_END }.map(::speedAngle).filter { it > maximum.value }.forEach {
+                thresholdsKmh.filter { it in 1.0..<SPEED_END }.map(::openDialAngle).filter { it > maximum.value }.forEach {
                     dot(it, WheelColors.Muted)
                 }
                 needle(maximum.value, WheelColors.Muted, isMain = false)
                 needle(average.value, WheelColors.Accent)
+            }
+            if (ClusterStyle.isOneUi) {
+                label(averageText, 150f, 150f, 62f, weight = FontWeight.Bold)
+                label("km/h on average", 150f, 175f, 14f, color = WheelColors.Muted)
+                label("$maximumText maximum", 150f, 206f, 15f, weight = FontWeight.SemiBold)
+                return@Instrument
             }
             label(averageText, 116f, 210f, 30f, color = WheelColors.Accent, weight = FontWeight.Bold)
             label(maximumText, 184f, 210f, 30f, weight = FontWeight.Bold)
@@ -473,6 +561,10 @@ internal fun ModernTripSpeedDial(scale: Int, averageKmh: Double, maximumKmh: Dou
             arcTo(main.value, WheelColors.Accent)
             if (replayKmh == null) needle(maximum.value, WheelColors.Muted, isMain = false)
             needle(main.value, WheelColors.Accent)
+        }
+        if (ClusterStyle.isOneUi) {
+            label((replayKmh ?: averageKmh).roundToInt().toString(), 67f, 76f, 28f, weight = FontWeight.Bold)
+            label("km/h", 67f, 91f, 11f, color = WheelColors.Muted)
         }
     }
 }
@@ -583,6 +675,10 @@ internal fun RowScope.RingCard(fraction: Float, icon: ImageVector, value: String
 /** A bar filled up to [fraction]. */
 @Composable
 internal fun PillBar(fraction: Float, modifier: Modifier = Modifier) {
+    if (ClusterStyle.isOneUi) {
+        GradientBar(fraction, listOf(OneUiColors.LightBlue, OneUiColors.Blue), modifier)
+        return
+    }
     Canvas(modifier.height(12.dp)) {
         val radius = size.height / 2f
         val middle = size.height / 2f
@@ -596,7 +692,7 @@ internal fun PillBar(fraction: Float, modifier: Modifier = Modifier) {
 internal fun InstrumentScope.roundBar(center: Float, top: Float, bottom: Float, width: Float, color: Color) {
     val left = (center - width / 2f) * unit
     val right = (center + width / 2f) * unit
-    val radius = minOf(6f, width / 2f, bottom - top) * unit
+    val radius = minOf(if (ClusterStyle.isOneUi) 14f else 6f, width / 2f, bottom - top) * unit
     draw.drawPath(
         Path().apply {
             moveTo(left, bottom * unit)
@@ -613,6 +709,10 @@ internal fun InstrumentScope.roundBar(center: Float, top: Float, bottom: Float, 
 
 /** The slider of the replay: a thick track with a gap around its handle. */
 internal fun DrawScope.drawGapSlider(inset: Float, span: Float, fraction: Float) {
+    if (ClusterStyle.isOneUi) {
+        drawRoundSlider(inset, span, fraction)
+        return
+    }
     val y = size.height / 2f
     val x = inset + span * fraction
     val gap = 8.dp.toPx()

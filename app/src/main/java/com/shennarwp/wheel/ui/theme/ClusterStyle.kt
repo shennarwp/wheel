@@ -36,8 +36,11 @@ object ClusterStyle {
     val isW206: Boolean get() = design == ClusterDesign.W206
     val isW220: Boolean get() = design == ClusterDesign.W220
 
-    /** The flat designs with cards, which differ from each other only in their colours. */
-    val isModern: Boolean get() = design == ClusterDesign.LIGHT_BLUE || design == ClusterDesign.DARK_GREEN
+    /** The flat designs with cards. */
+    val isModern: Boolean get() = design == ClusterDesign.LIGHT_BLUE || design == ClusterDesign.DARK_GREEN || isOneUi
+
+    /** The modern design with cards from edge to edge on black, which has some pages of its own. */
+    val isOneUi: Boolean get() = design == ClusterDesign.ONE_UI_DARK
 
     /** True for dark text on a light page. */
     val isLight: Boolean get() = design == ClusterDesign.LIGHT_BLUE
@@ -51,6 +54,7 @@ internal class ByDesign<T>(
     private val w220: T,
     private val lightBlue: T,
     private val darkGreen: T = lightBlue,
+    private val oneUi: T = darkGreen,
 ) {
     operator fun getValue(owner: Any?, property: KProperty<*>): T = when (ClusterStyle.design) {
         ClusterDesign.W201 -> w201
@@ -59,5 +63,6 @@ internal class ByDesign<T>(
         ClusterDesign.W220 -> w220
         ClusterDesign.LIGHT_BLUE -> lightBlue
         ClusterDesign.DARK_GREEN -> darkGreen
+        ClusterDesign.ONE_UI_DARK -> oneUi
     }
 }

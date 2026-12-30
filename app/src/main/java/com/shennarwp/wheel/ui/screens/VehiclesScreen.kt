@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,12 +38,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,8 +60,11 @@ import com.shennarwp.wheel.core.model.ReminderStatus
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.photo.PhotoCrop
 import com.shennarwp.wheel.core.stats.FuelLog
+import com.shennarwp.wheel.core.stats.LOW_TANK
+import com.shennarwp.wheel.core.stats.YearSpending
 import com.shennarwp.wheel.core.stats.isUpToDate
 import com.shennarwp.wheel.core.stats.kmToNextFillUp
+import com.shennarwp.wheel.core.stats.tankLeft
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackKey
 import com.shennarwp.wheel.ui.components.Caption
@@ -73,8 +82,11 @@ import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.LocalKeysOnPicture
+import com.shennarwp.wheel.ui.components.MeterRow
 import com.shennarwp.wheel.ui.components.NumberPlate
 import com.shennarwp.wheel.ui.components.OdometerReadout
+import com.shennarwp.wheel.ui.components.OneUiColors
+import com.shennarwp.wheel.ui.components.OneUiFigure
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.SmallKey
@@ -91,11 +103,13 @@ import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
 import com.shennarwp.wheel.ui.components.wide
+import com.shennarwp.wheel.ui.components.wideCard
 import com.shennarwp.wheel.ui.components.woodConsole
 import com.shennarwp.wheel.ui.components.woodTrim
 import com.shennarwp.wheel.ui.formatConsumption
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDistance
+import com.shennarwp.wheel.ui.formatMoney
 import com.shennarwp.wheel.ui.formatShortDay
 import com.shennarwp.wheel.ui.formatVehicleName
 import com.shennarwp.wheel.ui.theme.ClusterStyle
@@ -238,7 +252,8 @@ private fun VehicleCard(
     val card = Modifier.clip(shape).background(WheelColors.Panel).border(1.dp, WheelColors.PanelBorder, shape)
     // In the W204 and W206 designs, photos span an upright phone.
     val inset = cardInset
-    Column(modifier.fillMaxWidth().then(if (carded) card else Modifier)) {
+    val face = if (ClusterStyle.isOneUi && !inColumns) Modifier.wideCard() else if (carded) card else Modifier
+    Column(modifier.fillMaxWidth().then(face)) {
         val openable = Modifier.clickable(role = Role.Button) { onOpen(vehicle.id) }
         val description = "Photo of ${formatVehicleName(vehicle)}"
         if (isLandscape() && !inColumns) {
@@ -273,11 +288,11 @@ private fun Modifier.photoFrame(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W204 -> chromeBar()
     ClusterDesign.W206 -> photoFade()
     ClusterDesign.W220 -> framedPicture()
-    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> this
+    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> this
 }
 
 /** The space inside of a vehicle's card. Designs without cards have none. */
-private val cardInset get() = if (ClusterStyle.isW201) 20.dp else if (ClusterStyle.isModern) 16.dp else 0.dp
+private val cardInset get() = if (ClusterStyle.isOneUi) 24.dp else if (ClusterStyle.isW201) 20.dp else if (ClusterStyle.isModern) 16.dp else 0.dp
 
 @Composable
 private fun VehicleFigures(summary: VehicleSummary, today: LocalDate, onReminders: () -> Unit, modifier: Modifier = Modifier) {
@@ -305,8 +320,9 @@ private fun VehicleFigures(summary: VehicleSummary, today: LocalDate, onReminder
                 "Odometer, km" to wholeKilometres(vehicle).toString(),
                 "Trips" to summary.tripCount.toString(),
                 modifier = Modifier.padding(top = 12.dp),
+                isOnCard = true,
             )
-            if (fuel.isNotEmpty()) TonalStrip(*fuel.toTypedArray(), modifier = Modifier.padding(top = 8.dp))
+            if (fuel.isNotEmpty()) TonalStrip(*fuel.toTypedArray(), modifier = Modifier.padding(top = 8.dp), isOnCard = true)
             return@Column
         }
         if (!ClusterStyle.isW201) {
@@ -391,6 +407,75 @@ private fun DueBadge(due: List<ReminderStatus>, onOpen: () -> Unit) {
 /** The photo at the top of a vehicle's page in the modern designs. */
 private val HeroClip = Modifier.clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
 
+/** Whether the vehicle needs anything, and how much is left of the tank, of the time to the next reminder and of the year's costs. */
+@Composable
+private fun VehicleStatus(summary: VehicleSummary, today: LocalDate, onReminders: () -> Unit, onFuelPrices: () -> Unit) {
+    val vehicle = summary.vehicle
+    val log = summary.fuelLog
+    val isRecent = log.isUpToDate(today)
+    val tank = if (isRecent) log.tankLeft(vehicle.odometerKm, vehicle.tankLiters) else null
+    val next = ReminderStatus.of(summary.reminders, today, vehicle.odometerKm).firstOrNull()
+    val spending = YearSpending.of(today.year, log.entries.map { it.fueling }, summary.costs)?.takeIf { it.fuel + it.other > 0.0 }
+    Column(Modifier.padding(top = 14.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp)) {
+        if (tank != null || next != null) {
+            val isLow = tank != null && tank <= LOW_TANK
+            val (title, color) = when {
+                next?.isReached == true -> "Overdue" to WheelColors.RedInk
+                next?.isDue == true -> "Due soon" to WheelColors.Warning
+                isLow -> "Fill up soon" to WheelColors.Warning
+                else -> "Good" to WheelColors.Green
+            }
+            val fillUp = if (isRecent) log.kmToNextFillUp(vehicle.odometerKm, vehicle.tankLiters) else null
+            val detail = when {
+                next?.isDue == true -> "${next.reminder.title}, ${timeLeft(next)}"
+                fillUp != null && inTens(fillUp) > 0 -> "Next fill-up in about ${inTens(fillUp)} km"
+                fillUp != null -> "Time for a fill-up"
+                else -> "No reminder is due"
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .wideCard()
+                    .drawBehind {
+                        val glow = Brush.radialGradient(listOf(color.copy(alpha = 0.32f), Color.Transparent), Offset(size.width / 2, size.height * 1.1f), size.width * 0.5f)
+                        drawRect(glow)
+                    }
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                Arrangement.spacedBy(4.dp),
+                Alignment.CenterHorizontally,
+            ) {
+                Text(title, style = OneUiFigure, color = color)
+                Text(detail, style = WheelType.Caption, color = WheelColors.Muted, textAlign = TextAlign.Center)
+                // Only what helps with the status. Without anything to do, there is no key.
+                val key = if (next?.isDue == true) "Reminders" to onReminders else if (isLow) "Fuel prices" to onFuelPrices else null
+                key?.let { (label, onClick) -> LabelKey(label, onClick, Modifier.padding(top = 8.dp).widthIn(min = 160.dp), height = 44.dp) }
+            }
+        }
+        if (tank == null && next == null && spending == null) return@Column
+        Column(Modifier.fillMaxWidth().wideCard().padding(horizontal = 24.dp, vertical = 4.dp)) {
+            if (tank != null) {
+                val left = vehicle.tankLiters?.let { "about ${(it * tank).roundToInt()} of ${tankText(it)} l" }.orEmpty()
+                val colors = if (tank <= LOW_TANK) listOf(OneUiColors.Red, OneUiColors.Amber) else listOf(OneUiColors.LightGreen, OneUiColors.Teal)
+                MeterRow(WheelIcons.Fuel, "Tank", "${(tank * 100).roundToInt()}% left", left, tank.toFloat(), colors, divider = next != null || spending != null)
+            }
+            if (next != null) {
+                val colors = when {
+                    next.isReached -> listOf(OneUiColors.Red, OneUiColors.Red)
+                    next.isDue -> listOf(OneUiColors.Amber, OneUiColors.Amber)
+                    else -> listOf(OneUiColors.LightBlue, OneUiColors.Blue)
+                }
+                MeterRow(WheelIcons.Bell, next.reminder.title, timeLeft(next).replaceFirstChar { it.uppercase() }, "", next.progress.toFloat().takeIf { it > 0f }, colors, divider = spending != null)
+            }
+            if (spending != null) {
+                val all = spending.fuel + spending.other
+                val fuel = "${formatMoney(spending.fuel, spending.currency, decimals = 0)} for fuel"
+                val colors = listOf(OneUiColors.Teal, OneUiColors.LightBlue)
+                MeterRow(WheelIcons.Receipt, "Costs this year", formatMoney(all, spending.currency, decimals = 0), fuel, (spending.fuel / all).toFloat(), colors, divider = false)
+            }
+        }
+    }
+}
+
 @Composable
 private fun ModernOdometer(km: Long, modifier: Modifier) {
     Row(
@@ -434,6 +519,7 @@ fun VehicleScreen(
     onCosts: () -> Unit,
     onReminders: () -> Unit,
     onStats: () -> Unit,
+    onFuelPrices: () -> Unit,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -480,6 +566,7 @@ fun VehicleScreen(
         onCosts = onCosts,
         onReminders = onReminders,
         onStats = onStats,
+        onFuelPrices = onFuelPrices,
     )
 }
 
@@ -500,6 +587,7 @@ internal fun VehicleContent(
     onCosts: () -> Unit = {},
     onReminders: () -> Unit = {},
     onStats: () -> Unit = {},
+    onFuelPrices: () -> Unit = {},
 ) {
     val isViewer = LocalIsViewer.current
     val vehicle = summary.vehicle
@@ -527,10 +615,14 @@ internal fun VehicleContent(
     }
     val details = @Composable {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-            Text(formatVehicleName(vehicle), style = WheelType.TripTitle)
-            makeAndYear(vehicle).takeIf { it.isNotEmpty() }?.let { Caption(it) }
+            Column(Modifier.padding(start = if (ClusterStyle.isOneUi) 4.dp else 0.dp)) {
+                Text(formatVehicleName(vehicle), style = WheelType.TripTitle)
+                makeAndYear(vehicle).takeIf { it.isNotEmpty() }?.let { Caption(it) }
+            }
             message?.let { Caption(it, Modifier.padding(top = 8.dp), WheelColors.RedInk) }
-            if (ClusterStyle.isModern) {
+            if (ClusterStyle.isOneUi) {
+                VehicleStatus(summary, rememberToday(), onReminders, onFuelPrices)
+            } else if (ClusterStyle.isModern) {
                 ModernOdometer(wholeKilometres(vehicle), Modifier.padding(top = 14.dp, bottom = 12.dp))
             } else if (!ClusterStyle.isW201) {
                 Odometer(summary, Modifier.padding(top = 14.dp, bottom = 10.dp))
@@ -542,6 +634,7 @@ internal fun VehicleContent(
                 ValueRow("Logged with Wheel", formatDistance(summary.meters))
             }
             Group {
+                if (ClusterStyle.isOneUi) ValueRow("Odometer", "${wholeKilometres(vehicle)} km")
                 if (ClusterStyle.isModern) ValueRow("Logged with Wheel", formatDistance(summary.meters))
                 if (vehicle.plate.isBlank()) {
                     ValueRow("Plate", "Not set")

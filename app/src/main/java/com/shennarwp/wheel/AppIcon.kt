@@ -43,6 +43,7 @@ internal object AppIcon {
             ClusterDesign.W220 -> "IconW220"
             ClusterDesign.LIGHT_BLUE -> "IconLightBlue"
             ClusterDesign.DARK_GREEN -> "IconDarkGreen"
+            ClusterDesign.ONE_UI_DARK -> "IconOneUi"
         },
     )
 }

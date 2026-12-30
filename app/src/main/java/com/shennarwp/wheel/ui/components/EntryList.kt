@@ -67,6 +67,7 @@ internal fun EntryRow(
 ) {
     val openable = if (onlyEdits && LocalIsViewer.current) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
     val face = when {
+        ClusterStyle.isOneUi -> modifier.background(WheelColors.Panel).bottomDivider(divider, start = 24.dp, end = 24.dp).then(openable).padding(horizontal = 24.dp)
         ClusterStyle.isModern -> modifier.card(EntryCard).then(openable).padding(horizontal = 14.dp)
         ClusterStyle.isW220 ->
             modifier.background(ScreenColors.Row).bottomDivider(divider).then(openable).padding(horizontal = 12.dp)

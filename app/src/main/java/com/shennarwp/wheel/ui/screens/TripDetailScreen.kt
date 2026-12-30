@@ -68,7 +68,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -82,7 +84,6 @@ import com.shennarwp.wheel.core.geo.Sun
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.NamedPlace
-import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
@@ -99,6 +100,8 @@ import com.shennarwp.wheel.ui.MapPicture
 import com.shennarwp.wheel.ui.PICTURE_MAP_SIDE
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.BackKey
+import com.shennarwp.wheel.ui.components.BarPart
+import com.shennarwp.wheel.ui.components.BigFigure
 import com.shennarwp.wheel.ui.components.CancelAndSaveKeys
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.CardShape
@@ -121,12 +124,15 @@ import com.shennarwp.wheel.ui.components.MapCamera
 import com.shennarwp.wheel.ui.components.MapSpace
 import com.shennarwp.wheel.ui.components.MapSpeedometer
 import com.shennarwp.wheel.ui.components.MapWeather
+import com.shennarwp.wheel.ui.components.MapWithSheet
+import com.shennarwp.wheel.ui.components.OneUiColors
 import com.shennarwp.wheel.ui.components.ReplayBar
 import com.shennarwp.wheel.ui.components.ReplayFrame
 import com.shennarwp.wheel.ui.components.ReplayRuler
 import com.shennarwp.wheel.ui.components.RouteMap
 import com.shennarwp.wheel.ui.components.RouteSpeeds
 import com.shennarwp.wheel.ui.components.Section
+import com.shennarwp.wheel.ui.components.SegmentBar
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SideAction
 import com.shennarwp.wheel.ui.components.SmallKey
@@ -140,24 +146,30 @@ import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.WheelTextField
 import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.blackPanel
+import com.shennarwp.wheel.ui.components.bucketLabel
 import com.shennarwp.wheel.ui.components.buildReplayTimeline
 import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.elevationChartSeries
+import com.shennarwp.wheel.ui.components.floating
+import com.shennarwp.wheel.ui.components.hasWideCards
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.isSidewaysPhone
 import com.shennarwp.wheel.ui.components.mutedInk
 import com.shennarwp.wheel.ui.components.onSurface
+import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
 import com.shennarwp.wheel.ui.components.replayFrameAt
 import com.shennarwp.wheel.ui.components.speedChartSeries
 import com.shennarwp.wheel.ui.components.wide
+import com.shennarwp.wheel.ui.components.wideCard
 import com.shennarwp.wheel.ui.formatCountry
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
 import com.shennarwp.wheel.ui.formatGpxFileName
+import com.shennarwp.wheel.ui.formatHours
 import com.shennarwp.wheel.ui.formatLiters
 import com.shennarwp.wheel.ui.formatMoney
 import com.shennarwp.wheel.ui.formatShare
@@ -469,6 +481,7 @@ internal fun TripDetailContent(
                 onSeek = { replaySeconds = it },
                 onRate = { replayRate = it },
                 inRow = floatsPanels && mapExpanded,
+                speedKmh = { frame()?.speedKmh },
             )
         }
     }
@@ -485,7 +498,12 @@ internal fun TripDetailContent(
         }
     }
 
-    val speedPanel = @Composable { SpeedPanel(stats) { frame()?.speedKmh } }
+    val speedPanel = @Composable {
+        if (ClusterStyle.isOneUi) TripSummary(stats)
+        SpeedPanel(stats) { frame()?.speedKmh }
+    }
+    // Upright, the replay of the One UI design is on the whole screen.
+    val replaysOnMap = ClusterStyle.isOneUi && !holdsMap && totalReplaySeconds > 0.0
 
     WheelPage(
         modifier = keepsOn,
@@ -497,6 +515,16 @@ internal fun TripDetailContent(
             null
         },
         coversHero = titleHidden,
+        footer = if (!replaysOnMap) null else {
+            {
+                val replay = {
+                    if (replaySeconds >= totalReplaySeconds) replaySeconds = 0.0
+                    playing = true
+                    mapExpanded = true
+                }
+                LabelKey("Replay", replay, Modifier.fillMaxWidth(), WheelIcons.Play)
+            }
+        },
         second = {
             if (replayBeside) {
                 Box(if (ClusterStyle.isW220) Modifier.padding(top = 14.dp).wide().fillMaxWidth().bezel() else Modifier) { replayControls() }
@@ -506,12 +534,13 @@ internal fun TripDetailContent(
                 if (trip.notes.isNotBlank()) Text(trip.notes, Modifier.padding(top = 12.dp))
             }
             Section("Speed, km/h", Modifier.padding(top = 12.dp, bottom = 4.dp), titleOnCard = true) {
-                TimeChart(speedSeries, "Speed over trip time", fixedMinY = 0.0, cursorX = { frame()?.realSeconds })
+                if (ClusterStyle.isOneUi) Caption("Maximum ${formatSpeed(stats.maxSpeedKmh)}, average ${formatSpeed(stats.avgSpeedKmh)}", Modifier.padding(bottom = 8.dp))
+                TimeChart(speedSeries, "Speed over trip time", fixedMinY = 0.0, average = stats.avgSpeedKmh.takeIf { ClusterStyle.isOneUi }, cursorX = { frame()?.realSeconds })
             }
             Section("Elevation, m", Modifier.padding(top = 16.dp, bottom = 4.dp), titleOnCard = true) {
                 TimeChart(elevationSeries, "Elevation over trip time", cursorX = { frame()?.realSeconds })
             }
-            Section("Time by speed, km/h", Modifier.padding(top = 16.dp), titleOnCard = true) {
+            if (!ClusterStyle.isOneUi) Section("Time by speed, km/h", Modifier.padding(top = 16.dp), titleOnCard = true) {
                 SpeedBuckets(stats.timeInSpeedBuckets, Modifier.padding(top = 4.dp))
             }
             stats.drive?.standingSeconds?.let { standing ->
@@ -555,8 +584,8 @@ internal fun TripDetailContent(
     ) {
         if (!holdsMap) {
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                titleAndDate(Modifier.weight(1f))
-                DistanceDrums(stats.distanceMeters, digits = 4, size = DrumSize.Medium)
+                titleAndDate(Modifier.weight(1f).padding(start = if (ClusterStyle.isOneUi) 4.dp else 0.dp))
+                if (!ClusterStyle.isOneUi) DistanceDrums(stats.distanceMeters, digits = 4, size = DrumSize.Medium)
             }
         }
         if (trip.notes.isNotBlank() && !holdsMap) Text(trip.notes, Modifier.padding(top = 8.dp))
@@ -578,15 +607,16 @@ internal fun TripDetailContent(
                 Modifier
                     .then(if (holdsMap) Modifier.weight(1f) else Modifier)
                     .padding(top = 12.dp)
+                    .then(if (hasWideCards()) Modifier.overMargins() else Modifier)
                     .fillMaxWidth()
-                    .then(if (holdsMap) Modifier else Modifier.height(if (isLarge) 420.dp else 188.dp))
+                    .then(if (holdsMap) Modifier else Modifier.height(if (isLarge) 420.dp else if (ClusterStyle.isOneUi) 210.dp else 188.dp))
                     .clip(mapShape)
                     .border(1.dp, WheelColors.Divider, mapShape),
                 PaddingValues(),
                 null,
             )
         }
-        if (!ClusterStyle.isW220 && !replayBeside) replayControls()
+        if (!ClusterStyle.isW220 && !replayBeside && !replaysOnMap) replayControls()
         if (!holdsMap) speedPanel()
     }
 
@@ -611,7 +641,8 @@ internal fun TripDetailContent(
             val expandedMap = @Composable { modifier: Modifier ->
                 Box(modifier.then(keepsOn)) {
                     map(Modifier.matchParentSize(), PaddingValues(), expandedMapKeys())
-                    if (hasReplay) {
+                    // Upright, the speed is beside the time in the One UI design.
+                    if (hasReplay && (!ClusterStyle.isOneUi || isLarge || holdsMap)) {
                         ReplayingSpeedometer(
                             frame,
                             Modifier
@@ -747,10 +778,28 @@ private fun SharedPicture(trip: Trip, onShare: (Bitmap) -> Unit) {
     }
 }
 
+/** The distance and the time, and how much of it was at which speed. */
+@Composable
+private fun TripSummary(stats: TripStats) {
+    Column(Modifier.padding(top = 12.dp).fillMaxWidth().wideCard().padding(horizontal = 24.dp, vertical = 18.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            BigFigure("Distance", formatDistance(stats.distanceMeters))
+            BigFigure("Time", formatHours(stats.durationSeconds), alignment = Alignment.End)
+        }
+        val histogram = stats.timeInSpeedBuckets
+        val last = histogram.seconds.lastIndex.coerceAtLeast(1)
+        val parts = histogram.seconds.mapIndexed { index, seconds ->
+            BarPart("${bucketLabel(histogram.thresholdsKmh, index)} km/h", seconds, formatDuration(seconds), OneUiColors.speed(index / last.toFloat()))
+        }
+        SegmentBar(parts.filter { it.amount > 0.0 }, Modifier.padding(top = 14.dp))
+    }
+}
+
 /** The speeds of the trip on a dial, which follows a replay, and the most important figures beside it. */
 @Composable
 private fun SpeedPanel(stats: TripStats, replayKmh: () -> Double?) {
     val dialPanel = when {
+        ClusterStyle.isOneUi -> Modifier.padding(top = 12.dp).wideCard().padding(horizontal = 24.dp, vertical = 14.dp)
         ClusterStyle.isModern -> Modifier.padding(top = 12.dp).card().padding(horizontal = 14.dp, vertical = 10.dp)
         ClusterStyle.isW220 -> Modifier.padding(top = 14.dp).wide().blackPanel().padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)
         else -> Modifier.padding(top = 16.dp)
@@ -767,7 +816,7 @@ private fun SpeedPanel(stats: TripStats, replayKmh: () -> Double?) {
             ClusterDesign.W204 -> WheelColors.Ink to WheelColors.Accent
             ClusterDesign.W206 -> WheelColors.Yellow to WheelColors.Green
             ClusterDesign.W220 -> Color(0xFFEDE6DA) to WheelColors.Accent
-            ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> WheelColors.Accent to ModernColors.Second
+            ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> WheelColors.Accent to ModernColors.Second
         }
         // Speeds of three digits stay on one line at a width of 360 dp.
         val figuresWeight = when {
@@ -800,6 +849,11 @@ private fun ReplayingSpeedometer(frame: () -> ReplayFrame?, modifier: Modifier) 
 @Composable
 private fun ReplayTime(seconds: () -> Double, color: Color = mutedInk()) = Caption(formatDuration(seconds()), color = color)
 
+/** The speed at this moment of the replay, and how fast the replay is. */
+@Composable
+private fun ReplaySpeed(speedKmh: () -> Double?, rate: Int) =
+    Text(listOfNotNull(speedKmh()?.let(::formatSpeed), "$rate×").joinToString(" · "), style = WheelType.Caption.copy(fontWeight = FontWeight.Bold))
+
 private val LargeSpeedometer = 200.dp
 
 /**
@@ -817,6 +871,16 @@ internal fun ExpandedMap(
 ) {
     if (isLargeScreen()) {
         LargeExpandedMap(title, onBack, map, controls, trailing, startCorner)
+    } else if (ClusterStyle.isOneUi && !isLandscape()) {
+        MapWithSheet(corner = { BackKey(onBack) }, map = map) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f).semantics { heading() }, style = WheelType.ScreenTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    trailing?.invoke()
+                }
+                controls()
+            }
+        }
     } else if (isLandscape()) {
         Row(Modifier.fillMaxSize().pageBackground()) {
             map(Modifier.weight(1.5f).fillMaxHeight())
@@ -979,6 +1043,7 @@ private val ControlsWidth = 720.dp
 /** A panel over a map, which gets no touches from it. */
 @Composable
 private fun Modifier.mapPanel(): Modifier {
+    if (ClusterStyle.isOneUi) return floating().pointerInput(Unit) {}
     val shape = RoundedCornerShape(if (ClusterStyle.isModern) 24.dp else 16.dp)
     return clip(shape).pageBackground().border(1.dp, WheelColors.PanelBorder, shape).pointerInput(Unit) {}
 }
@@ -993,6 +1058,7 @@ private fun ReplayControls(
     onSeek: (Double) -> Unit,
     onRate: (Int) -> Unit,
     inRow: Boolean = false,
+    speedKmh: () -> Double? = { null },
 ) {
     val rates = listOf(1, 2, 4, 8, 16)
     val index = rates.indexOf(rate).coerceAtLeast(0)
@@ -1017,6 +1083,24 @@ private fun ReplayControls(
                 shape = if (ClusterStyle.isW206) CircleShape else KeyShape,
                 outlined = ClusterStyle.isW206,
             ) { Text("${rates[index]}×", Modifier.clearAndSetSemantics {}, style = WheelType.BodyBold, maxLines = 1) }
+        }
+        return
+    }
+    if (ClusterStyle.isOneUi) {
+        Column(Modifier.padding(top = 8.dp)) {
+            ReplayRuler(seconds, totalSeconds, onSeek)
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                ReplayTime(seconds)
+                ReplaySpeed(speedKmh, rates[index])
+                Caption(formatDuration(totalSeconds))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                IconKey(WheelIcons.Slower, "Slower", { onRate(rates[index - 1]) }, enabled = index > 0)
+                Key(onPlayPause, Modifier.size(60.dp), KeyTone.Primary, description = if (playing) "Pause replay" else "Play replay", shape = CircleShape) {
+                    Icon(if (playing) WheelIcons.Pause else WheelIcons.Play, contentDescription = null, Modifier.size(26.dp))
+                }
+                IconKey(WheelIcons.Faster, "Faster", { onRate(rates[index + 1]) }, enabled = index < rates.lastIndex)
+            }
         }
         return
     }

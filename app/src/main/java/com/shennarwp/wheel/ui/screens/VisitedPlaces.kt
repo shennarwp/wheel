@@ -27,12 +27,13 @@ import com.shennarwp.wheel.ui.components.FullScreenDialog
 import com.shennarwp.wheel.ui.components.KeptValues
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.OnScreen
-import com.shennarwp.wheel.ui.components.SectionTitle
+import com.shennarwp.wheel.ui.components.PageSection
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.VisitedMap
 import com.shennarwp.wheel.ui.components.WheelPopup
 import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.isSidewaysPhone
+import com.shennarwp.wheel.ui.components.pageInset
 import com.shennarwp.wheel.ui.components.screenGlass
 import com.shennarwp.wheel.ui.components.visitedFocus
 import com.shennarwp.wheel.ui.formatCount
@@ -125,12 +126,12 @@ internal fun VisitedPlacesSection(trips: List<Trip>, load: suspend (List<Trip>) 
         }
     }
     Column {
-        SectionTitle(TITLE, Modifier.padding(top = 18.dp))
+        PageSection(TITLE, Modifier.padding(top = 18.dp))
         val frame = mapFrame()
         Box(Modifier.onGloballyPositioned { if (!wasSeen && it.boundsInWindow().height > 0f) wasSeen = true }, Alignment.Center) {
             if (loaded == null) Box(frame) else VisitedMap(loaded.countries, loaded.towns, frame, onClick = { isExpanded = true })
         }
-        figures(Modifier.padding(top = 12.dp))
+        figures(Modifier.padding(top = 12.dp).pageInset())
     }
 }
 

@@ -44,6 +44,7 @@ import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.raised
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -70,6 +71,10 @@ internal fun ModernRecordingPage(
 ) {
     val speedKmh = if (hasGps) status.liveSpeedKmh else 0.0
     val landscape = isLandscape()
+    if (ClusterStyle.isOneUi) {
+        OneUiRecordingPage(status, setup, hasGps, speedKmh, distance, elapsed, limitKmh, message, showsMap, onToggleMap, onStart, onStop, onBack)
+        return
+    }
     val header = @Composable {
         Column {
             if (status.isRecording) {

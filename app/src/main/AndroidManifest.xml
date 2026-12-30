@@ -137,6 +137,21 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts_dark_green" />
         </activity-alias>
+        <activity-alias
+            android:name=".IconOneUi"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_one_ui"
+            android:roundIcon="@mipmap/ic_launcher_one_ui"
+            android:targetActivity=".WheelActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts_one_ui" />
+        </activity-alias>
 
         <service
             android:name=".recording.RecordingService"

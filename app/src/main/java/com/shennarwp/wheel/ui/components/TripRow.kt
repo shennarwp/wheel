@@ -47,6 +47,7 @@ import androidx.lifecycle.withResumed
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.ui.formatDistance
+import com.shennarwp.wheel.ui.formatHours
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
@@ -88,7 +89,7 @@ private fun Modifier.highlighted(tripId: String): Modifier {
         drawContent()
         // Rows without a card reach to the edges of their content, so the light goes a little beyond them.
         val beyond = if (ClusterStyle.isModern || ClusterStyle.isW220) 0f else 8.dp.toPx()
-        val radius = if (ClusterStyle.isModern) 18.dp else if (ClusterStyle.isW220) 0.dp else 10.dp
+        val radius = if (ClusterStyle.isOneUi) 0.dp else if (ClusterStyle.isModern) 18.dp else if (ClusterStyle.isW220) 0.dp else 10.dp
         drawRoundRect(
             WheelColors.Accent.copy(alpha = maxOf(0.24f * (highlight?.strength ?: 0f), if (isOpen) 0.16f else 0f)),
             Offset(-beyond, 0f),
@@ -116,6 +117,33 @@ fun TripRow(
 ) {
     val route by produceState(trip.segments, trip) {
         value = trip.segments.ifEmpty { runCatching { loadRoute(trip.id) }.getOrDefault(emptyList()) }
+    }
+    if (ClusterStyle.isOneUi) {
+        Row(
+            modifier
+                .highlighted(trip.id)
+                .fillMaxWidth()
+                .heightIn(min = 66.dp)
+                // Opaque, to hide the keys under a row that can be swiped.
+                .background(background ?: WheelColors.Panel)
+                .bottomDivider(divider, start = 80.dp, end = 24.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 24.dp),
+            Arrangement.spacedBy(if (hasNarrowColumns()) 10.dp else 16.dp),
+            Alignment.CenterVertically,
+        ) {
+            RouteThumbnail(route, trip.isStarred)
+            Column(Modifier.weight(1f).padding(vertical = 9.dp)) {
+                Text(tripTitle(trip), style = WheelType.Body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Caption(date)
+                if (note != null) RowNote(note)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(formatDistance(trip.stats?.distanceMeters ?: 0.0), style = WheelType.RowBold, maxLines = 1)
+                trip.stats?.let { Caption(formatHours(it.durationSeconds)) }
+            }
+        }
+        return
     }
     if (ClusterStyle.isModern) {
         Row(
@@ -229,7 +257,7 @@ private fun RouteThumbnail(route: List<TrackSegment>, isStarred: Boolean) {
     Box {
         RouteShape(route)
         if (isStarred) {
-            val inset = if (ClusterStyle.isW206) 0.dp else if (ClusterStyle.isModern) 5.dp else 3.dp
+            val inset = if (ClusterStyle.isW206 || ClusterStyle.isOneUi) 0.dp else if (ClusterStyle.isModern) 5.dp else 3.dp
             val color = if (ClusterStyle.isW220) ScreenColors.Gold else WheelColors.Accent
             Icon(WheelIcons.StarFilled, "Starred", Modifier.padding(inset).size(if (ClusterStyle.isModern) 15.dp else 13.dp), color)
         }
@@ -240,6 +268,14 @@ private fun RouteThumbnail(route: List<TrackSegment>, isStarred: Boolean) {
 @Composable
 private fun RouteShape(route: List<TrackSegment>) {
     val lines = remember(route) { thumbnailLines(route) }
+    if (ClusterStyle.isOneUi) {
+        Canvas(Modifier.size(40.dp).background(OneUiColors.RouteTile, RoundedCornerShape(15.dp))) {
+            // The lines are wider than they are high.
+            val reach = size.width - 17.dp.toPx()
+            drawRouteLines(lines, 2.2.dp.toPx()) { center + it * reach }
+        }
+        return
+    }
     if (ClusterStyle.isModern) {
         val hasRoute = lines.isNotEmpty() || route.any { it.points.isNotEmpty() }
         Canvas(Modifier.size(if (hasNarrowColumns()) 60.dp else 88.dp, 60.dp).clip(RoundedCornerShape(12.dp)).background(WheelColors.Tile)) {

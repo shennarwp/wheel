@@ -30,8 +30,8 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.PageSection
 import com.shennarwp.wheel.ui.components.Section
-import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.edgeToEdge
@@ -129,7 +129,7 @@ internal fun SyncContent(
     WheelPage(
         header = { BackHeader("Sync", onBack) },
         second = {
-            SectionTitle("How it works", Modifier.padding(top = 28.dp, bottom = 4.dp))
+            PageSection("How it works", Modifier.padding(top = 28.dp, bottom = 4.dp))
             Caption(
                 "The main phone records and saves everything in one file, “${SyncFile.NAME}”. An app such as Syncthing copies its folder " +
                     "to your other devices. Wheel loads the file there when you open it.",
@@ -137,7 +137,7 @@ internal fun SyncContent(
             Caption("The design and other settings stay as they are on each device.", Modifier.padding(top = 8.dp))
         },
     ) {
-        SectionTitle("This device", Modifier.padding(top = 18.dp, bottom = 10.dp))
+        PageSection("This device", Modifier.padding(top = 18.dp, bottom = 10.dp))
         SelectorKeys(
             listOf(SyncRole.OFF to "Off", SyncRole.MAIN to "Main phone", SyncRole.VIEWER to "Only view"),
             state.role,

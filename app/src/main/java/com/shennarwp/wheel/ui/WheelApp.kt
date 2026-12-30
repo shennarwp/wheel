@@ -433,6 +433,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                             onCosts = { navController.navigate(Routes.costs(vehicleId)) },
                             onReminders = { navController.navigate(Routes.reminders(vehicleId)) },
                             onStats = { navController.navigate(Routes.fuelStats(vehicleId)) },
+                            onFuelPrices = { navController.navigate(Routes.FUEL_PRICES) { launchSingleTop = true } },
                             onBack = { navController.popBackStack() },
                         )
                     }
@@ -594,7 +595,7 @@ private fun BottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
             Modifier.navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp).fillMaxWidth().selectableGroup(),
             Arrangement.spacedBy(4.dp),
         ) {
-            bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).height(64.dp)) }
+            bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).height(if (ClusterStyle.isOneUi) 54.dp else 64.dp)) }
         }
         return
     }
@@ -638,7 +639,7 @@ private fun TabRail(currentRoute: String?, onSelect: (String) -> Unit) {
                 when (ClusterStyle.design) {
                     ClusterDesign.W201 -> Modifier.well().padding(4.dp)
                     ClusterDesign.W204 -> Modifier.chromeBar()
-                    ClusterDesign.W206, ClusterDesign.W220, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> Modifier
+                    ClusterDesign.W206, ClusterDesign.W220, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> Modifier
                 },
             ),
         verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isW220) 7.dp else 3.dp),

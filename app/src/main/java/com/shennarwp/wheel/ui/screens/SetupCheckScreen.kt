@@ -34,8 +34,8 @@ import com.shennarwp.wheel.triggers.AutomationEvents
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.Group
+import com.shennarwp.wheel.ui.components.PageSection
 import com.shennarwp.wheel.ui.components.RowDivider
-import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.formatMoment
@@ -124,7 +124,7 @@ internal fun SetupCheckContent(
     WheelPage(
         header = { BackHeader("Setup check", onBack) },
         second = {
-            SectionTitle("Lately", Modifier.padding(top = 18.dp, bottom = 4.dp))
+            PageSection("Lately", Modifier.padding(top = 18.dp, bottom = 4.dp))
             if (events.isEmpty()) Caption("Connections, starts and stops appear here.")
             if (events.isNotEmpty()) {
                 Group {
@@ -139,7 +139,7 @@ internal fun SetupCheckContent(
             }
         },
     ) {
-        SectionTitle(setupSummary(checks), Modifier.padding(top = 18.dp, bottom = 4.dp))
+        PageSection(setupSummary(checks), Modifier.padding(top = 18.dp, bottom = 4.dp))
         Group {
             checks.entries.forEachIndexed { index, (item, isReady) ->
                 Row(

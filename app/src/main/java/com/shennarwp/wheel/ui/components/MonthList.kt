@@ -60,7 +60,7 @@ internal fun ColumnScope.MonthList(state: LazyGridState, isEmpty: Boolean, conte
             GridCells.Fixed(1),
             state = state,
             contentPadding = PaddingValues(bottom = if (ClusterStyle.isW220) 0.dp else 20.dp),
-            verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern && !ClusterStyle.isOneUi) 8.dp else 0.dp),
             content = content,
         )
     }
@@ -79,7 +79,9 @@ internal fun <T> LazyGridScope.monthRows(items: List<T>, columns: Int, keyOf: (T
     val lines = monthLines(items.size, columns)
     items(lines, key = { keyOf(items[it * columns]) }) { line ->
         val gap = if (ClusterStyle.isModern) 12.dp else if (ClusterStyle.isW220) 1.dp else 24.dp
-        Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(gap)) {
+        // In the One UI design, they share a card.
+        val card = if (ClusterStyle.isOneUi) Modifier.cardLine(line == 0, line == lines - 1) else Modifier
+        Row(card.height(IntrinsicSize.Min), Arrangement.spacedBy(gap)) {
             for (index in line * columns until (line + 1) * columns) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     val item = items.getOrNull(index) ?: return@Box
@@ -95,6 +97,13 @@ internal fun <T> LazyGridScope.monthRows(items: List<T>, columns: Int, keyOf: (T
 internal fun MonthHeading(month: String, summary: String) {
     if (ClusterStyle.isW220) {
         MonthBar(month, summary)
+        return
+    }
+    if (ClusterStyle.isOneUi) {
+        Row(Modifier.fillMaxWidth().then(rowBackground()).padding(start = 4.dp, end = 4.dp, top = 18.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp)) {
+            SectionTitle(month, Modifier.weight(1f).alignByBaseline())
+            Caption(summary, Modifier.alignByBaseline())
+        }
         return
     }
     val accent = WheelColors.Accent
@@ -134,7 +143,7 @@ internal fun SwipeKeys(noun: String, onEdit: () -> Unit, onDelete: () -> Unit, r
 
     @Composable
     fun BoxScope.UncoveredKey(label: String, icon: ImageVector, tone: KeyTone, alignment: Alignment, onClick: () -> Unit) {
-        KeyTray(Modifier.align(alignment)) {
+        KeyTray(Modifier.align(alignment).padding(horizontal = if (ClusterStyle.isOneUi) 11.dp else 0.dp)) {
             StackedKey(
                 label = label,
                 icon = icon,

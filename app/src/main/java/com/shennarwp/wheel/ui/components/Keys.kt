@@ -125,7 +125,7 @@ enum class KeyTone(private val w201Face: KeyFace) {
             ClusterDesign.W204 -> W204Face
             ClusterDesign.W206 -> if (this == Primary) W206PrimaryFace else W206Face
             ClusterDesign.W220 -> W220Face
-            ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> flatFace(
+            ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> flatFace(
                 when (this) {
                     Neutral -> ModernColors.Tonal
                     Primary -> ModernColors.Filled
@@ -136,7 +136,7 @@ enum class KeyTone(private val w201Face: KeyFace) {
 
     val content: Color
         get() = when (this) {
-            Neutral -> if (ClusterStyle.isModern) WheelColors.Accent else WheelColors.Ink
+            Neutral -> if (ClusterStyle.isModern && !ClusterStyle.isOneUi) WheelColors.Accent else WheelColors.Ink
             Primary -> when {
                 ClusterStyle.isW204 -> WheelColors.Accent
                 ClusterStyle.isW220 -> WheelColors.Warning
@@ -161,7 +161,7 @@ private val TrayShape: Shape by ByDesign(
 )
 
 /** The dark recess that keys sit in. A card in the modern designs. */
-fun Modifier.well(shape: Shape = TrayShape): Modifier = if (ClusterStyle.isModern) card(shape) else this
+fun Modifier.well(shape: Shape = TrayShape): Modifier = if (ClusterStyle.isOneUi) clip(shape).background(WheelColors.Well) else if (ClusterStyle.isModern) card(shape) else this
     .clip(shape)
     .background(WheelColors.Well)
     .drawBehind {
@@ -217,7 +217,7 @@ private fun Modifier.keyTray(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W201 -> well().padding(4.dp)
     ClusterDesign.W204 -> chromeBar()
     ClusterDesign.W206 -> glassBar()
-    ClusterDesign.W220, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> this
+    ClusterDesign.W220, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> this
 }
 
 /** A tray for keys above each other. The keys share its height. */
@@ -257,7 +257,7 @@ fun IconKeyTray(modifier: Modifier = Modifier, content: @Composable RowScope.() 
     if (ClusterStyle.isW201) {
         KeyTray(modifier, content)
     } else {
-        Row(modifier, Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 10.dp), content = content)
+        Row(modifier, Arrangement.spacedBy(if (ClusterStyle.isOneUi && !LocalKeysOnPicture.current) 0.dp else if (ClusterStyle.isModern) 8.dp else 10.dp), content = content)
     }
 }
 
@@ -396,7 +396,13 @@ fun IconKey(
     enabled: Boolean = true,
 ) {
     if (ClusterStyle.isModern) {
-        ModernIconKey(icon, description, onClick, modifier, if (LocalKeysOnPicture.current) WheelColors.Panel else tone.face.top, contentColor, enabled)
+        val face = when {
+            LocalKeysOnPicture.current -> if (ClusterStyle.isOneUi) OneUiColors.Floating else WheelColors.Panel
+            // Symbols without a face, unless they stand out.
+            ClusterStyle.isOneUi && tone == KeyTone.Neutral -> Color.Transparent
+            else -> tone.face.top
+        }
+        ModernIconKey(icon, description, onClick, modifier, face, contentColor, enabled)
         return
     }
     val frame = when (ClusterStyle.design) {
@@ -420,11 +426,11 @@ internal fun ModernIconKey(
     face: Color,
     contentColor: Color,
     enabled: Boolean = true,
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = if (ClusterStyle.isOneUi) CircleShape else RoundedCornerShape(16.dp),
 ) {
     Box(
         modifier
-            .size(48.dp)
+            .size(if (ClusterStyle.isOneUi && LocalKeysOnPicture.current) 44.dp else 48.dp)
             .clip(shape)
             .background(face)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)

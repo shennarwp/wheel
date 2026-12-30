@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.dp
+import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.ModernColors
 
 /** The lamps of the modern designs: symbols on round tinted spots. Those that are off are left out. [raised] is for lamps on a map. */
@@ -26,7 +27,8 @@ internal fun ModernLamps(
     val labels = remember { TellTaleLabels() }
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), arrangement) {
         tellTales.forEachIndexed { index, tellTale ->
-            val (ink, spot) = when (tellTale.light ?: return@forEachIndexed) {
+            val light = tellTale.light ?: return@forEachIndexed
+            val (ink, spot) = if (ClusterStyle.isOneUi && raised) mapLampColor(light) to OneUiColors.Floating else if (ClusterStyle.isOneUi) lampColors(light) else when (light) {
                 TellTaleLight.Red -> ModernColors.RedLamp
                 TellTaleLight.Amber -> ModernColors.YellowLamp
                 TellTaleLight.Green -> ModernColors.GreenLamp

@@ -62,6 +62,7 @@ private val W206Scene = Scene(R.drawable.car_w206, 0xFF040A17, 0xFF17499C, 0xFF8
 private val W220Scene = Scene(R.drawable.car_w220, 0xFF0B0B0C, 0xFF3A2417, 0xFFB8743C, 197.65f)
 private val LightBlueScene = Scene(R.drawable.car_light_blue, 0xFFDFEAFE, 0xFFDFEAFE, 0xFF86AFFB, 201.65f)
 private val DarkGreenScene = Scene(R.drawable.car_dark_green, 0xFF1E2223, 0xFF26352A, 0xFF50744B, 201.65f)
+private val OneUiScene = Scene(R.drawable.car_one_ui, 0xFF171717, 0xFF1C2740, 0xFF48484A, 201.65f)
 
 /** The whole car at any size, with the background filling the rest. It is not saved, so it always follows the design. */
 @Composable
@@ -73,6 +74,7 @@ fun DefaultVehiclePicture(modifier: Modifier = Modifier) {
         ClusterDesign.W220 -> W220Scene
         ClusterDesign.LIGHT_BLUE -> LightBlueScene
         ClusterDesign.DARK_GREEN -> DarkGreenScene
+        ClusterDesign.ONE_UI_DARK -> OneUiScene
     }
     Image(
         painterResource(scene.car),

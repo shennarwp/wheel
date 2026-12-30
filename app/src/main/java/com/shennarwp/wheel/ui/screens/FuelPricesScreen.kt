@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,12 +19,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,11 +48,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
@@ -70,6 +83,7 @@ import com.shennarwp.wheel.data.FoundStations
 import com.shennarwp.wheel.data.UsualFuel
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.BackHeader
+import com.shennarwp.wheel.ui.components.BackKey
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.EntryLine
 import com.shennarwp.wheel.ui.components.EntryRow
@@ -82,7 +96,10 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.LocalIsViewer
+import com.shennarwp.wheel.ui.components.MapWithSheet
 import com.shennarwp.wheel.ui.components.MonthList
+import com.shennarwp.wheel.ui.components.OneUiColors
+import com.shennarwp.wheel.ui.components.PillTab
 import com.shennarwp.wheel.ui.components.ScreenColors
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SmallKey
@@ -91,6 +108,7 @@ import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPopup
 import com.shennarwp.wheel.ui.components.WheelSheet
 import com.shennarwp.wheel.ui.components.WheelTextField
+import com.shennarwp.wheel.ui.components.bottomDivider
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.isLargeScreen
@@ -251,11 +269,15 @@ internal fun FuelPricesContent(
     }
     val grades = @Composable {
         SelectorKeys(
-            listOf(FuelGrade.SUPER_95 to "E5", FuelGrade.E10 to "E10", FuelGrade.DIESEL to "Diesel"),
+            Grades,
             state.grade,
             { onSearch(search.copy(grade = it)) },
             Modifier.edgeToEdge().fillMaxWidth(),
         )
+    }
+    val nextOrder = {
+        val orders = FuelOrder.entries.filter { it != FuelOrder.SAVING || canSave }
+        onSearch(search.copy(order = orders[(orders.indexOf(order) + 1) % orders.size]))
     }
     val sorting = @Composable {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
@@ -264,11 +286,28 @@ internal fun FuelPricesContent(
                 if (state.isLoading || state.found != null) Caption(if (state.isLoading) "Looking up prices…" else summary(state, offers, brand))
             }
             IconKeyTray { IconKey(WheelIcons.Refresh, "Look up the prices again", onRefresh, enabled = !state.isLoading) }
-            val orders = FuelOrder.entries.filter { it != FuelOrder.SAVING || canSave }
-            SmallKey(order.label, { onSearch(search.copy(order = orders[(orders.indexOf(order) + 1) % orders.size])) })
+            SmallKey(order.label, nextOrder)
         }
     }
-    Row(Modifier.fillMaxSize().then(rowBackground())) {
+    if (ClusterStyle.isOneUi && showsMap && !hasBoth) {
+        MapWithSheet(corner = { BackKey(onBack) }, map = { if (state.centre != null) map(it) }) {
+            StationsOnSheet(
+                state,
+                offers,
+                summary(state, offers, brand),
+                order,
+                detourOf,
+                nearest?.takeIf { use != null },
+                onOpen = { openId = it.station.id },
+                onRefresh = onRefresh,
+                onFilter = { showsFilter = true },
+                onGrade = { onSearch(search.copy(grade = it)) },
+                onOrder = nextOrder,
+                onList = { showsMap = false },
+                onAllowLocation = onAllowLocation,
+            )
+        }
+    } else Row(Modifier.fillMaxSize().then(rowBackground())) {
         Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
             Box(Modifier.padding(top = 8.dp, bottom = 10.dp)) { header() }
             grades()
@@ -295,6 +334,88 @@ internal fun FuelPricesContent(
         }
     }
     offers.firstOrNull { it.station.id == openId }?.let { StationSheet(it, state.centre, nearest, use, findWay, onNavigate, fuelUp, onDismiss = { openId = null }) }
+}
+
+private val Grades = listOf(FuelGrade.SUPER_95 to "E5", FuelGrade.E10 to "E10", FuelGrade.DIESEL to "Diesel")
+
+/** The stations below the map in the One UI design. The bar at the top hides them, which leaves more of the map. */
+@Composable
+private fun StationsOnSheet(
+    state: FuelPricesState,
+    offers: List<FuelOffer>,
+    summary: String,
+    order: FuelOrder,
+    detourOf: (FuelOffer) -> FuelDetour?,
+    nearest: FuelOffer?,
+    onOpen: (FuelOffer) -> Unit,
+    onRefresh: () -> Unit,
+    onFilter: () -> Unit,
+    onGrade: (FuelGrade) -> Unit,
+    onOrder: () -> Unit,
+    onList: () -> Unit,
+    onAllowLocation: () -> Unit,
+) {
+    var isOpen by rememberSaveable { mutableStateOf(true) }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button) { isOpen = !isOpen }
+            .semantics { contentDescription = if (isOpen) "Hide the stations" else "Show the stations" }
+            .padding(vertical = 12.dp),
+        Alignment.Center,
+    ) { Box(Modifier.size(36.dp, 4.dp).background(WheelColors.WellBorder, CircleShape)) }
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Fuel prices", Modifier.semantics { heading() }, style = WheelType.ScreenTitle)
+            if (state.isLoading || state.found != null) Caption(if (state.isLoading) "Looking up prices…" else summary)
+        }
+        IconKeyTray {
+            IconKey(WheelIcons.Refresh, "Look up the prices again", onRefresh, enabled = !state.isLoading)
+            IconKey(WheelIcons.Settings, "Place and filters", onFilter)
+        }
+    }
+    Box(Modifier.padding(horizontal = 20.dp)) { Status(state, offers, onAllowLocation) }
+    if (isOpen && offers.isNotEmpty()) {
+        val list = rememberLazyListState()
+        LaunchedEffect(offers) { list.scrollToItem(0) }
+        LazyColumn(
+            Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp).fillMaxWidth().heightIn(max = 216.dp).clip(RoundedCornerShape(24.dp)).background(OneUiColors.Inner),
+            list,
+        ) {
+            itemsIndexed(offers, key = { _, offer -> offer.station.id }) { index, offer ->
+                val saving = if (offer.station.id == nearest?.station?.id) "nearest" else detourOf(offer)?.label()?.replaceFirstChar { it.lowercase() }
+                SheetStation(offer, saving, divider = index < offers.lastIndex) { onOpen(offer) }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+        val grade = Grades.indexOfFirst { it.first == state.grade }
+        PillTab(Grades.getOrNull(grade)?.second ?: state.grade.label, WheelIcons.Fuel, true, { onGrade(Grades[(grade + 1) % Grades.size].first) }, Modifier.weight(1f).height(54.dp))
+        PillTab(order.label, WheelIcons.Chart, true, onOrder, Modifier.weight(1f).height(54.dp))
+        PillTab("List", WheelIcons.List, false, onList, Modifier.weight(1f).height(54.dp))
+    }
+}
+
+@Composable
+private fun SheetStation(offer: FuelOffer, saving: String?, divider: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .bottomDivider(divider, start = 66.dp, end = 16.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        Arrangement.spacedBy(14.dp),
+        Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(36.dp).background(OneUiColors.square(WheelIcons.Fuel), CircleShape), Alignment.Center) { Icon(WheelIcons.Fuel, contentDescription = null, Modifier.size(20.dp), Color.White) }
+        Column(Modifier.weight(1f)) {
+            Text(offer.station.title, style = WheelType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val state = if (offer.station.isOpen == false) "closed" else saving
+            Caption(listOfNotNull(formatDistance(offer.distanceMeters), state).joinToString(" · "))
+        }
+        PriceText(offer)
+    }
 }
 
 private val FuelOrder.label: String

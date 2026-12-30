@@ -162,7 +162,7 @@ private class WidgetPainter(
         ClusterDesign.W204 -> if (isKnob) knob(key) else chromeKey(key)
         ClusterDesign.W206 -> glassKey(key)
         ClusterDesign.W220 -> if (state.isActive) triangle(key) else raisedKey(key)
-        ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> {
+        ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> {
             inside(key) { drawRoundRect(KeyTone.Primary.face.top, cornerRadius = CornerRadius(size.height / 2f)) }
             label(key, KeyTone.Primary.content, KeyTone.Primary.content, ModernKeyText)
         }

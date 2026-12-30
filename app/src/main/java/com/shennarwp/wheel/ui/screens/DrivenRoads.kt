@@ -29,12 +29,13 @@ import com.shennarwp.wheel.ui.components.KeptValues
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.MonthChart
 import com.shennarwp.wheel.ui.components.NewRoadsLegend
+import com.shennarwp.wheel.ui.components.PageSection
 import com.shennarwp.wheel.ui.components.RoadsLegend
 import com.shennarwp.wheel.ui.components.RoadsMap
 import com.shennarwp.wheel.ui.components.Section
-import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.isSidewaysPhone
+import com.shennarwp.wheel.ui.components.pageInset
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatShare
 import java.time.YearMonth
@@ -106,12 +107,12 @@ internal fun DrivenRoadsSection(trips: List<Trip>, newRoads: List<List<GeoPoint>
         }
     }
     Column {
-        SectionTitle(TITLE, Modifier.padding(top = 18.dp))
+        PageSection(TITLE, Modifier.padding(top = 18.dp))
         val frame = mapFrame()
         Box(Modifier.onGloballyPositioned { if (!wasSeen && it.boundsInWindow().height > 0f) wasSeen = true }) {
             if (roads == null) Box(frame) else RoadsMap(roads.roads, driven?.focus.orEmpty(), frame, newRoads, onClick = { isExpanded = true })
         }
-        Box(Modifier.padding(top = 12.dp)) { figures() }
+        Box(Modifier.padding(top = 12.dp).pageInset()) { figures() }
     }
 }
 

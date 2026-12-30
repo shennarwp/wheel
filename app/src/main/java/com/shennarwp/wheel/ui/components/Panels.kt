@@ -113,7 +113,7 @@ fun Modifier.pageBackground(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W204 -> drawBehind { drawRect(W204Panel) }
     ClusterDesign.W206 -> nightBackground()
     ClusterDesign.W220 -> drawBehind { drawRect(W220Panel) }
-    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> background(WheelColors.Background)
+    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> background(WheelColors.Background)
 }
 
 internal val W220Panel = Brush.verticalGradient(
@@ -249,7 +249,7 @@ fun PageTitle(title: String, action: (@Composable () -> Unit)? = null) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = WheelType.PageTitle, modifier = Modifier.semantics { heading() })
+        Text(title, style = WheelType.PageTitle, modifier = Modifier.padding(start = if (ClusterStyle.isOneUi) 4.dp else 0.dp).semantics { heading() })
         action?.invoke()
     }
 }
@@ -259,8 +259,8 @@ fun BackKey(onBack: () -> Unit) {
     if (ClusterStyle.isModern) {
         // Without a face, the arrow lines up with the text below it.
         val onPicture = LocalKeysOnPicture.current
-        val face = if (onPicture) WheelColors.Panel else Color.Transparent
-        ModernIconKey(WheelIcons.Back, "Back", onBack, Modifier.offset(x = if (onPicture) 0.dp else (-12).dp), face, WheelColors.Ink)
+        val face = if (!onPicture) Color.Transparent else if (ClusterStyle.isOneUi) OneUiColors.Floating else WheelColors.Panel
+        ModernIconKey(if (ClusterStyle.isOneUi) WheelIcons.ChevronBack else WheelIcons.Back, "Back", onBack, Modifier.offset(x = if (onPicture) 0.dp else (-12).dp), face, WheelColors.Ink)
         return
     }
     IconKeyTray { IconKey(WheelIcons.Back, "Back", onBack, width = 48.dp) }
@@ -285,6 +285,13 @@ fun BackHeader(title: String, onBack: () -> Unit, style: TextStyle = WheelType.S
     }
 }
 
+/** A [SectionTitle] on the page itself, above what belongs to it. */
+@Composable
+internal fun PageSection(text: String, modifier: Modifier = Modifier) = SectionTitle(text, modifier.pageInset())
+
+/** What stands on the page itself starts where the text on the cards of the One UI design does. */
+internal fun Modifier.pageInset(): Modifier = if (ClusterStyle.isOneUi) padding(start = 4.dp) else this
+
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, style = WheelType.Section, modifier = modifier.semantics { heading() })
@@ -293,7 +300,8 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 /** Sections that belong together below a common [title]. Without any of them the title is not shown either. */
 @Composable
 internal fun Category(title: String, content: @Composable ColumnScope.() -> Unit) = Layout({
-    Text(title, Modifier.padding(top = 30.dp).semantics { heading() }, style = WheelType.PageTitle.copy(fontSize = 23.sp, lineHeight = 29.sp))
+    val margin = if (ClusterStyle.isOneUi) 4.dp else 0.dp
+    Text(title, Modifier.padding(start = margin, top = 30.dp).semantics { heading() }, style = WheelType.PageTitle.copy(fontSize = if (ClusterStyle.isOneUi) 20.sp else 23.sp, lineHeight = 29.sp))
     Column(content = content)
 }) { (heading, sections), constraints ->
     val below = sections.measure(constraints)
@@ -310,14 +318,17 @@ fun Caption(text: String, modifier: Modifier = Modifier, color: Color = mutedInk
 }
 
 @Composable
-internal fun Modifier.bottomDivider(show: Boolean): Modifier {
+internal fun Modifier.bottomDivider(show: Boolean, start: Dp = 0.dp, end: Dp = 0.dp): Modifier {
     if (!show) return this
     val onScreen = LocalOnScreen.current
     return drawBehind {
         val y = size.height - 0.5.dp.toPx()
-        drawLine(dividerBrush(onScreen), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+        drawLine(dividerBrush(onScreen), Offset(start.toPx(), y), Offset(size.width - end.toPx(), y), 1.dp.toPx())
     }
 }
+
+/** Where the line below a row with a symbol starts. */
+private val rowInset get() = if (ClusterStyle.isOneUi) 52.dp else 0.dp
 
 /** The colour of the lines between rows. In the W206 design they fade out towards both ends. */
 internal fun DrawScope.dividerBrush(onScreen: Boolean = false): Brush = when {
@@ -387,6 +398,7 @@ private fun RowScope.TitleAndSubtitle(title: String, subtitle: String, boldTitle
             title,
             style = when {
                 boldTitle -> WheelType.BodyBold.copy(fontWeight = FontWeight.Bold)
+                ClusterStyle.isOneUi -> WheelType.Body
                 ClusterStyle.isW206 -> WheelType.Body.copy(fontWeight = FontWeight.Medium)
                 ClusterStyle.isModern || ClusterStyle.isW220 -> WheelType.BodyBold
                 else -> WheelType.Body
@@ -411,9 +423,9 @@ fun LinkRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 62.dp)
-            .bottomDivider(divider)
+            .bottomDivider(divider, if (icon == null) 0.dp else rowInset)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 12.dp else 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isOneUi) 16.dp else if (ClusterStyle.isModern) 12.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null && ClusterStyle.isModern) IconSquare(icon)
@@ -437,9 +449,9 @@ fun SwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 62.dp)
-            .bottomDivider(divider)
+            .bottomDivider(divider, rowInset)
             .toggleable(checked, interaction, LocalIndication.current, role = Role.Switch, onValueChange = onCheckedChange),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isOneUi) 16.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (ClusterStyle.isModern) {
@@ -550,19 +562,20 @@ fun WheelSheet(title: String, onDismiss: () -> Unit, content: @Composable Column
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = if (ClusterStyle.isModern) SheetShape else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = if (ClusterStyle.isModern) WheelColors.Background else WheelColors.Panel,
+        // The One UI sheet floats, with some space around it.
+        containerColor = if (ClusterStyle.isOneUi) Color.Transparent else if (ClusterStyle.isModern) WheelColors.Background else WheelColors.Panel,
         contentColor = WheelColors.Ink,
         scrimColor = Color.Black.copy(alpha = if (ClusterStyle.isLight) 0.45f else 0.72f),
         dragHandle = null,
     ) {
         Column(
-            modifier = Modifier
+            modifier = (if (ClusterStyle.isOneUi) Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp).clip(CardShape).background(OneUiColors.Floating) else Modifier)
                 .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp),
         ) {
             Text(title, style = WheelType.ScreenTitle, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(16.dp))
-            content()
+            CompositionLocalProvider(LocalWideCards provides false) { content() }
         }
     }
 }
@@ -590,13 +603,13 @@ fun WheelPopup(title: String, onDismiss: () -> Unit, start: Dp? = null, content:
                     .padding(start = start ?: 20.dp, end = 20.dp, top = 72.dp, bottom = 20.dp)
                     .widthIn(max = 420.dp)
                     .clip(shape)
-                    .background(if (ClusterStyle.isModern) WheelColors.Background else WheelColors.Panel)
+                    .background(if (ClusterStyle.isOneUi) OneUiColors.Floating else if (ClusterStyle.isModern) WheelColors.Background else WheelColors.Panel)
                     .border(1.dp, if (ClusterStyle.isModern) WheelColors.PanelBorder else WheelColors.WellBorder, shape)
                     .pointerInput(Unit) { detectTapGestures {} }
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp),
             ) {
-                CompositionLocalProvider(LocalContentColor provides WheelColors.Ink) {
+                CompositionLocalProvider(LocalContentColor provides WheelColors.Ink, LocalWideCards provides false) {
                     Text(title, style = WheelType.ScreenTitle, modifier = Modifier.semantics { heading() })
                     Spacer(Modifier.height(16.dp))
                     content()
@@ -639,7 +652,7 @@ fun ConfirmDialog(
                 .widthIn(max = 480.dp)
                 .fillMaxWidth()
                 .clip(shape)
-                .background(WheelColors.Panel)
+                .background(if (ClusterStyle.isOneUi) OneUiColors.Floating else WheelColors.Panel)
                 .border(1.dp, border, shape)
                 .padding(20.dp),
         ) {
@@ -664,7 +677,7 @@ internal fun NoticeBar(text: String, action: String, icon: ImageVector, onAction
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(WheelColors.Panel)
+            .background(if (ClusterStyle.isOneUi) WheelColors.Well else WheelColors.Panel)
             .border(1.dp, border, shape)
             .padding(start = 18.dp, end = 10.dp)
             .padding(vertical = if (isLandscape()) 2.dp else 8.dp),

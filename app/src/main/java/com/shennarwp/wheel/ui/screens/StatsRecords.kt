@@ -1,5 +1,6 @@
 package com.shennarwp.wheel.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -29,6 +32,7 @@ import com.shennarwp.wheel.data.TripLookup
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.LinkLabel
 import com.shennarwp.wheel.ui.components.OnScreen
+import com.shennarwp.wheel.ui.components.OneUiColors
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.ValueRow
@@ -170,7 +174,11 @@ private fun PeriodSheet(
     WheelPopup(title, onDismiss) {
         Caption("${formatCount(period.trips.size, "trip")}, ${formatDistance(period.meters)}", Modifier.padding(bottom = 10.dp))
         val list = @Composable {
-            Column(verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 8.dp else 0.dp)) {
+            val oneUi = ClusterStyle.isOneUi
+            Column(
+                if (oneUi) Modifier.clip(RoundedCornerShape(24.dp)).background(OneUiColors.Inner) else Modifier,
+                Arrangement.spacedBy(if (ClusterStyle.isModern && !oneUi) 8.dp else 0.dp),
+            ) {
                 period.trips.forEachIndexed { index, trip ->
                     TripRow(
                         trip,

@@ -51,20 +51,24 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.MonthChart
+import com.shennarwp.wheel.ui.components.PageSection
 import com.shennarwp.wheel.ui.components.RoutesMap
 import com.shennarwp.wheel.ui.components.ScreenSection
 import com.shennarwp.wheel.ui.components.Section
-import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelPopup
 import com.shennarwp.wheel.ui.components.framedPicture
+import com.shennarwp.wheel.ui.components.hasWideCards
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.isSidewaysPhone
+import com.shennarwp.wheel.ui.components.overMargins
+import com.shennarwp.wheel.ui.components.pageInset
 import com.shennarwp.wheel.ui.components.produceKeptState
 import com.shennarwp.wheel.ui.components.wide
+import com.shennarwp.wheel.ui.components.wideCard
 import com.shennarwp.wheel.ui.formatConsumption
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatCountry
@@ -154,7 +158,7 @@ internal fun YearReviewContent(
     }
     var mapExpanded by rememberSaveable { mutableStateOf(false) }
     val figures = @Composable {
-        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).pageInset(), Arrangement.spacedBy(16.dp)) {
             LabeledFigure("Trips", review.trips.size.toString(), Modifier.weight(1f))
             LabeledFigure("Days driven", review.daysDriven.toString(), Modifier.weight(1f))
             LabeledFigure("Driving time", formatDuration(review.seconds), Modifier.weight(1f))
@@ -199,7 +203,7 @@ internal fun YearReviewContent(
             Arrangement.SpaceBetween,
             Alignment.CenterVertically,
         ) {
-            SectionTitle(review.year.toString())
+            PageSection(review.year.toString())
             DistanceDrums(review.meters, digits = 6, size = DrumSize.Medium)
         }
         figures()
@@ -237,8 +241,10 @@ internal fun YearReviewContent(
                     }
                     return@let
                 }
-                SectionTitle("Longest trip", Modifier.padding(top = 18.dp, bottom = if (ClusterStyle.isModern) 6.dp else 0.dp))
-                TripRow(trip, formatTripDate(trip), loadRoute, { onOpenTrip(trip.id) }, divider = false, background = Color.Transparent)
+                PageSection("Longest trip", Modifier.padding(top = 18.dp, bottom = if (ClusterStyle.isModern) 6.dp else 0.dp))
+                Box(if (ClusterStyle.isOneUi) Modifier.wideCard() else Modifier) {
+                    TripRow(trip, formatTripDate(trip), loadRoute, { onOpenTrip(trip.id) }, divider = false, background = Color.Transparent)
+                }
             }
             if (review.countries.isNotEmpty()) {
                 Section("Countries", Modifier.padding(top = 18.dp), titleOnCard = ClusterStyle.isW220) {
@@ -294,6 +300,7 @@ internal fun mapFrame(height: Modifier = Modifier.height(mapHeight())): Modifier
     val shape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
     return Modifier
         .padding(top = 12.dp)
+        .then(if (hasWideCards()) Modifier.overMargins() else Modifier)
         .fillMaxWidth()
         .then(height)
         .clip(shape)

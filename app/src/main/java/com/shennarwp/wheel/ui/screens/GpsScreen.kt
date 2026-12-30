@@ -35,7 +35,7 @@ import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
-import com.shennarwp.wheel.ui.components.SectionTitle
+import com.shennarwp.wheel.ui.components.PageSection
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPage
@@ -121,11 +121,11 @@ internal fun GpsContent(
     WheelPage(
         header = { BackHeader("GPS and maps", onBack) },
         second = {
-            SectionTitle("Speed limit data", Modifier.padding(top = 18.dp, bottom = 8.dp))
+            PageSection("Speed limit data", Modifier.padding(top = 18.dp, bottom = 8.dp))
             SpeedLimitSection(data, onDownload, onDeleteData)
         },
     ) {
-        SectionTitle("GPS sensitivity", Modifier.padding(top = 18.dp, bottom = 10.dp))
+        PageSection("GPS sensitivity", Modifier.padding(top = 18.dp, bottom = 10.dp))
         SelectorKeys(
             listOf(GpsSensitivity.NORMAL to "Normal", GpsSensitivity.STRICT to "Strict"),
             filter.sensitivity,

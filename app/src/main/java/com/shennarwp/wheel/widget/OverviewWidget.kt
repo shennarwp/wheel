@@ -208,7 +208,7 @@ private fun OverviewWidgetContent(overview: Overview) {
             modifier = GlanceModifier.fillMaxSize(),
             contentScale = ContentScale.FillBounds,
         )
-        (layout.parts.toList() + listOfNotNull(layout.monthLine?.let { OverviewPart.MONTH to it })).forEach { (part, area) ->
+        (layout.parts.toList() + listOfNotNull(layout.monthLine?.let { OverviewPart.MONTH to it }, layout.route?.let { OverviewPart.TRIP to it })).forEach { (part, area) ->
             val (label, intent) = when (part) {
                 OverviewPart.MONTH -> with(overview.month) { listOf(name, distance, trips, time.first()).joinToString(", ") } to WheelActivity.intent(context, WheelActivity.ACTION_TRIPS)
                 OverviewPart.TRIP -> {

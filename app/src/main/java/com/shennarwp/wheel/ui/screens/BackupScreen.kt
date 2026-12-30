@@ -34,8 +34,8 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.LocalIsViewer
+import com.shennarwp.wheel.ui.components.PageSection
 import com.shennarwp.wheel.ui.components.Section
-import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.StackedKey
 import com.shennarwp.wheel.ui.components.SwitchRow
 import com.shennarwp.wheel.ui.components.WheelPage
@@ -212,7 +212,7 @@ internal fun BackupContent(
         },
     ) {
         message?.let { Caption(it, Modifier.padding(top = 16.dp), WheelColors.Ink) }
-        SectionTitle("Backup", Modifier.padding(top = 18.dp))
+        PageSection("Backup", Modifier.padding(top = 18.dp))
         Caption("One ZIP file with your trips, vehicles, fuel logs, costs, reminders and settings. Fuel logs and costs are also in it as CSV files for a spreadsheet.", Modifier.padding(top = 4.dp, bottom = 12.dp))
         KeyTray(Modifier.fillMaxWidth()) {
             StackedKey("Export backup", WheelIcons.Upload, onExport, Modifier.weight(1f), enabled = !busy)

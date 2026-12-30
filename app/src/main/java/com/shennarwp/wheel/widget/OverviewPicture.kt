@@ -47,8 +47,8 @@ private const val LARGEST_TEXT = 1.3f
 
 internal enum class OverviewPart { MONTH, TRIP, PARKED, REMINDER }
 
-/** Where the [parts] are in a widget of [size], which leaves out what it has no room for. More about the month can be on a [monthLine]. */
-internal data class OverviewLayout(val size: DpSize, val parts: Map<OverviewPart, DpRect>, val isStacked: Boolean = false, val monthLine: DpRect? = null)
+/** Where the [parts] are in a widget of [size], which leaves out what it has no room for. More about the month can be on a [monthLine], and the [route] of the trip can be away from its text. */
+internal data class OverviewLayout(val size: DpSize, val parts: Map<OverviewPart, DpRect>, val isStacked: Boolean = false, val monthLine: DpRect? = null, val route: DpRect? = null)
 
 internal fun overviewLayout(overview: Overview, size: DpSize, fontScale: Float): OverviewLayout {
     val scale = fontScale.coerceIn(1f, LARGEST_TEXT)
@@ -58,6 +58,7 @@ internal fun overviewLayout(overview: Overview, size: DpSize, fontScale: Float):
         ClusterDesign.W206 -> homeScreenLayout(overview, size, scale)
         ClusterDesign.W220 -> comandLayout(overview, size, scale)
         ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> cardLayout(overview, size, scale)
+        ClusterDesign.ONE_UI_DARK -> oneUiLayout(overview, size, scale)
     }
 }
 
@@ -79,10 +80,11 @@ internal fun overviewPicture(context: Context, overview: Overview, layout: Overv
         }
         ClusterDesign.W206 -> widgetPicture(context, layout.size, LARGEST_TEXT) { HomeScreenPainter(overview, layout, it, this).paint() }
         ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> widgetPicture(context, layout.size, LARGEST_TEXT) { CardPainter(overview, layout, it, this).paint() }
+        ClusterDesign.ONE_UI_DARK -> widgetPicture(context, layout.size, LARGEST_TEXT) { OneUiPainter(overview, layout, it, this).paint() }
     }
 
 /** What the widget has in common in all designs. */
-internal abstract class OverviewPainter(protected val overview: Overview, protected val layout: OverviewLayout, private val measurer: TextMeasurer, draw: DrawScope) : DrawScope by draw {
+internal abstract class OverviewPainter(protected val overview: Overview, protected val layout: OverviewLayout, protected val measurer: TextMeasurer, draw: DrawScope) : DrawScope by draw {
     protected open val small = WheelType.Caption.copy(fontSize = 13.sp, lineHeight = 18.sp)
 
     protected fun measure(text: String, style: TextStyle, width: Float = Float.MAX_VALUE, lines: Int = 1) = measurer.measure(

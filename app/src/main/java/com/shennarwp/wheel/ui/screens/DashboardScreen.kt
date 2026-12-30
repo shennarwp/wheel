@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,6 +58,7 @@ import com.shennarwp.wheel.recording.RecordingStatus
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.CardShape
 import com.shennarwp.wheel.ui.components.ControlBar
+import com.shennarwp.wheel.ui.components.DayRing
 import com.shennarwp.wheel.ui.components.DistanceDial
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
@@ -87,6 +89,7 @@ import com.shennarwp.wheel.ui.components.W220DistanceDial
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.edgeToEdge
+import com.shennarwp.wheel.ui.components.hasWideCards
 import com.shennarwp.wheel.ui.components.horizon
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.overMargins
@@ -94,13 +97,17 @@ import com.shennarwp.wheel.ui.components.raised
 import com.shennarwp.wheel.ui.components.screenDivider
 import com.shennarwp.wheel.ui.components.screenGlass
 import com.shennarwp.wheel.ui.components.wide
+import com.shennarwp.wheel.ui.components.wideCard
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDuration
+import com.shennarwp.wheel.ui.formatHours
 import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import com.shennarwp.wheel.ui.tripStart
+import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -184,6 +191,31 @@ internal fun DashboardContent(
         onParkedCar?.takeIf { parksBesideDial }?.let {
             ParkingKey(it, Modifier.align(Alignment.BottomEnd).offset(x = ParkingKeyMargin))
         }
+    }
+
+    if (ClusterStyle.isOneUi) {
+        val today = LocalDate.now()
+        val byDay = allTrips.groupBy { tripStart(it).toLocalDate() }
+        val days = (29L downTo 0L).map { byDay[today.minusDays(it)].orEmpty() }
+        val recent = days.flatten()
+        WheelPage(
+            header = { PageTitle("Wheel", titleKeys) },
+            footer = if (isViewer) null else ({ ModernHomeKeys(status, onStartTrip, onOpenRecording) }),
+            scrolls = false,
+            second = { OneUiRecentTrips(trips, limitHint, loadRoute, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 14.dp)) },
+        ) {
+            // Upright, it leaves the room for some trips.
+            val largest = LocalConfiguration.current.screenHeightDp.dp * 0.39f
+            Box(Modifier.fillMaxWidth().then(if (landscape) Modifier.weight(1f) else Modifier), Alignment.Center) {
+                DayRing(
+                    days.map { day -> day.sumOf { it.stats?.distanceMeters ?: 0.0 } },
+                    formatCount(recent.size, "trip"),
+                    formatHours(recent.sumOf { it.stats?.durationSeconds ?: 0.0 }),
+                    if (landscape) Modifier else Modifier.widthIn(max = largest),
+                )
+            }
+        }
+        return
     }
 
     if (ClusterStyle.isModern) {
@@ -476,6 +508,24 @@ private fun RecentTrips(
     }
 }
 
+/** As many trips as fit on one card, which also has the totals. */
+@Composable
+private fun OneUiRecentTrips(trips: List<Trip>?, limitHint: LimitHint?, loadRoute: suspend (String) -> List<TrackSegment>, onOpenTrip: (String) -> Unit, modifier: Modifier) {
+    Column(modifier) {
+        limitHint?.let { LimitHintCard(it, Modifier.padding(bottom = 10.dp)) }
+        if (trips == null) return@Column
+        Column(Modifier.wideCard().padding(top = 16.dp, bottom = 8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(12.dp)) {
+                SectionTitle("Recent trips", Modifier.weight(1f).alignByBaseline())
+                val km = (trips.sumOf { it.stats?.distanceMeters ?: 0.0 } / 1_000.0).toLong()
+                if (trips.isNotEmpty()) Caption("All time $km km · ${formatCount(trips.size, "trip")}", Modifier.alignByBaseline())
+            }
+            if (trips.isEmpty()) Caption(noTrips(), Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            TripRows(trips, loadRoute, onOpenTrip, Modifier.weight(1f, fill = false))
+        }
+    }
+}
+
 @Composable
 private fun TripRows(
     trips: List<Trip>,
@@ -483,7 +533,7 @@ private fun TripRows(
     onOpenTrip: (String) -> Unit,
     modifier: Modifier,
 ) {
-    FittingRows(trips.size, modifier) { index ->
+    FittingRows(trips.size, modifier, fills = !ClusterStyle.isOneUi) { index ->
         val trip = trips[index]
         TripRow(
             trip,
@@ -492,6 +542,7 @@ private fun TripRows(
             onClick = { onOpenTrip(trip.id) },
             modifier = when {
                 index == 0 -> Modifier
+                ClusterStyle.isOneUi -> Modifier.topDivider(start = 80.dp, end = 24.dp)
                 ClusterStyle.isModern -> Modifier.padding(top = 8.dp)
                 // The first row is lit without a line below it.
                 ClusterStyle.isW220 -> if (index == 1) Modifier else Modifier.screenDivider()
@@ -530,11 +581,12 @@ private fun LimitHintCard(hint: LimitHint, modifier: Modifier) {
     val shape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
     Row(
         modifier
+            .then(if (hasWideCards()) Modifier.overMargins() else Modifier)
             .fillMaxWidth()
             .clip(shape)
             .background(if (ClusterStyle.isModern) WheelColors.Panel else WheelColors.Tile)
-            .border(1.dp, WheelColors.Divider, shape)
-            .padding(start = 14.dp),
+            .then(if (ClusterStyle.isOneUi) Modifier else Modifier.border(1.dp, WheelColors.Divider, shape))
+            .padding(start = if (ClusterStyle.isOneUi) 24.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
@@ -555,9 +607,9 @@ private fun LimitHintCard(hint: LimitHint, modifier: Modifier) {
     }
 }
 
-/** Shows as many whole rows from the start of a list as the height allows, and leaves out the rest. */
+/** Shows as many whole rows from the start of a list as the height allows, and leaves out the rest. It [fills] the height or wraps its rows. */
 @Composable
-private fun FittingRows(count: Int, modifier: Modifier, row: @Composable (Int) -> Unit) {
+private fun FittingRows(count: Int, modifier: Modifier, fills: Boolean = true, row: @Composable (Int) -> Unit) {
     SubcomposeLayout(modifier.fillMaxWidth()) { constraints ->
         val rowConstraints = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
         val rows = mutableListOf<Placeable>()
@@ -570,7 +622,7 @@ private fun FittingRows(count: Int, modifier: Modifier, row: @Composable (Int) -
             rows += next
             used += next.height
         }
-        layout(constraints.maxWidth, constraints.maxHeight) {
+        layout(constraints.maxWidth, if (fills) constraints.maxHeight else used) {
             var y = 0
             rows.forEach {
                 it.placeRelative(0, y)
@@ -580,9 +632,9 @@ private fun FittingRows(count: Int, modifier: Modifier, row: @Composable (Int) -
     }
 }
 
-private fun Modifier.topDivider() = drawWithContent {
+private fun Modifier.topDivider(start: Dp = 0.dp, end: Dp = 0.dp) = drawWithContent {
     drawContent()
-    drawLine(WheelColors.Divider, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+    drawLine(WheelColors.Divider, Offset(start.toPx(), 0f), Offset(size.width - end.toPx(), 0f), 1.dp.toPx())
 }
 
 /** A number of trips, with the word below it or, when [compact], beside it. */

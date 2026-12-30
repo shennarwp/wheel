@@ -42,8 +42,8 @@ import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.LocalSharedWheelPanel
 import com.shennarwp.wheel.ui.components.MenuRow
+import com.shennarwp.wheel.ui.components.PageSection
 import com.shennarwp.wheel.ui.components.Section
-import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
@@ -178,7 +178,7 @@ internal fun AutomaticRecordingContent(
     WheelPage(
         header = { BackHeader("Automatic recording", onBack) },
         second = {
-            SectionTitle("Stop", Modifier.padding(top = 20.dp, bottom = if (ClusterStyle.isModern) 6.dp else 10.dp))
+            PageSection("Stop", Modifier.padding(top = 20.dp, bottom = if (ClusterStyle.isModern) 6.dp else 10.dp))
             val w206 = ClusterStyle.isW206
             val timings = @Composable { wheel: Modifier ->
                 TimingChoice(
@@ -222,7 +222,7 @@ internal fun AutomaticRecordingContent(
                 }
             }
 
-            SectionTitle("Routines and automation", Modifier.padding(top = 20.dp))
+            PageSection("Routines and automation", Modifier.padding(top = 20.dp))
             Caption(
                 "In Samsung Routines, tap the Wheel widget, tile or shortcut. Other apps can open these links:",
                 Modifier.padding(top = 4.dp),

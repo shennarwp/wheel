@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -60,9 +59,9 @@ import com.shennarwp.wheel.ui.components.LinkRow
 import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.LocalSharedWheelPanel
 import com.shennarwp.wheel.ui.components.ModernLamps
+import com.shennarwp.wheel.ui.components.PageSection
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.Section
-import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SwitchKey
 import com.shennarwp.wheel.ui.components.SwitchRow
@@ -73,9 +72,9 @@ import com.shennarwp.wheel.ui.components.ThresholdBar
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
-import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.sharedPanel
+import com.shennarwp.wheel.ui.components.wideCard
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatSeconds
 import com.shennarwp.wheel.ui.formatVehicleName
@@ -209,9 +208,9 @@ internal fun SettingsContent(
         header = { PageTitle("Settings") },
         scrollsApart = true,
         second = {
-            SectionTitle("Design", Modifier.padding(top = 8.dp, bottom = 10.dp))
+            PageSection("Design", Modifier.padding(top = 8.dp, bottom = 10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ClusterDesign.entries.map { it to it.label }.chunked(3).forEach {
+                ClusterDesign.entries.map { it to it.label }.chunked(4).forEach {
                     SelectorKeys(it, settings.design, onDesign, Modifier.edgeToEdge().fillMaxWidth())
                 }
             }
@@ -223,6 +222,7 @@ internal fun SettingsContent(
                     ClusterDesign.W220 -> "Segment dials and wood"
                     ClusterDesign.LIGHT_BLUE -> "Modern and bright, with blue accents"
                     ClusterDesign.DARK_GREEN -> "Modern and dark, with green accents"
+                    ClusterDesign.ONE_UI_DARK -> "Black, like the apps on a Samsung phone"
                 },
                 Modifier.padding(top = 8.dp),
             )
@@ -256,7 +256,7 @@ internal fun SettingsContent(
             // The rest belongs to the data, or to recording it.
             if (isViewer) return@WheelPage
 
-            SectionTitle("Speed thresholds, km/h", Modifier.padding(top = 18.dp, bottom = if (ClusterStyle.isModern) 6.dp else 10.dp))
+            PageSection("Speed thresholds, km/h", Modifier.padding(top = 18.dp, bottom = if (ClusterStyle.isModern) 6.dp else 10.dp))
             val thresholds = settings.speedThresholds.thresholdsKmh
             if (ClusterStyle.isModern) {
                 Group(padding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
@@ -358,7 +358,7 @@ internal fun SettingsContent(
                 )
             }
 
-            SectionTitle("Trip names", Modifier.padding(top = 18.dp))
+            PageSection("Trip names", Modifier.padding(top = 18.dp))
             Caption(
                 renameMessage ?: "New trips are named after their streets, or their cities if these differ. Named places come first.",
                 Modifier.padding(top = 2.dp, bottom = 10.dp),
@@ -467,6 +467,7 @@ private val ClusterDesign.label: String
         ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W206, ClusterDesign.W220 -> name
         ClusterDesign.LIGHT_BLUE -> "Light blue"
         ClusterDesign.DARK_GREEN -> "Dark green"
+        ClusterDesign.ONE_UI_DARK -> "One UI Dark"
     }
 
 private const val THRESHOLD_STEP = 5
@@ -639,7 +640,7 @@ internal fun PermissionStrip(missing: List<PermissionLamp>, onRequest: (Permissi
         }
     }
     if (ClusterStyle.isModern) {
-        Column(Modifier.padding(top = 6.dp).fillMaxWidth().card().padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 10.dp)) {
+        Column(Modifier.padding(top = 6.dp).fillMaxWidth().wideCard().padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 10.dp)) {
             ModernLamps(tellTales, Arrangement.SpaceAround)
             Text(
                 help,
