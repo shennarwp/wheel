@@ -132,9 +132,9 @@ private fun HoodPanel(
     description: String,
     modifier: Modifier,
     face: Still,
+    rounded: Boolean = isLandscape(),
     onDraw: InstrumentScope.() -> Unit,
 ) {
-    val rounded = isLandscape()
     fun DrawScope.unit() = minOf(size.width / HOOD_WIDTH, size.height / units)
     InstrumentCanvas(
         description,
@@ -669,10 +669,11 @@ internal fun W220DrivePanel(figures: DriveFigures, modifier: Modifier) {
     }
 }
 
+/** The speedometer alone under its hood. On a map, the hood [isRounded] at its foot. */
 @Composable
-internal fun W220Speedometer(figures: DriveFigures, modifier: Modifier) {
+internal fun W220Speedometer(figures: DriveFigures, modifier: Modifier, isRounded: Boolean = isLandscape()) {
     val speed = rememberSpeedNeedle(DriveDial, figures.speedKmh)
-    HoodPanel(SPEEDOMETER_UNITS, figures.description, modifier, Still(*figures.faceKeys) { speedometerFace(figures) }) {
+    HoodPanel(SPEEDOMETER_UNITS, figures.description, modifier, Still(*figures.faceKeys) { speedometerFace(figures) }, isRounded) {
         still(*figures.displayKeys) { speedometerDisplay(figures) }
         raisedNeedle(DriveDial, speed.value)
     }

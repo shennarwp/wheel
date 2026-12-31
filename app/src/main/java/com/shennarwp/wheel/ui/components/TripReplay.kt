@@ -19,6 +19,7 @@ data class ReplayFrame(
     val realSeconds: Double,
     val speedKmh: Double?,
     val meters: Double,
+    val accuracyMeters: Double?,
 )
 
 fun buildReplayTimeline(trip: Trip): List<ReplayPoint> {
@@ -78,6 +79,7 @@ fun replayFrameAt(timeline: List<ReplayPoint>, replaySeconds: Double): ReplayFra
             realSeconds = a.realSeconds,
             speedKmh = speedKmh(a.point),
             meters = a.meters,
+            accuracyMeters = a.point.accuracyMeters?.toDouble(),
         )
     }
     val fraction = ((target - a.replaySeconds) / (b.replaySeconds - a.replaySeconds)).coerceIn(0.0, 1.0)
@@ -87,6 +89,7 @@ fun replayFrameAt(timeline: List<ReplayPoint>, replaySeconds: Double): ReplayFra
         realSeconds = a.realSeconds + (b.realSeconds - a.realSeconds) * fraction,
         speedKmh = speedKmh(b.point) ?: speedKmh(a.point),
         meters = a.meters + (b.meters - a.meters) * fraction,
+        accuracyMeters = a.point.accuracyMeters?.toDouble(),
     )
 }
 

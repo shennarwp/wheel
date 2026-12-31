@@ -403,7 +403,8 @@ private fun InstrumentScope.speedNumbers(c: Float, radius: Float, size: Float) =
 
 /**
  * The large dial of the recording page. The speed itself stands above it. The four bars at the bottom show how good
- * the GPS signal is, in the place of the fuel gauge. A road sign shows the speed limit.
+ * the GPS signal is, in the place of the fuel gauge. A road sign shows the speed limit. In a replay, the dial
+ * [showsSpeed] itself, and an unknown accuracy does not mean that there was no signal.
  */
 @Composable
 internal fun W206SpeedDial(
@@ -412,11 +413,12 @@ internal fun W206SpeedDial(
     thresholdsKmh: List<Double>,
     limitKmh: Int?,
     modifier: Modifier = Modifier,
+    showsSpeed: Boolean = false,
 ) {
     val needle = rememberNeedle(w206SpeedAngle(speedKmh), -SWEEP, full = SWEEP)
     val description = buildString {
-        append("Speedometer, ${speedKmh.roundToInt()} km/h. ")
-        append(if (accuracyMeters == null) "No GPS signal" else "GPS accuracy ${accuracyMeters.roundToInt()} m")
+        append("Speedometer, ${speedKmh.roundToInt()} km/h")
+        if (accuracyMeters != null) append(". GPS accuracy ${accuracyMeters.roundToInt()} m") else if (!showsSpeed) append(". No GPS signal")
         if (limitKmh != null) append(". Speed limit $limitKmh km/h")
     }
     W206Dial(356f, description, modifier) {
@@ -446,6 +448,7 @@ internal fun W206SpeedDial(
             }
             label("0", 83f, 299f, 15.4f)
             label("1", 273f, 299f, 15.4f)
+            if (accuracyMeters == null && showsSpeed) return@still
             gpsSymbol(142f, 289f, if (accuracyMeters == null) WheelColors.Warning else Color.White)
             if (accuracyMeters == null) {
                 note("No signal", 160f, 294f, 15f, WheelColors.Warning, align = 0f)
@@ -462,6 +465,7 @@ internal fun W206SpeedDial(
                 limitSign(c, 224f, 23f, limitKmh)
             }
         }
+        if (showsSpeed) label(speedKmh.roundToInt().toString(), c, 262f, 52f)
     }
 }
 

@@ -198,7 +198,7 @@ internal fun DayRing(metersByDay: List<Double>, trips: String, time: String, mod
 
 /** The speed on ticks that light up, like on a watch. The left arc is full with the best GPS [accuracyMeters], the right one goes once around in an hour. */
 @Composable
-internal fun OneUiSpeedometer(speedKmh: Double, limitKmh: Int?, accuracyMeters: Double?, elapsedSeconds: Long, modifier: Modifier = Modifier) {
+internal fun OneUiSpeedometer(speedKmh: Double, limitKmh: Int?, accuracyMeters: Double?, elapsedSeconds: Long, modifier: Modifier = Modifier, isReplay: Boolean = false) {
     val needle = rememberNeedle(openDialAngle(speedKmh), SCALE_START, full = -SCALE_START)
     val text = speedKmh.roundToInt().toString()
     val limit = limitKmh?.let { ". Speed limit $it km/h" }.orEmpty()
@@ -212,9 +212,10 @@ internal fun OneUiSpeedometer(speedKmh: Double, limitKmh: Int?, accuracyMeters: 
         innerArc(-1f, 1f, OneUiColors.Teal.copy(alpha = 0.25f))
         innerArc(1f, 1f, OneUiColors.LightBlue.copy(alpha = 0.25f))
     }
-    val gps = if (accuracyMeters == null) "No GPS" else "GPS ± ${accuracyMeters.roundToInt()} m"
+    // In a replay, an unknown accuracy does not mean that there was no signal.
+    val gps = if (accuracyMeters != null) "GPS ± ${accuracyMeters.roundToInt()} m" else if (isReplay) null else "No GPS"
     val time = "${elapsedSeconds / 60} min"
-    Instrument(346f, "Speedometer, $text km/h$limit. $gps", modifier, face = face) {
+    Instrument(346f, listOfNotNull("Speedometer, $text km/h$limit", gps).joinToString(". "), modifier, face = face) {
         with(OpenDial(this, 173f)) {
             arcTo(needle.value, WheelColors.Accent)
             limitKmh?.let { bar(openDialAngle(it.toDouble()), OneUiColors.Red) }
@@ -229,8 +230,8 @@ internal fun OneUiSpeedometer(speedKmh: Double, limitKmh: Int?, accuracyMeters: 
             draw.drawCircle(color, 4f * unit, Offset((start + 4f) * unit, 318f * unit))
             label(text, start + 13f, 322.5f, 13.5f, align = 0f)
         }
-        legend(gps, 122f, if (accuracyMeters == null) OneUiColors.Unlit else OneUiColors.Teal)
-        legend(time, 230f, OneUiColors.LightBlue)
+        if (gps != null) legend(gps, 122f, if (accuracyMeters == null) OneUiColors.Unlit else OneUiColors.Teal)
+        legend(time, if (gps != null) 230f else 173f, OneUiColors.LightBlue)
     }
 }
 

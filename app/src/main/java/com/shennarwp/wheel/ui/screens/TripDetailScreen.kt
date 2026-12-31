@@ -65,6 +65,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.model.LatLng
 import com.shennarwp.wheel.core.geo.Sun
@@ -109,6 +111,7 @@ import com.shennarwp.wheel.ui.components.ControlBar
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
 import com.shennarwp.wheel.ui.components.FrameScreenShape
+import com.shennarwp.wheel.ui.components.FullMapSpeedometer
 import com.shennarwp.wheel.ui.components.FullScreenDialog
 import com.shennarwp.wheel.ui.components.IconKey
 import com.shennarwp.wheel.ui.components.IconKeyTray
@@ -638,6 +641,8 @@ internal fun TripDetailContent(
     if (mapExpanded) {
         FullScreenDialog(onDismiss = { mapExpanded = false }) {
             val hasReplay = totalReplaySeconds > 0.0
+            val fullDial = fullSpeedometerSize()
+            val dialSize = fullDial ?: if (floatsPanels) SmallSpeedometer else 132.dp
             val expandedMap = @Composable { modifier: Modifier ->
                 Box(modifier.then(keepsOn)) {
                     map(Modifier.matchParentSize(), PaddingValues(), expandedMapKeys())
@@ -645,12 +650,15 @@ internal fun TripDetailContent(
                     if (hasReplay && (!ClusterStyle.isOneUi || isLarge || holdsMap)) {
                         ReplayingSpeedometer(
                             frame,
+                            trip.startUtcMs,
+                            thresholds,
+                            isFull = fullDial != null,
                             Modifier
                                 .align(Alignment.BottomStart)
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
                                 // Above the logo of the map, which has to stay visible. On a sideways phone, the logo is beside it.
                                 .padding(start = 12.dp, bottom = LocalMapSpace.current?.cornerBottom?.plus(if (floatsPanels) 12.dp else 24.dp) ?: 30.dp)
-                                .size(if (isLarge) LargeSpeedometer else if (floatsPanels) SmallSpeedometer else 132.dp),
+                                .size(dialSize),
                         )
                     }
                 }
@@ -661,7 +669,7 @@ internal fun TripDetailContent(
                     onBack = { mapExpanded = false },
                     shape = remember(trip.segments) { widthToHeight(trip.allPoints.map { it.geoPoint }) },
                     map = expandedMap,
-                    startCorner = if (hasReplay) SmallSpeedometer else 0.dp,
+                    startCorner = if (hasReplay) dialSize else 0.dp,
                     controls = if (hasReplay) replayControls else null,
                 )
                 return@FullScreenDialog
@@ -669,7 +677,7 @@ internal fun TripDetailContent(
             ExpandedMap(
                 title = tripTitle(trip),
                 onBack = { mapExpanded = false },
-                startCorner = if (hasReplay) LargeSpeedometer + 12.dp else 0.dp,
+                startCorner = if (hasReplay) dialSize + 12.dp else 0.dp,
                 map = expandedMap,
                 controls = {
                     if (ClusterStyle.isW220 && totalReplaySeconds > 0.0) Column(Modifier.padding(top = 10.dp).bezel()) { replayControls() } else replayControls()
@@ -840,9 +848,9 @@ private fun ReplayingDial(stats: TripStats, replayKmh: () -> Double?, modifier: 
 
 /** The speed on the expanded map, which redraws alone. The needle rests until the replay starts. */
 @Composable
-private fun ReplayingSpeedometer(frame: () -> ReplayFrame?, modifier: Modifier) {
+private fun ReplayingSpeedometer(frame: () -> ReplayFrame?, startUtcMs: Long, thresholdsKmh: List<Double>, isFull: Boolean, modifier: Modifier) {
     val now = frame()
-    MapSpeedometer(now?.speedKmh ?: 0.0, now?.meters ?: 0.0, modifier)
+    if (isFull) FullMapSpeedometer(now, startUtcMs, thresholdsKmh, modifier) else MapSpeedometer(now?.speedKmh ?: 0.0, now?.meters ?: 0.0, modifier)
 }
 
 /** The time of the replay, which redraws alone. */
@@ -854,7 +862,21 @@ private fun ReplayTime(seconds: () -> Double, color: Color = mutedInk()) = Capti
 private fun ReplaySpeed(speedKmh: () -> Double?, rate: Int) =
     Text(listOfNotNull(speedKmh()?.let(::formatSpeed), "$rate×").joinToString(" · "), style = WheelType.Caption.copy(fontWeight = FontWeight.Bold))
 
-private val LargeSpeedometer = 200.dp
+/** How large the whole speedometer of the recording page can be on an expanded map. Null where only the small one fits. */
+@Composable
+private fun fullSpeedometerSize(): Dp? {
+    if (isLargeScreen()) return FullSpeedometer
+    if (!isLandscape()) return null
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.toSize().toDpSize() }
+    val bars = WindowInsets.safeDrawing.asPaddingValues()
+    // The title is above the dial, and the keys and the controls are beside it.
+    val height = window.height - bars.calculateTopPadding() - bars.calculateBottomPadding() - 84.dp
+    val sides = bars.calculateLeftPadding(LayoutDirection.Ltr) + bars.calculateRightPadding(LayoutDirection.Ltr)
+    val width = window.width - sides - 108.dp - 400.dp
+    return minOf(height, width, FullSpeedometer).takeIf { it >= 220.dp }
+}
+
+private val FullSpeedometer = 320.dp
 
 /**
  * A map on the whole screen, with the [controls] below it, or beside it in landscape. On a tablet, the title and the controls
@@ -918,14 +940,19 @@ private fun LargeExpandedMap(
     var controlsHeight by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
     // Whether the panel with the controls leaves the lower corners free.
-    val hasCorners = LocalConfiguration.current.screenWidthDp.dp >= ControlsWidth + (LargeSpeedometer + 40.dp) * 2
+    val hasDial = startCorner > 0.dp
+    val between = LocalConfiguration.current.screenWidthDp.dp - (if (hasDial) startCorner + 28.dp else 240.dp) * 2
+    val hasCorners = between >= if (hasDial) 520.dp else ControlsWidth
+    val controlsWidth = if (hasCorners) minOf(between, ControlsWidth) else ControlsWidth
+    // Without free corners, the dial stands above the controls. The route is then beside it, or above it on an upright tablet.
+    val isBesideDial = hasCorners || isLandscape()
     val barHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val space = MapSpace(
         free = PaddingValues(
-            start = if (hasCorners) startCorner else 0.dp,
+            start = if (isBesideDial) startCorner else 0.dp,
             top = titleHeight,
             end = if (hasCorners) 80.dp else 0.dp,
-            bottom = controlsHeight,
+            bottom = if (isBesideDial) controlsHeight else controlsHeight + startCorner,
         ),
         cornerBottom = if (hasCorners) barHeight else controlsHeight,
     )
@@ -950,7 +977,7 @@ private fun LargeExpandedMap(
                 .onSizeChanged { controlsHeight = with(density) { it.height.toDp() } }
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                 .padding(16.dp)
-                .widthIn(max = ControlsWidth)
+                .widthIn(max = controlsWidth)
                 .fillMaxWidth()
                 .mapPanel()
                 .verticalScroll(rememberScrollState())
