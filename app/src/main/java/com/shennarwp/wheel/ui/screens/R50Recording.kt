@@ -43,8 +43,8 @@ import com.shennarwp.wheel.ui.components.R50Drive
 import com.shennarwp.wheel.ui.components.R50Lamps
 import com.shennarwp.wheel.ui.components.R50Speedometer
 import com.shennarwp.wheel.ui.components.RedDisplay
+import com.shennarwp.wheel.ui.components.RoundButton
 import com.shennarwp.wheel.ui.components.aboutPercent
-import com.shennarwp.wheel.ui.components.hasNarrowColumns
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.formatDistance
@@ -154,7 +154,7 @@ internal fun R50RecordingPage(
                 header(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 14.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     // On low screens, the dial leaves room for the display below it.
-                    val largest = (LocalConfiguration.current.screenHeightDp.dp - 360.dp).coerceIn(230.dp, 560.dp)
+                    val largest = (LocalConfiguration.current.screenHeightDp.dp - 410.dp).coerceIn(230.dp, 560.dp)
                     dial(Modifier.padding(horizontal = 9.dp).widthIn(max = largest).fillMaxWidth())
                     Column(Modifier.widthIn(max = 600.dp).padding(start = 20.dp, end = 20.dp, top = 32.dp), Arrangement.spacedBy(16.dp)) {
                         SpeedDisplay(speedKmh, limitKmh)
@@ -218,29 +218,14 @@ private fun MapDisplay(speedKmh: Double, distance: Double, elapsed: Long, limitK
 
 @Composable
 private fun R50Keys(status: RecordingStatus, showsMap: Boolean, onToggleMap: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-        if (!status.isRecording) {
-            LabelKey("Start trip", onStart, Modifier.weight(1f), WheelIcons.Play, KeyTone.Primary, height = 60.dp, textStyle = ModernKeyText)
-            return@Row
-        }
-        val isNarrow = hasNarrowColumns() || LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 350
-        LabelKey(
-            if (isNarrow) { if (showsMap) "Dials" else "Map" } else if (showsMap) "Show dials" else "Show map",
-            onToggleMap,
-            Modifier.weight(1f),
-            if (showsMap) WheelIcons.Dial else WheelIcons.Map,
-            height = 60.dp,
-            textStyle = ModernKeyText,
-        )
-        LabelKey(
-            if (status.isFinalizing) "Saving trip" else "Stop trip",
-            onStop,
-            Modifier.weight(1.1f),
-            WheelIcons.Stop,
-            KeyTone.Danger,
-            height = 60.dp,
-            textStyle = ModernKeyText,
-            enabled = !status.isFinalizing,
-        )
+    if (!status.isRecording) {
+        LabelKey("Start trip", onStart, Modifier.fillMaxWidth(), WheelIcons.Play, KeyTone.Primary, height = 60.dp, textStyle = ModernKeyText)
+        return
+    }
+    // The page with the map and the low one leave less room.
+    val diameter = if (showsMap || isLandscape()) 60.dp else 78.dp
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+        RoundButton(if (showsMap) "Show dials" else "Show map", if (showsMap) WheelIcons.Dial else WheelIcons.Map, onToggleMap, diameter)
+        RoundButton(if (status.isFinalizing) "Saving trip" else "Stop trip", WheelIcons.Stop, onStop, diameter, enabled = !status.isFinalizing)
     }
 }

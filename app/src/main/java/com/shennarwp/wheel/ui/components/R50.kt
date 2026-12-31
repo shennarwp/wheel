@@ -1,10 +1,13 @@
 package com.shennarwp.wheel.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -27,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,6 +177,72 @@ internal fun DrawScope.drawRedLines(at: Offset, side: Float, alpha: Float = 1f, 
         drawPath(trianglePath(middle, 8.4f), color, alpha, Stroke(2.4f, join = StrokeJoin.Miter))
         drawPath(trianglePath(middle, 4.3f), color, alpha, Stroke(2.1f, join = StrokeJoin.Miter))
     }
+}
+
+/** A round button in a tall collar, like those beside the speedometer, with its [label] underneath. At night its symbol is lit. */
+@Composable
+internal fun RoundButton(label: String, icon: ImageVector, onClick: () -> Unit, diameter: Dp, enabled: Boolean = true) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val night = LocalBacklight.current
+    Column(
+        Modifier
+            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .widthIn(min = diameter + 32.dp)
+            .dimmed(!enabled),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Canvas(Modifier.size(diameter, diameter * 1.18f)) {
+            val middle = drawRoundButton(pressed)
+            val side = size.width * 0.36f
+            val at = middle - Offset(side / 2f, side / 2f)
+            if (icon == WheelIcons.Stop) {
+                drawRedLines(at, side, night = night)
+            } else {
+                if (!ClusterStyle.isSimple && night > 0f) {
+                    drawCircle(Brush.radialGradient(listOf(R50Colors.NightInk.copy(alpha = 0.4f), Color.Transparent), middle, side), side, middle, night)
+                }
+                drawIcon(icon, lerp(WheelColors.Ink, R50Colors.NightInk, night), at.x, at.y, side)
+            }
+        }
+        Text(label, Modifier.padding(top = 5.dp), style = WheelType.BodyBold, maxLines = 1)
+    }
+}
+
+/** Seen from a little above, so that the collar shows below the cap. Returns the middle of the cap. */
+private fun DrawScope.drawRoundButton(pressed: Boolean): Offset {
+    val unit = size.width / 100f
+    fun at(y: Float) = Offset(50f, y) * unit
+    fun shade(top: Color, middle: Color, bottom: Color, y: Float, radius: Float) =
+        Brush.verticalGradient(listOf(top, middle, bottom), (y - radius) * unit, (y + radius) * unit)
+    // The edge of the hole in the dashboard, which catches the light at the bottom.
+    drawCircle(shade(Color(0xFF08090A), Color(0xFF15171A), Color(0xFF4A4E53), 68f, 50f), 50f * unit, at(68f))
+    drawCircle(Color(0xFF060708), 48f * unit, at(67f))
+    // The side of the collar rises out of it.
+    val steps = if (ClusterStyle.isSimple) 4 else 16
+    for (step in 0..steps) {
+        val height = step / steps.toFloat()
+        drawCircle(lerp(Color(0xFF08090A), Color(0xFF1E2124), height), 45f * unit, at(64f - 18f * height))
+    }
+    drawCircle(shade(Color(0xFF2B2E32), Color(0xFF383C41), Color(0xFF666B71), 46f, 45f), 45f * unit, at(46f))
+    drawCircle(shade(Color(0xFF3F4348), Color(0xFF2E3135), Color(0xFF3C4045), 46f, 42f), 42.5f * unit, at(45.5f))
+    // The gap around the cap.
+    drawCircle(Color(0xFF050506), 37f * unit, at(45f))
+    val y = if (pressed) 46f else 44.5f
+    val radius = if (pressed) 34f else 35f
+    val dim = if (pressed) 0.45f else 0f
+    drawCircle(
+        shade(lerp(Color(0xFF3E4247), Color.Black, dim), lerp(Color(0xFF292C30), Color.Black, dim), lerp(Color(0xFF1F2225), Color.Black, dim), y, radius),
+        radius * unit,
+        at(y),
+    )
+    if (!pressed && !ClusterStyle.isSimple) {
+        // The cap is slightly domed.
+        val light = Offset(38f, 28f) * unit
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.13f), Color.Transparent), light, 34f * unit), radius * unit, at(y))
+        drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.3f), Color.Transparent), (y - radius) * unit, (y - radius * 0.4f) * unit), (radius - 0.5f) * unit, at(y), style = Stroke(1f * unit))
+    }
+    return at(y)
 }
 
 /** The options side by side in one oval recess. The selected one is raised and lit. */
