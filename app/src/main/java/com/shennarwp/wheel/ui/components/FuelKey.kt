@@ -27,9 +27,9 @@ import com.shennarwp.wheel.ui.theme.WheelIcons
 
 /** Opens the fuel prices. In the clusters it is the pump of the fuel gauge, with the arrow to the side of the filler cap. It turns amber once the fuel [isLow]. */
 @Composable
-internal fun FuelKey(onClick: () -> Unit, isLow: Boolean = false) {
+internal fun FuelKey(onClick: () -> Unit, isLow: Boolean = false, modifier: Modifier = Modifier) {
     val description = if (isLow) "Fuel prices, the tank is nearly empty" else "Fuel prices"
-    if (ClusterStyle.isModern && !ClusterStyle.isR50) {
+    if (ClusterStyle.isModern && !ClusterStyle.hasRaisedKeys) {
         // The colour for warnings in writing is too brown for a symbol on a light key.
         val lowColor = if (ClusterStyle.isLight) Color(0xFFD96200) else WheelColors.Warning
         IconKeyTray { IconKey(WheelIcons.Fuel, description, onClick, contentColor = if (isLow) lowColor else KeyTone.Neutral.content) }
@@ -37,7 +37,7 @@ internal fun FuelKey(onClick: () -> Unit, isLow: Boolean = false) {
     }
     val simple = ClusterStyle.isSimple
     Spacer(
-        Modifier
+        modifier
             // The tip of the arrow lines up with the page, and the space around it can be tapped too.
             .offset(x = 7.dp)
             .size(52.dp, 48.dp)

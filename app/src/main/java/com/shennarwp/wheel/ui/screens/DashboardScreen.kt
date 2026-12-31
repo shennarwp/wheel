@@ -1,6 +1,5 @@
 package com.shennarwp.wheel.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,7 +97,6 @@ import com.shennarwp.wheel.ui.components.W220DistanceDial
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.card
-import com.shennarwp.wheel.ui.components.drawParkingSign
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.hasWideCards
 import com.shennarwp.wheel.ui.components.horizon
@@ -233,18 +231,7 @@ internal fun DashboardContent(
     if (ClusterStyle.isW212) {
         WheelPage(
             header = { PageTitle("Wheel") { SquareClock(Modifier.padding(top = 4.dp).size(60.dp)) } },
-            footer = {
-                KeyTray(Modifier.fillMaxWidth()) {
-                    val side = Modifier.size(62.dp, HomeKeyHeight)
-                    if (onParkedCar != null && !status.isRecording) {
-                        Key(onParkedCar, side, description = "Parked car") { Canvas(Modifier.size(28.dp)) { drawParkingSign(size.width) } }
-                    }
-                    if (isViewer) Spacer(Modifier.weight(1f)) else W212HomeKeys(status, onStartTrip, onOpenRecording)
-                    Key(onFuelPrices, side, description = if (isFuelLow) "Fuel prices, the tank is nearly empty" else "Fuel prices", contentColor = if (isFuelLow) WheelColors.Warning else WheelColors.Ink) {
-                        Icon(WheelIcons.Fuel, contentDescription = null, Modifier.size(26.dp))
-                    }
-                }
-            },
+            footer = if (isViewer) null else ({ KeyTray(Modifier.fillMaxWidth()) { W212HomeKeys(status, onStartTrip, onOpenRecording) } }),
             scrolls = false,
             second = {
                 Column(Modifier.weight(1f).padding(top = if (landscape && !isLargeScreen()) 0.dp else 16.dp)) {
@@ -261,7 +248,7 @@ internal fun DashboardContent(
         ) {
             // Upright, it leaves the room for two trips with long names. The configuration counts the system bars on some phones only.
             val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-            val largest = window * if (limitHint != null) 0.29f else if (isLowScreen()) 0.3f else 0.32f
+            val largest = window * if (limitHint != null) 0.29f else if (isLowScreen()) 0.3f else if (isViewer) 0.38f else 0.34f
             Box(Modifier.fillMaxWidth().then(if (landscape) Modifier.weight(1f).padding(bottom = 14.dp) else Modifier.raised(14.dp)), Alignment.Center) {
                 W212DistanceDial(
                     last30.sumOf { it.stats?.distanceMeters ?: 0.0 },
@@ -269,6 +256,9 @@ internal fun DashboardContent(
                     allTrips.sumOf { it.stats?.distanceMeters ?: 0.0 },
                     if (landscape) Modifier else Modifier.widthIn(max = largest),
                 )
+                // The corners below the dial are free.
+                onParkedCar?.let { ParkingKey(it, Modifier.align(Alignment.BottomStart).offset(x = -ParkingKeyMargin)) }
+                FuelKey(onFuelPrices, isFuelLow, Modifier.align(Alignment.BottomEnd))
             }
         }
         return
@@ -496,7 +486,7 @@ private fun ModernHomeKeys(status: RecordingStatus, onStartTrip: () -> Unit, onO
 
 private val HomeKeyHeight = 54.dp
 
-/** The keys for the recording, between the others of the row. */
+/** The keys for the recording in the W212 design. */
 @Composable
 private fun RowScope.W212HomeKeys(status: RecordingStatus, onStartTrip: () -> Unit, onOpenRecording: () -> Unit) {
     val context = LocalContext.current
@@ -511,7 +501,7 @@ private fun RowScope.W212HomeKeys(status: RecordingStatus, onStartTrip: () -> Un
         Text(elapsed, Modifier.clearAndSetSemantics {}, style = ModernKeyText, maxLines = 1)
     }
     LabelKey(
-        if (status.isFinalizing) "Saving" else "Stop",
+        if (status.isFinalizing) "Saving trip" else "Stop trip",
         { RecordingController.stop(context) },
         Modifier.weight(1f),
         WheelIcons.Stop,
