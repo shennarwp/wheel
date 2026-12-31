@@ -216,6 +216,10 @@
         </receiver>
 
         <receiver
+            android:name=".widget.WidgetLightReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.WheelWidgetReceiver"
             android:exported="true"
             android:label="@string/app_name">

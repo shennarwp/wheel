@@ -47,15 +47,17 @@ internal data class WidgetState(
     val isRecording: Boolean = false,
     val isSaving: Boolean = false,
     val design: ClusterDesign = ClusterDesign.W201,
+    /** Whether the screen of the R50 is lit. */
+    val isLit: Boolean = false,
 ) {
     /** Whether the key is the one that stops a trip. */
     val isActive: Boolean get() = isRecording || isSaving
 }
 
-/** Changes with the design, and when a recording starts, stops or is saved, but not with every GPS fix. */
+/** Changes with the design and its light, and when a recording starts, stops or is saved, but not with every GPS fix. */
 private val widgetStates: Flow<WidgetState> =
-    combine(RecordingController.status, ClusterStyle.designs.filterNotNull()) { status, design ->
-        WidgetState(status.isRecording, status.isFinalizing, design)
+    combine(RecordingController.status, ClusterStyle.designs.filterNotNull(), WidgetLight.isLit.filterNotNull()) { status, design, isLit ->
+        WidgetState(status.isRecording, status.isFinalizing, design, isLit)
     }.distinctUntilChanged()
 
 class WheelWidgetReceiver : GlanceAppWidgetReceiver() {

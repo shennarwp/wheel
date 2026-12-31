@@ -21,6 +21,7 @@ import com.shennarwp.wheel.triggers.AutomationEvents
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.widget.OverviewWidget
 import com.shennarwp.wheel.widget.WheelWidget
+import com.shennarwp.wheel.widget.WidgetLight
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -108,6 +109,7 @@ class WheelApplication : Application() {
         }
         // The first version is what was there at the start of the app, and not a change.
         appScope.launch { repository.dataVersion.drop(1).collect { DeviceSync.saveSoon(this@WheelApplication) } }
+        appScope.launch { WidgetLight.keepUpdated(this@WheelApplication, repository) }
         appScope.launch { WheelWidget.keepUpdated(this@WheelApplication) }
         appScope.launch { OverviewWidget.keepUpdated(this@WheelApplication, repository) }
         appScope.launch {

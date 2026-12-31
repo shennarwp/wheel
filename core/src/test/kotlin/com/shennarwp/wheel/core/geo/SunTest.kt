@@ -23,6 +23,18 @@ class SunTest {
     }
 
     @Test
+    fun findsTheNextTurn() {
+        val berlin = GeoPoint(52.52, 13.405)
+        fun assertNext(expected: String, from: String) {
+            val turn = Sun.nextTurn(Instant.parse(from).toEpochMilli(), berlin)!!
+            assertEquals(0.0, (turn - Instant.parse(expected).toEpochMilli()) / 60_000.0, 2.0, "after $from")
+        }
+        assertNext("2026-12-21T14:54:00Z", from = "2026-12-21T12:00:00Z")
+        assertNext("2026-12-21T07:15:00Z", from = "2026-12-20T18:00:00Z")
+        assertEquals(null, Sun.nextTurn(Instant.parse("2026-06-21T12:00:00Z").toEpochMilli(), GeoPoint(69.65, 18.96)))
+    }
+
+    @Test
     fun handlesPolarDayAndTheEquator() {
         val tromso = GeoPoint(69.65, 18.96)
         for (hour in 0..23) {

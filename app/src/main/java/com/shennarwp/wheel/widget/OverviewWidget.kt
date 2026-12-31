@@ -82,6 +82,8 @@ internal data class Overview(
     /** Not while driving. */
     val parked: Line?,
     val reminder: Line?,
+    /** Whether the screen of the R50 is lit. */
+    val isLit: Boolean = false,
 ) {
     data class Month(val name: String, val distance: String, val trips: String, val time: List<String>)
 
@@ -94,7 +96,7 @@ internal data class Overview(
 /** Changes when a recording starts or ends and with every kilometre, but not with every GPS fix. */
 private data class Recorded(val sinceUtcMs: Long, val km: Int)
 
-private suspend fun loadOverview(repository: WheelRepository, design: ClusterDesign, recorded: Recorded?): Overview {
+private suspend fun loadOverview(repository: WheelRepository, design: ClusterDesign, isLit: Boolean, recorded: Recorded?): Overview {
     val today = LocalDate.now()
     val trips = repository.listTripSummaries()
     val month = YearMonth.from(today)
@@ -133,6 +135,7 @@ private suspend fun loadOverview(repository: WheelRepository, design: ClusterDes
             val left = timeLeft(status)
             Overview.Line(status.reminder.title, listOf(left, left.substringBefore(" or ").substringBefore(',')).distinct(), vehicleId)
         },
+        isLit = isLit,
     )
 }
 
@@ -177,13 +180,13 @@ class OverviewWidget : GlanceAppWidget() {
             val recorded = RecordingController.status
                 .map { status -> status.startedAtUtcMs?.takeIf { status.isRecording }?.let { Recorded(it, (status.liveTrack.meters / 1_000).toInt()) } }
                 .distinctUntilChanged()
-            combine(repository.dataVersion, refreshes, ClusterStyle.designs.filterNotNull(), recorded) { _, _, design, trip -> design to trip }
-                .collectLatest { (design, trip) ->
+            combine(repository.dataVersion, refreshes, ClusterStyle.designs.filterNotNull(), WidgetLight.isLit.filterNotNull(), recorded) { _, _, design, isLit, trip -> Triple(design, isLit, trip) }
+                .collectLatest { (design, isLit, trip) ->
                     // An import or a trip changes the data several times.
                     delay(500)
                     try {
                         if (GlanceAppWidgetManager(context).getGlanceIds(OverviewWidget::class.java).isEmpty()) return@collectLatest
-                        overviews.value = loadOverview(repository, design, trip)
+                        overviews.value = loadOverview(repository, design, isLit, trip)
                         OverviewWidget().updateAll(context)
                     } catch (error: CancellationException) {
                         throw error

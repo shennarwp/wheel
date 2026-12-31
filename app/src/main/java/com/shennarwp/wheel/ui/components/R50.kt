@@ -123,19 +123,32 @@ internal fun DrawScope.drawR50Panel() {
     drawRect(Brush.verticalGradient(listOf(Color(0xFF25272A), WheelColors.Background), endY = size.height * 0.2f), size = Size(size.width, size.height * 0.2f))
 }
 
-/** A round plate of brushed metal in a thin ring, behind a symbol or a route. */
+/** A round plate of brushed metal in a thin ring, behind a symbol or a route. After sunset it is dark, and lit in red. */
 @Composable
-internal fun SilverDisc(diameter: Dp, content: @Composable BoxScope.() -> Unit) = Box(
-    Modifier
-        .size(diameter)
-        .border(1.dp, Color(0xFFD8DADB), CircleShape)
-        .padding(1.dp)
-        .border(1.5.dp, Color(0xFF55585B), CircleShape)
-        .padding(1.5.dp)
-        .background(SilverFace, CircleShape),
-    contentAlignment = Alignment.Center,
-    content = content,
-)
+internal fun SilverDisc(diameter: Dp, content: @Composable BoxScope.() -> Unit) {
+    val night = LocalBacklight.current
+    Box(
+        Modifier
+            .size(diameter)
+            .border(1.dp, lerp(Color(0xFFD8DADB), Color(0xFF5C5653), night), CircleShape)
+            .padding(1.dp)
+            .border(1.5.dp, lerp(Color(0xFF55585B), Color(0xFF141212), night), CircleShape)
+            .padding(1.5.dp)
+            .drawBehind {
+                drawCircle(SilverFace)
+                if (night == 0f) return@drawBehind
+                drawCircle(Color(0xFF1E0C09), alpha = night)
+                val glow = Brush.radialGradient(0f to Color(0xFFB02C0C), 0.6f to Color(0xFF4E1408), 1f to Color(0x001E0C09), center = Offset(size.width * 0.38f, size.height), radius = size.width)
+                drawCircle(glow, alpha = night)
+            },
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+/** What is printed on a disc in the colour [day], which glows after sunset. */
+@Composable
+internal fun discInk(day: Color): Color = lerp(day, R50Colors.HotInk, LocalBacklight.current)
 
 // Keys
 

@@ -278,13 +278,14 @@ private fun RouteThumbnail(route: List<TrackSegment>, isStarred: Boolean) {
 private fun RouteShape(route: List<TrackSegment>) {
     val lines = remember(route) { thumbnailLines(route) }
     if (ClusterStyle.isR50) {
+        val ink = discInk(R50Colors.Route)
         SilverDisc(44.dp) {
             Canvas(Modifier.fillMaxSize()) {
                 val reach = size.width * 0.62f
                 lines.forEach { line ->
                     val path = Path()
                     line.forEachIndexed { index, point -> (center + point * reach).let { if (index == 0) path.moveTo(it.x, it.y) else path.lineTo(it.x, it.y) } }
-                    drawPath(path, R50Colors.Route, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(path, ink, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             }
         }

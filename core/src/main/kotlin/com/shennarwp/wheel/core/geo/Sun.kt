@@ -12,10 +12,18 @@ object Sun {
     private const val SUNSET_DEGREES = -0.833
     private const val MS_PER_DAY = 86_400_000.0
 
+    private const val MINUTES_PER_DAY = 1_440
+
     /** Days from 1 January 1970, 00:00 UTC, to 1 January 2000, 12:00 UTC. */
     private const val DAYS_TO_J2000 = 10_957.5
 
     fun isDown(utcMs: Long, position: GeoPoint): Boolean = elevationDegrees(utcMs, position) < SUNSET_DEGREES
+
+    /** When the next sunrise or sunset is, to the minute. Null if there is none within a day, as in the polar summer. */
+    fun nextTurn(utcMs: Long, position: GeoPoint): Long? {
+        val isDown = isDown(utcMs, position)
+        return (1..MINUTES_PER_DAY).asSequence().map { utcMs + it * 60_000L }.firstOrNull { isDown(it, position) != isDown }
+    }
 
     fun elevationDegrees(utcMs: Long, position: GeoPoint): Double {
         val days = utcMs / MS_PER_DAY - DAYS_TO_J2000

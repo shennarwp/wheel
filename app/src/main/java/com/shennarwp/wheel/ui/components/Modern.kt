@@ -136,7 +136,7 @@ fun Section(title: String, titleModifier: Modifier = Modifier, titleOnCard: Bool
 @Composable
 internal fun IconSquare(icon: ImageVector) {
     if (ClusterStyle.isR50) {
-        SilverDisc(38.dp) { Icon(icon, contentDescription = null, Modifier.size(21.dp), R50Colors.Ink) }
+        SilverDisc(38.dp) { Icon(icon, contentDescription = null, Modifier.size(21.dp), discInk(R50Colors.Ink)) }
         return
     }
     if (ClusterStyle.isOneUi) {
