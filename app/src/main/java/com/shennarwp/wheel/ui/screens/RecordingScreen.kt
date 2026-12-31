@@ -582,7 +582,9 @@ private fun W206RecordingPage(
                 Modifier.semantics(mergeDescendants = true) {},
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                WideFigure(formatDuration(elapsed.toDouble()), 26f)
+                // Smaller from an hour on, so that the seconds still fit.
+                val time = formatDuration(elapsed.toDouble())
+                WideFigure(time, if (time.length > 5) 19f else 26f)
                 Caption("Elapsed", color = WheelColors.WheelInk)
             }
         }
