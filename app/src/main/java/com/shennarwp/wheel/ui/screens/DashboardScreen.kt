@@ -78,6 +78,7 @@ import com.shennarwp.wheel.ui.components.OnScreen
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.ParkingKey
 import com.shennarwp.wheel.ui.components.ParkingKeyMargin
+import com.shennarwp.wheel.ui.components.R50DistanceDial
 import com.shennarwp.wheel.ui.components.ScreenTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SideAction
@@ -88,6 +89,7 @@ import com.shennarwp.wheel.ui.components.W206DistanceDial
 import com.shennarwp.wheel.ui.components.W220DistanceDial
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.bezel
+import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.hasWideCards
 import com.shennarwp.wheel.ui.components.horizon
@@ -211,6 +213,27 @@ internal fun DashboardContent(
                     days.map { day -> day.sumOf { it.stats?.distanceMeters ?: 0.0 } },
                     formatCount(recent.size, "trip"),
                     formatHours(recent.sumOf { it.stats?.durationSeconds ?: 0.0 }),
+                    if (landscape) Modifier else Modifier.widthIn(max = largest),
+                )
+            }
+        }
+        return
+    }
+
+    if (ClusterStyle.isR50) {
+        WheelPage(
+            header = { PageTitle("Wheel", titleKeys) },
+            footer = if (isViewer) null else ({ ModernHomeKeys(status, onStartTrip, onOpenRecording) }),
+            scrolls = false,
+            second = { R50RecentTrips(trips, limitHint, loadRoute, onOpenTrip, Modifier.weight(1f).padding(top = if (landscape) 0.dp else 16.dp)) },
+        ) {
+            // Upright, it leaves the room for some trips.
+            val largest = LocalConfiguration.current.screenHeightDp.dp * if (limitHint != null) 0.27f else if (isLowScreen()) 0.33f else 0.38f
+            Box(Modifier.fillMaxWidth().then(if (landscape) Modifier.weight(1f).padding(bottom = 14.dp) else Modifier.padding(top = 6.dp)), Alignment.Center) {
+                R50DistanceDial(
+                    last30.sumOf { it.stats?.distanceMeters ?: 0.0 },
+                    last30.size,
+                    allTrips.sumOf { it.stats?.distanceMeters ?: 0.0 },
                     if (landscape) Modifier else Modifier.widthIn(max = largest),
                 )
             }
@@ -410,7 +433,7 @@ private fun ModernHomeKeys(status: RecordingStatus, onStartTrip: () -> Unit, onO
             { RecordingController.stop(context) },
             Modifier.weight(1.15f),
             WheelIcons.Stop,
-            KeyTone.Primary,
+            if (ClusterStyle.isR50) KeyTone.Danger else KeyTone.Primary,
             textStyle = ModernKeyText,
             enabled = !status.isFinalizing,
         )
@@ -526,6 +549,17 @@ private fun OneUiRecentTrips(trips: List<Trip>?, limitHint: LimitHint?, loadRout
     }
 }
 
+/** As many trips as fit on one card below their title. */
+@Composable
+private fun R50RecentTrips(trips: List<Trip>?, limitHint: LimitHint?, loadRoute: suspend (String) -> List<TrackSegment>, onOpenTrip: (String) -> Unit, modifier: Modifier) {
+    Column(modifier) {
+        limitHint?.let { LimitHintCard(it, Modifier.padding(bottom = 10.dp)) }
+        SectionTitle("Recent trips", Modifier.padding(bottom = 7.dp))
+        if (trips == null) return@Column
+        if (trips.isEmpty()) Caption(noTrips()) else Box(Modifier.card()) { TripRows(trips, loadRoute, onOpenTrip, Modifier) }
+    }
+}
+
 @Composable
 private fun TripRows(
     trips: List<Trip>,
@@ -533,7 +567,7 @@ private fun TripRows(
     onOpenTrip: (String) -> Unit,
     modifier: Modifier,
 ) {
-    FittingRows(trips.size, modifier, fills = !ClusterStyle.isOneUi) { index ->
+    FittingRows(trips.size, modifier, fills = !ClusterStyle.sharesCards) { index ->
         val trip = trips[index]
         TripRow(
             trip,
@@ -543,6 +577,7 @@ private fun TripRows(
             modifier = when {
                 index == 0 -> Modifier
                 ClusterStyle.isOneUi -> Modifier.topDivider(start = 80.dp, end = 24.dp)
+                ClusterStyle.isR50 -> Modifier.topDivider(start = 70.dp, end = 14.dp)
                 ClusterStyle.isModern -> Modifier.padding(top = 8.dp)
                 // The first row is lit without a line below it.
                 ClusterStyle.isW220 -> if (index == 1) Modifier else Modifier.screenDivider()

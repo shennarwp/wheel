@@ -97,6 +97,20 @@ private val W220Face = KeyFace(
     Color(0xFF08090A), Color(0xFF17181A),
 )
 
+/** The oval keys of the R50, which have a bright upper edge. */
+private val R50Face = KeyFace(
+    Color(0xFF3B3D40), Color(0xFF242628), Color(0xFF232527), Color(0xFF17181A),
+    Color(0xFF0E0F10), Color(0xFF1D1F21),
+)
+private val R50PrimaryFace = KeyFace(
+    Color(0xFFFF9A3D), Color(0xFFF3721C), Color(0xFFF3701A), Color(0xFFD95508),
+    Color(0xFFB34506), Color(0xFFD95508),
+)
+private val R50DangerFace = KeyFace(
+    Color(0xFFEE4A3A), Color(0xFFC92418), Color(0xFFC92317), Color(0xFFA5150C),
+    Color(0xFF7C0E07), Color(0xFFA5150C),
+)
+
 /** The flat keys of the modern designs. Only the ripple shows that they are held. */
 private fun flatFace(color: Color) = KeyFace(color, color, color, color, color, color)
 
@@ -125,6 +139,7 @@ enum class KeyTone(private val w201Face: KeyFace) {
             ClusterDesign.W204 -> W204Face
             ClusterDesign.W206 -> if (this == Primary) W206PrimaryFace else W206Face
             ClusterDesign.W220 -> W220Face
+            ClusterDesign.R50 -> if (this == Primary) R50PrimaryFace else if (this == Danger) R50DangerFace else R50Face
             ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> flatFace(
                 when (this) {
                     Neutral -> ModernColors.Tonal
@@ -136,7 +151,7 @@ enum class KeyTone(private val w201Face: KeyFace) {
 
     val content: Color
         get() = when (this) {
-            Neutral -> if (ClusterStyle.isModern && !ClusterStyle.isOneUi) WheelColors.Accent else WheelColors.Ink
+            Neutral -> if (ClusterStyle.isModern && !ClusterStyle.isOneUi && !ClusterStyle.isR50) WheelColors.Accent else WheelColors.Ink
             Primary -> when {
                 ClusterStyle.isW204 -> WheelColors.Accent
                 ClusterStyle.isW220 -> WheelColors.Warning
@@ -161,7 +176,7 @@ private val TrayShape: Shape by ByDesign(
 )
 
 /** The dark recess that keys sit in. A card in the modern designs. */
-fun Modifier.well(shape: Shape = TrayShape): Modifier = if (ClusterStyle.isOneUi) clip(shape).background(WheelColors.Well) else if (ClusterStyle.isModern) card(shape) else this
+fun Modifier.well(shape: Shape = TrayShape): Modifier = if (ClusterStyle.isOneUi) clip(shape).background(WheelColors.Well) else if (ClusterStyle.isModern && !ClusterStyle.isR50) card(shape) else this
     .clip(shape)
     .background(WheelColors.Well)
     .drawBehind {
@@ -177,10 +192,12 @@ internal fun Modifier.keyFace(tone: KeyTone, press: State<Float>, corner: Dp = 1
 internal fun Modifier.keyFace(tone: KeyTone, pressed: Boolean): Modifier =
     drawBehind { drawKeyFace(tone, if (pressed) 1f else 0f) }
 
-/** W206 and W220 keys go in by degrees, as far as [press]. */
+/** W206, W220 and R50 keys go in by degrees, as far as [press]. */
 internal fun DrawScope.drawKeyFace(tone: KeyTone, press: Float = 0f, corner: Dp = 15.dp) {
     if (ClusterStyle.isW220) {
         drawW220Key(press, corner.toPx())
+    } else if (ClusterStyle.isR50) {
+        drawR50Key(tone.face, press)
     } else if (ClusterStyle.isModern) {
         drawRect(tone.face.top)
     } else if (ClusterStyle.isW206) {
@@ -217,7 +234,7 @@ private fun Modifier.keyTray(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W201 -> well().padding(4.dp)
     ClusterDesign.W204 -> chromeBar()
     ClusterDesign.W206 -> glassBar()
-    ClusterDesign.W220, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> this
+    ClusterDesign.W220, ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> this
 }
 
 /** A tray for keys above each other. The keys share its height. */
@@ -278,7 +295,7 @@ fun Key(
     val corner = if (shape === FrameKeyShape) 5.dp else 15.dp
     Row(
         modifier = modifier
-            .then(if (ClusterStyle.isW220) Modifier.raisedKey(corner) else Modifier)
+            .then(if (ClusterStyle.isW220) Modifier.raisedKey(corner) else if (ClusterStyle.isR50) Modifier.keyRim(shape) else Modifier)
             .clip(shape)
             .then(if (outlined) Modifier.outlinedFace(shape, press) else Modifier.keyFace(tone, press, corner))
             .clickable(
@@ -395,6 +412,12 @@ fun IconKey(
     contentColor: Color = tone.content,
     enabled: Boolean = true,
 ) {
+    if (ClusterStyle.isR50) {
+        Key(onClick, modifier.size(50.dp, 48.dp), tone, contentColor, enabled, description) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(23.dp))
+        }
+        return
+    }
     if (ClusterStyle.isModern) {
         val face = when {
             LocalKeysOnPicture.current -> if (ClusterStyle.isOneUi) OneUiColors.Floating else WheelColors.Panel
@@ -466,6 +489,10 @@ private fun <T> SelectorKeys(options: List<Pair<T, String>>, selected: Set<T>, r
         StarSelector(options, selected, role, onSelect, modifier, height - 6.dp)
         return
     }
+    if (ClusterStyle.isR50) {
+        R50Selector(options, selected, role, onSelect, modifier, height)
+        return
+    }
     if (ClusterStyle.isModern) {
         PillSelector(options, selected, role, onSelect, modifier, height)
         return
@@ -526,6 +553,10 @@ fun RowScope.SwitchKey(label: String, icon: ImageVector, checked: Boolean, onChe
 fun TabKey(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     if (ClusterStyle.isW206) {
         BallTab(label, icon, selected, onClick, modifier)
+        return
+    }
+    if (ClusterStyle.isR50) {
+        ToggleTab(label, icon, selected, onClick, modifier)
         return
     }
     if (ClusterStyle.isModern) {

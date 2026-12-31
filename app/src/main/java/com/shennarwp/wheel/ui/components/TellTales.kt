@@ -86,8 +86,8 @@ internal class TellTale(
     val onClick: (() -> Unit)? = null,
 )
 
-/** The lamps of a recording. */
-internal class StatusTellTales(val recording: TellTale, val gps: TellTale, val start: TellTale, val lowBeam: TellTale)
+/** The lamps of a recording. Only the R50 design has the one for the [battery] of the phone. */
+internal class StatusTellTales(val recording: TellTale, val gps: TellTale, val start: TellTale, val lowBeam: TellTale, val battery: TellTale)
 
 /** Where the bulb shines through a glass, in parts of its size, and the direction in which it gets darker. No two neighbours are alike. */
 private class Bulb(val x: Float, val y: Float, val degrees: Float)

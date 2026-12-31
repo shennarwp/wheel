@@ -61,6 +61,7 @@ import com.shennarwp.wheel.ui.components.LocalSharedWheelPanel
 import com.shennarwp.wheel.ui.components.ModernLamps
 import com.shennarwp.wheel.ui.components.PageSection
 import com.shennarwp.wheel.ui.components.PageTitle
+import com.shennarwp.wheel.ui.components.R50LampStrip
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SwitchKey
@@ -131,7 +132,10 @@ fun SettingsScreen(
             ClusterStyle.design = design
             update { it.copy(design = design) }
         },
-        onNightDimming = { on -> update { it.copy(nightDimming = on) } },
+        onNightDimming = { on ->
+            ClusterStyle.dimsAtNight = on
+            update { it.copy(nightDimming = on) }
+        },
         onSimpleGraphics = { on ->
             ClusterStyle.isSimple = on
             update { it.copy(simpleGraphics = on) }
@@ -210,7 +214,8 @@ internal fun SettingsContent(
         second = {
             PageSection("Design", Modifier.padding(top = 8.dp, bottom = 10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ClusterDesign.entries.map { it to it.label }.chunked(4).forEach {
+                // The cars have the short names.
+                ClusterDesign.entries.map { it to it.label }.chunked(5).forEach {
                     SelectorKeys(it, settings.design, onDesign, Modifier.edgeToEdge().fillMaxWidth())
                 }
             }
@@ -220,6 +225,7 @@ internal fun SettingsContent(
                     ClusterDesign.W204 -> "Silver rings and a display"
                     ClusterDesign.W206 -> "Digital dials over a blue horizon"
                     ClusterDesign.W220 -> "Segment dials and wood"
+                    ClusterDesign.R50 -> "Silver dials and toggle switches"
                     ClusterDesign.LIGHT_BLUE -> "Modern and bright, with blue accents"
                     ClusterDesign.DARK_GREEN -> "Modern and dark, with green accents"
                     ClusterDesign.ONE_UI_DARK -> "Black, like the apps on a Samsung phone"
@@ -234,10 +240,11 @@ internal fun SettingsContent(
                     checked = settings.iconFollowsDesign,
                     onCheckedChange = onIconFollowsDesign,
                 )
-                if (!isViewer) {
+                // Only the dials of the R50 are lit on all pages.
+                if (!isViewer || ClusterStyle.isR50) {
                     SwitchRow(
                         title = "Dim at night",
-                        subtitle = "Recording page, after sunset",
+                        subtitle = if (ClusterStyle.isR50) "Red dials after sunset, dimmer recording" else "Recording page, after sunset",
                         icon = WheelIcons.Moon,
                         checked = settings.nightDimming,
                         onCheckedChange = onNightDimming,
@@ -464,7 +471,7 @@ private fun missingSummary(incomplete: Int?, lookup: TripLookup?, withoutWeather
 
 private val ClusterDesign.label: String
     get() = when (this) {
-        ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W206, ClusterDesign.W220 -> name
+        ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W206, ClusterDesign.W220, ClusterDesign.R50 -> name
         ClusterDesign.LIGHT_BLUE -> "Light blue"
         ClusterDesign.DARK_GREEN -> "Dark green"
         ClusterDesign.ONE_UI_DARK -> "One UI Dark"
@@ -617,7 +624,7 @@ private fun PermissionLamps() {
     PermissionStrip(permissions.missing, permissions.request)
 }
 
-/** Green lamps are granted. Amber ones are missing and can be tapped. A viewer only needs the location, so its other lamps are white. */
+/** Green lamps are granted. Amber ones are missing and can be tapped. A viewer only needs the location, so its other lamps are white, or off in the R50. */
 @Composable
 internal fun PermissionStrip(missing: List<PermissionLamp>, onRequest: (PermissionLamp) -> Unit) {
     val isViewer = LocalIsViewer.current
@@ -641,7 +648,7 @@ internal fun PermissionStrip(missing: List<PermissionLamp>, onRequest: (Permissi
     }
     if (ClusterStyle.isModern) {
         Column(Modifier.padding(top = 6.dp).fillMaxWidth().wideCard().padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 10.dp)) {
-            ModernLamps(tellTales, Arrangement.SpaceAround)
+            if (ClusterStyle.isR50) R50LampStrip(tellTales, Modifier.padding(horizontal = 8.dp)) else ModernLamps(tellTales, Arrangement.SpaceAround)
             Text(
                 help,
                 Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp),

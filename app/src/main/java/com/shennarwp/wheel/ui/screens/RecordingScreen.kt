@@ -64,6 +64,9 @@ import com.shennarwp.wheel.core.geo.Sun
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TriggerSource
+import com.shennarwp.wheel.core.stats.FuelLog
+import com.shennarwp.wheel.core.stats.isUpToDate
+import com.shennarwp.wheel.core.stats.tankLeft
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.recording.RecordingController
@@ -100,15 +103,15 @@ import com.shennarwp.wheel.ui.components.SmallKeyText
 import com.shennarwp.wheel.ui.components.SpeedHeader
 import com.shennarwp.wheel.ui.components.Speedometer
 import com.shennarwp.wheel.ui.components.StackedKey
-import com.shennarwp.wheel.ui.components.StopTriangle
 import com.shennarwp.wheel.ui.components.StatusTellTales
+import com.shennarwp.wheel.ui.components.StopTriangle
 import com.shennarwp.wheel.ui.components.TellTale
 import com.shennarwp.wheel.ui.components.TellTaleLabels
 import com.shennarwp.wheel.ui.components.TellTaleLight
 import com.shennarwp.wheel.ui.components.TellTaleStrip
 import com.shennarwp.wheel.ui.components.W204CompactSpeedometer
-import com.shennarwp.wheel.ui.components.W206Lamp
 import com.shennarwp.wheel.ui.components.W206CompactSpeedometer
+import com.shennarwp.wheel.ui.components.W206Lamp
 import com.shennarwp.wheel.ui.components.W206SpeedDial
 import com.shennarwp.wheel.ui.components.W220CompactSpeedometer
 import com.shennarwp.wheel.ui.components.W220DrivePanel
@@ -117,22 +120,23 @@ import com.shennarwp.wheel.ui.components.W220Speedometer
 import com.shennarwp.wheel.ui.components.WideFigure
 import com.shennarwp.wheel.ui.components.WithDialLamps
 import com.shennarwp.wheel.ui.components.WithHoodLamps
+import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.compactLamps
 import com.shennarwp.wheel.ui.components.driveLamps
-import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.edgeToEdge
+import com.shennarwp.wheel.ui.components.elevationLamps
 import com.shennarwp.wheel.ui.components.horizon
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.pageBackground
+import com.shennarwp.wheel.ui.components.speedometerLamps
 import com.shennarwp.wheel.ui.components.woodConsole
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatDuration
-import com.shennarwp.wheel.ui.components.elevationLamps
-import com.shennarwp.wheel.ui.components.speedometerLamps
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -163,14 +167,16 @@ internal fun rememberElapsedSeconds(status: RecordingStatus): Long {
     return seconds
 }
 
-/** Whether the sun is down where the phone is, checked every minute. Without a known position it counts as day. */
+/** Whether the sun is down where the phone is, checked every minute. Without a [livePosition] or another known one it counts as day. */
 @Composable
-private fun rememberIsNight(status: RecordingStatus): Boolean {
+internal fun rememberIsNight(livePosition: GeoPoint?, fallback: suspend () -> GeoPoint? = { null }): Boolean {
     val context = LocalContext.current
-    val livePosition by rememberUpdatedState(status.liveTrack.latest?.geoPoint)
-    val isNight by produceState(false) {
+    val live by rememberUpdatedState(livePosition)
+    // Known from the start, so that no page opens by day first.
+    val first = remember { lastKnownPosition(context)?.let { Sun.isDown(System.currentTimeMillis(), it) } == true }
+    val isNight by produceState(first) {
         while (true) {
-            val position = livePosition ?: lastKnownPosition(context)
+            val position = live ?: lastKnownPosition(context) ?: fallback()
             if (position != null) value = Sun.isDown(System.currentTimeMillis(), position)
             // Before the first fix there may be no position yet.
             delay(if (position == null) 5_000L else 60_000L)
@@ -258,7 +264,12 @@ internal data class DialSetup(
     val thresholds: SpeedThresholds = SpeedThresholds(),
     val odometerKm: Double? = null,
     val nightDimming: Boolean = false,
-)
+    val fuelLog: FuelLog? = null,
+    val tankLiters: Double? = null,
+) {
+    /** About how much of the tank is left after [meters] of this trip, from 0 to 1. Null if that cannot be estimated. */
+    fun tankLeft(meters: Double): Double? = fuelLog?.tankLeft(odometerKm?.plus(meters / 1_000.0), tankLiters)
+}
 
 @Composable
 fun RecordingScreen(
@@ -278,10 +289,15 @@ fun RecordingScreen(
     val setup by produceState(DialSetup(), repository, status.vehicleId) {
         value = runCatching {
             val settings = repository.loadSettings()
+            val vehicle = repository.listVehicles().firstOrNull { it.id == status.vehicleId }
+            // Only the dial of the R50 has a fuel gauge.
+            val fuelLog = vehicle?.takeIf { ClusterStyle.isR50 }?.let { FuelLog(repository.listFuelings(it.id)) }
             DialSetup(
                 thresholds = settings.speedThresholds,
                 nightDimming = settings.nightDimming,
-                odometerKm = repository.listVehicles().firstOrNull { it.id == status.vehicleId }?.odometerKm,
+                odometerKm = vehicle?.odometerKm,
+                fuelLog = fuelLog?.takeIf { it.isUpToDate(LocalDate.now()) },
+                tankLiters = vehicle?.tankLiters,
             )
         }.getOrDefault(DialSetup())
     }
@@ -322,7 +338,7 @@ fun RecordingScreen(
     }
 
     // The low beam lamp shows it without the dimming as well.
-    val isDark = rememberIsNight(status)
+    val isDark = rememberIsNight(status.liveTrack.latest?.geoPoint)
     RecordingContent(
         status = status,
         setup = setup,
@@ -354,7 +370,9 @@ internal fun RecordingContent(
     limitKmh: Int? = null,
     startsWithMap: Boolean = false,
 ) {
-    val backlight by animateFloatAsState(if (isNight) 1f else 0f, tween(800))
+    val ownBacklight by animateFloatAsState(if (isNight) 1f else 0f, tween(800))
+    // In the R50, all pages have the same light.
+    val backlight = if (ClusterStyle.isR50) LocalBacklight.current else ownBacklight
     CompositionLocalProvider(
         LocalBacklight provides backlight,
         LocalIsDark provides isDark,
@@ -395,6 +413,12 @@ private fun RecordingPage(
     val limitKmh = recordedLimitKmh.takeIf { hasGps }
     val distance = status.liveTrack.meters
     val w204 = ClusterStyle.isW204
+    if (ClusterStyle.isR50) {
+        R50RecordingPage(
+            status, setup, hasGps, distance, elapsed, limitKmh, message, showMap && status.isRecording, { showMap = !showMap }, onStart, onStop, onBack,
+        )
+        return
+    }
     if (ClusterStyle.isModern) {
         ModernRecordingPage(
             status, setup, hasGps, distance, elapsed, limitKmh, message, showMap && status.isRecording, { showMap = !showMap }, onStart, onStop, onBack,
@@ -796,7 +820,7 @@ private fun recordingLabel(status: RecordingStatus) = if (status.isFinalizing) "
 private fun gpsLabel(hasGps: Boolean) = if (hasGps) "GPS" else "No GPS"
 
 @Composable
-internal fun statusTellTales(status: RecordingStatus, hasGps: Boolean): StatusTellTales {
+internal fun statusTellTales(status: RecordingStatus, hasGps: Boolean, isBatteryLow: Boolean = false): StatusTellTales {
     val (start, icon) = triggerTellTale(status.triggerSource)
     val isDark = LocalIsDark.current
     val w201 = ClusterStyle.isW201
@@ -814,18 +838,29 @@ internal fun statusTellTales(status: RecordingStatus, hasGps: Boolean): StatusTe
     }
     val gpsLight = when {
         !hasGps -> TellTaleLight.Amber
+        // The gauge below it shows how good the signal is.
+        ClusterStyle.isR50 -> null
         w201 -> TellTaleLight.Green
         else -> TellTaleLight.Neutral
     }
+    // In the R50, the first is amber, and the second is the blue lamp at the top of the dial.
+    val startLight = if (ClusterStyle.isR50) TellTaleLight.Amber else TellTaleLight.Neutral
+    val beamLight = if (ClusterStyle.isR50) TellTaleLight.Neutral else TellTaleLight.Green
     return StatusTellTales(
         recording = TellTale(recordingLabel(status), WheelIcons.RecordLamp, light(TellTaleLight.Red, TellTaleLight.Red)),
         gps = TellTale(gpsLabel(hasGps), WheelIcons.Gps, light(gpsLight, TellTaleLight.Amber)),
-        start = TellTale(start, icon, light(TellTaleLight.Neutral, TellTaleLight.Neutral)),
+        start = TellTale(start, icon, light(startLight, startLight)),
         lowBeam = TellTale(
             "Low beam",
             lowBeamIcon,
-            light(TellTaleLight.Green.takeIf { isDark }, TellTaleLight.Green),
+            light(beamLight.takeIf { isDark }, beamLight),
             if (isDark) "On" else "Off",
+        ),
+        battery = TellTale(
+            "Phone battery",
+            WheelIcons.Battery,
+            light(TellTaleLight.Red.takeIf { isBatteryLow }, TellTaleLight.Red),
+            if (isBatteryLow) "Low" else null,
         ),
     )
 }

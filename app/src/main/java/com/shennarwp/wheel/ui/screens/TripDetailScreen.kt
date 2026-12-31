@@ -816,7 +816,7 @@ private fun SpeedPanel(stats: TripStats, replayKmh: () -> Double?) {
             ClusterDesign.W204 -> WheelColors.Ink to WheelColors.Accent
             ClusterDesign.W206 -> WheelColors.Yellow to WheelColors.Green
             ClusterDesign.W220 -> Color(0xFFEDE6DA) to WheelColors.Accent
-            ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> WheelColors.Accent to ModernColors.Second
+            ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> WheelColors.Accent to ModernColors.Second
         }
         // Speeds of three digits stay on one line at a width of 360 dp.
         val figuresWeight = when {

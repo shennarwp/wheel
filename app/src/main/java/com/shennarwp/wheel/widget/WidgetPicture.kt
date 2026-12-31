@@ -47,6 +47,7 @@ import com.shennarwp.wheel.ui.components.LargeKeyText
 import com.shennarwp.wheel.ui.components.LeftKeyShape
 import com.shennarwp.wheel.ui.components.ModernKeyText
 import com.shennarwp.wheel.ui.components.NeedleRed
+import com.shennarwp.wheel.ui.components.R50Colors
 import com.shennarwp.wheel.ui.components.RightKeyShape
 import com.shennarwp.wheel.ui.components.drawKeyFace
 import com.shennarwp.wheel.ui.components.drawKeyGap
@@ -162,6 +163,10 @@ private class WidgetPainter(
         ClusterDesign.W204 -> if (isKnob) knob(key) else chromeKey(key)
         ClusterDesign.W206 -> glassKey(key)
         ClusterDesign.W220 -> if (state.isActive) triangle(key) else raisedKey(key)
+        ClusterDesign.R50 -> {
+            inside(key) { drawLitScreen(key.height / 4) }
+            label(key, R50Colors.NightDigits, R50Colors.NightDigits, draw.displayStyle(22f))
+        }
         ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> {
             inside(key) { drawRoundRect(KeyTone.Primary.face.top, cornerRadius = CornerRadius(size.height / 2f)) }
             label(key, KeyTone.Primary.content, KeyTone.Primary.content, ModernKeyText)

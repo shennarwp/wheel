@@ -76,7 +76,7 @@ private val SignBlue = Color(0xFF1262C4)
 
 /** A square sign with sides of [side]. It is enamelled metal in the clusters, and flat in the modern designs or as a pin. */
 internal fun DrawScope.drawParkingSign(side: Float, isPin: Boolean = false) {
-    val flat = ClusterStyle.isModern || isPin
+    val flat = (ClusterStyle.isModern && !ClusterStyle.isR50) || isPin
     val square = Size(side, side)
     val corner = CornerRadius(side * 0.18f)
     if (!flat) {

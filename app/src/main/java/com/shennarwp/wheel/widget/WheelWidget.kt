@@ -110,7 +110,7 @@ internal fun WheelWidgetContent(state: WidgetState) {
         )
         Box(GlanceModifier.fillMaxSize().padding(start = key.left, top = key.top)) {
             // Rounded like the key, so that the ripple stays on it.
-            val corner = if (state.design == ClusterDesign.W201 || state.design == ClusterDesign.W220) key.height / 4 else key.height / 2
+            val corner = if (state.design == ClusterDesign.W201 || state.design == ClusterDesign.W220 || state.design == ClusterDesign.R50) key.height / 4 else key.height / 2
             Box(GlanceModifier.size(key.width, key.height).cornerRadius(corner).semantics { contentDescription = label }.then(action)) {}
         }
     }

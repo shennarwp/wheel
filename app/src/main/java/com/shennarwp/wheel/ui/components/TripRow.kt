@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -89,7 +92,7 @@ private fun Modifier.highlighted(tripId: String): Modifier {
         drawContent()
         // Rows without a card reach to the edges of their content, so the light goes a little beyond them.
         val beyond = if (ClusterStyle.isModern || ClusterStyle.isW220) 0f else 8.dp.toPx()
-        val radius = if (ClusterStyle.isOneUi) 0.dp else if (ClusterStyle.isModern) 18.dp else if (ClusterStyle.isW220) 0.dp else 10.dp
+        val radius = if (ClusterStyle.sharesCards) 0.dp else if (ClusterStyle.isModern) 18.dp else if (ClusterStyle.isW220) 0.dp else 10.dp
         drawRoundRect(
             WheelColors.Accent.copy(alpha = maxOf(0.24f * (highlight?.strength ?: 0f), if (isOpen) 0.16f else 0f)),
             Offset(-beyond, 0f),
@@ -118,7 +121,8 @@ fun TripRow(
     val route by produceState(trip.segments, trip) {
         value = trip.segments.ifEmpty { runCatching { loadRoute(trip.id) }.getOrDefault(emptyList()) }
     }
-    if (ClusterStyle.isOneUi) {
+    if (ClusterStyle.sharesCards) {
+        val inset = if (ClusterStyle.isR50) 14.dp else 24.dp
         Row(
             modifier
                 .highlighted(trip.id)
@@ -126,15 +130,15 @@ fun TripRow(
                 .heightIn(min = 66.dp)
                 // Opaque, to hide the keys under a row that can be swiped.
                 .background(background ?: WheelColors.Panel)
-                .bottomDivider(divider, start = 80.dp, end = 24.dp)
+                .bottomDivider(divider, start = if (ClusterStyle.isR50) 70.dp else 80.dp, end = inset)
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 24.dp),
-            Arrangement.spacedBy(if (hasNarrowColumns()) 10.dp else 16.dp),
+                .padding(horizontal = inset),
+            Arrangement.spacedBy(if (hasNarrowColumns()) 10.dp else if (ClusterStyle.isR50) 12.dp else 16.dp),
             Alignment.CenterVertically,
         ) {
             RouteThumbnail(route, trip.isStarred)
             Column(Modifier.weight(1f).padding(vertical = 9.dp)) {
-                Text(tripTitle(trip), style = WheelType.Body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(tripTitle(trip), style = if (ClusterStyle.isR50) WheelType.BodyBold else WheelType.Body, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Caption(date)
                 if (note != null) RowNote(note)
             }
@@ -259,6 +263,11 @@ private fun RouteThumbnail(route: List<TrackSegment>, isStarred: Boolean) {
         if (isStarred) {
             val inset = if (ClusterStyle.isW206 || ClusterStyle.isOneUi) 0.dp else if (ClusterStyle.isModern) 5.dp else 3.dp
             val color = if (ClusterStyle.isW220) ScreenColors.Gold else WheelColors.Accent
+            if (ClusterStyle.isR50) {
+                // Beside the route, on a spot of its own.
+                Icon(WheelIcons.StarFilled, "Starred", Modifier.align(Alignment.BottomEnd).offset(3.dp, 2.dp).background(WheelColors.Panel, CircleShape).padding(2.dp).size(13.dp), color)
+                return@Box
+            }
             Icon(WheelIcons.StarFilled, "Starred", Modifier.padding(inset).size(if (ClusterStyle.isModern) 15.dp else 13.dp), color)
         }
     }
@@ -268,6 +277,19 @@ private fun RouteThumbnail(route: List<TrackSegment>, isStarred: Boolean) {
 @Composable
 private fun RouteShape(route: List<TrackSegment>) {
     val lines = remember(route) { thumbnailLines(route) }
+    if (ClusterStyle.isR50) {
+        SilverDisc(44.dp) {
+            Canvas(Modifier.fillMaxSize()) {
+                val reach = size.width * 0.62f
+                lines.forEach { line ->
+                    val path = Path()
+                    line.forEachIndexed { index, point -> (center + point * reach).let { if (index == 0) path.moveTo(it.x, it.y) else path.lineTo(it.x, it.y) } }
+                    drawPath(path, R50Colors.Route, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+            }
+        }
+        return
+    }
     if (ClusterStyle.isOneUi) {
         Canvas(Modifier.size(40.dp).background(OneUiColors.RouteTile, RoundedCornerShape(15.dp))) {
             // The lines are wider than they are high.

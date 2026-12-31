@@ -113,6 +113,7 @@ fun Modifier.pageBackground(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W204 -> drawBehind { drawRect(W204Panel) }
     ClusterDesign.W206 -> nightBackground()
     ClusterDesign.W220 -> drawBehind { drawRect(W220Panel) }
+    ClusterDesign.R50 -> drawBehind { drawR50Panel() }
     ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> background(WheelColors.Background)
 }
 
@@ -256,7 +257,7 @@ fun PageTitle(title: String, action: (@Composable () -> Unit)? = null) {
 
 @Composable
 fun BackKey(onBack: () -> Unit) {
-    if (ClusterStyle.isModern) {
+    if (ClusterStyle.isModern && !ClusterStyle.isR50) {
         // Without a face, the arrow lines up with the text below it.
         val onPicture = LocalKeysOnPicture.current
         val face = if (!onPicture) Color.Transparent else if (ClusterStyle.isOneUi) OneUiColors.Floating else WheelColors.Panel
@@ -270,7 +271,7 @@ fun BackKey(onBack: () -> Unit) {
 fun BackHeader(title: String, onBack: () -> Unit, style: TextStyle = WheelType.ScreenTitle, trailing: (@Composable () -> Unit)? = null) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern) 0.dp else 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern && !ClusterStyle.isR50) 0.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BackKey(onBack)
@@ -301,7 +302,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun Category(title: String, content: @Composable ColumnScope.() -> Unit) = Layout({
     val margin = if (ClusterStyle.isOneUi) 4.dp else 0.dp
-    Text(title, Modifier.padding(start = margin, top = 30.dp).semantics { heading() }, style = WheelType.PageTitle.copy(fontSize = if (ClusterStyle.isOneUi) 20.sp else 23.sp, lineHeight = 29.sp))
+    Text(title, Modifier.padding(start = margin, top = 30.dp).semantics { heading() }, style = WheelType.PageTitle.copy(fontSize = if (ClusterStyle.isOneUi) 20.sp else if (ClusterStyle.isR50) 32.sp else 23.sp, lineHeight = if (ClusterStyle.isR50) 37.sp else 29.sp))
     Column(content = content)
 }) { (heading, sections), constraints ->
     val below = sections.measure(constraints)
@@ -457,7 +458,7 @@ fun SwitchRow(
         if (ClusterStyle.isModern) {
             IconSquare(icon)
             TitleAndSubtitle(title, subtitle)
-            ModernSwitch(checked)
+            if (ClusterStyle.isR50) ToggleSwitch(checked) else ModernSwitch(checked)
             return@Row
         }
         if (ClusterStyle.isW220) {

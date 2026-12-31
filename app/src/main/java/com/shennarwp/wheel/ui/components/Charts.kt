@@ -537,7 +537,7 @@ internal fun LevelBar(fraction: Float, modifier: Modifier = Modifier, knobColor:
     ClusterDesign.W204 -> BlockBar(fraction, modifier)
     ClusterDesign.W206 -> GlowBar(fraction, modifier)
     ClusterDesign.W220 -> ScreenBlocks(fraction, modifier)
-    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> PillBar(fraction, modifier)
+    ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> PillBar(fraction, modifier)
 }
 
 /** Widths of the marks under a slider, from min to max, relative to the gap between them. */

@@ -60,7 +60,7 @@ internal fun ColumnScope.MonthList(state: LazyGridState, isEmpty: Boolean, conte
             GridCells.Fixed(1),
             state = state,
             contentPadding = PaddingValues(bottom = if (ClusterStyle.isW220) 0.dp else 20.dp),
-            verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern && !ClusterStyle.isOneUi) 8.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern && !ClusterStyle.sharesCards) 8.dp else 0.dp),
             content = content,
         )
     }
@@ -79,8 +79,7 @@ internal fun <T> LazyGridScope.monthRows(items: List<T>, columns: Int, keyOf: (T
     val lines = monthLines(items.size, columns)
     items(lines, key = { keyOf(items[it * columns]) }) { line ->
         val gap = if (ClusterStyle.isModern) 12.dp else if (ClusterStyle.isW220) 1.dp else 24.dp
-        // In the One UI design, they share a card.
-        val card = if (ClusterStyle.isOneUi) Modifier.cardLine(line == 0, line == lines - 1) else Modifier
+        val card = if (ClusterStyle.sharesCards) Modifier.cardLine(line == 0, line == lines - 1) else Modifier
         Row(card.height(IntrinsicSize.Min), Arrangement.spacedBy(gap)) {
             for (index in line * columns until (line + 1) * columns) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -97,6 +96,10 @@ internal fun <T> LazyGridScope.monthRows(items: List<T>, columns: Int, keyOf: (T
 internal fun MonthHeading(month: String, summary: String) {
     if (ClusterStyle.isW220) {
         MonthBar(month, summary)
+        return
+    }
+    if (ClusterStyle.isR50) {
+        MonthDisplay(month, summary)
         return
     }
     if (ClusterStyle.isOneUi) {

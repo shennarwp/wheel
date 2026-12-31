@@ -28,6 +28,9 @@ object ClusterStyle {
     /** Leaves out glow, soft shadows and moving needles, for slow phones. */
     var isSimple by mutableStateOf(false)
 
+    /** Whether the dials are lit after sunset, and the recording page is dimmer then. */
+    var dimsAtNight by mutableStateOf(true)
+
     /** False until the design has been read from the settings, so that the app never starts in the wrong one. */
     val isLoaded: Boolean get() = current != null
 
@@ -36,11 +39,17 @@ object ClusterStyle {
     val isW206: Boolean get() = design == ClusterDesign.W206
     val isW220: Boolean get() = design == ClusterDesign.W220
 
-    /** The flat designs with cards. */
-    val isModern: Boolean get() = design == ClusterDesign.LIGHT_BLUE || design == ClusterDesign.DARK_GREEN || isOneUi
+    /** The designs with cards. All but the [isR50] are flat. */
+    val isModern: Boolean get() = design == ClusterDesign.LIGHT_BLUE || design == ClusterDesign.DARK_GREEN || isOneUi || isR50
 
     /** The modern design with cards from edge to edge on black, which has some pages of its own. */
     val isOneUi: Boolean get() = design == ClusterDesign.ONE_UI_DARK
+
+    /** The dials, switches and displays of a Mini, on cards. */
+    val isR50: Boolean get() = design == ClusterDesign.R50
+
+    /** Whether the rows of a long list share a card. In the other designs with cards, each row is one of its own. */
+    val sharesCards: Boolean get() = isOneUi || isR50
 
     /** True for dark text on a light page. */
     val isLight: Boolean get() = design == ClusterDesign.LIGHT_BLUE
@@ -55,12 +64,14 @@ internal class ByDesign<T>(
     private val lightBlue: T,
     private val darkGreen: T = lightBlue,
     private val oneUi: T = darkGreen,
+    private val r50: T = darkGreen,
 ) {
     operator fun getValue(owner: Any?, property: KProperty<*>): T = when (ClusterStyle.design) {
         ClusterDesign.W201 -> w201
         ClusterDesign.W204 -> w204
         ClusterDesign.W206 -> w206
         ClusterDesign.W220 -> w220
+        ClusterDesign.R50 -> r50
         ClusterDesign.LIGHT_BLUE -> lightBlue
         ClusterDesign.DARK_GREEN -> darkGreen
         ClusterDesign.ONE_UI_DARK -> oneUi

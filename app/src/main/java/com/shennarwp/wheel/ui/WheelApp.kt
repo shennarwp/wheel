@@ -4,6 +4,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +63,7 @@ import com.shennarwp.wheel.data.DeviceSync
 import com.shennarwp.wheel.data.SyncRole
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.components.KeyTray
+import com.shennarwp.wheel.ui.components.LocalBacklight
 import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.LocalPageGlow
 import com.shennarwp.wheel.ui.components.LocalTripHighlight
@@ -69,9 +72,11 @@ import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.TabKey
 import com.shennarwp.wheel.ui.components.TripHighlight
 import com.shennarwp.wheel.ui.components.chromeBar
+import com.shennarwp.wheel.ui.components.fadedEnds
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.pageBackground
+import com.shennarwp.wheel.ui.components.togglePanel
 import com.shennarwp.wheel.ui.components.well
 import com.shennarwp.wheel.ui.components.woodConsole
 import com.shennarwp.wheel.ui.components.woodRail
@@ -102,6 +107,7 @@ import com.shennarwp.wheel.ui.screens.VehicleEditScreen
 import com.shennarwp.wheel.ui.screens.VehicleScreen
 import com.shennarwp.wheel.ui.screens.VehiclesScreen
 import com.shennarwp.wheel.ui.screens.YearReviewScreen
+import com.shennarwp.wheel.ui.screens.rememberIsNight
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
@@ -216,6 +222,15 @@ private fun WithTripHighlight(entry: NavBackStackEntry, content: @Composable () 
     CompositionLocalProvider(LocalTripHighlight provides highlight, content)
 }
 
+/** The light of the dials on all pages of the R50, from 0 by day to 1 after sunset. */
+@Composable
+private fun rememberBacklight(repository: WheelRepository): Float {
+    // A device that only views trips may not know where it is.
+    val isNight = rememberIsNight(null) { runCatching { repository.lastTripEnd() }.getOrNull() }
+    val backlight by animateFloatAsState(if (isNight && ClusterStyle.dimsAtNight) 1f else 0f, tween(800))
+    return backlight
+}
+
 private fun NavHostController.openTab(route: String) {
     navigate(route) {
         popUpTo(Routes.DASHBOARD) { saveState = true }
@@ -270,7 +285,11 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
         }
     }
 
-    CompositionLocalProvider(LocalPageGlow provides (showTabs || currentRoute == Routes.RECORD), LocalIsViewer provides isViewer) {
+    CompositionLocalProvider(
+        LocalPageGlow provides (showTabs || currentRoute == Routes.RECORD),
+        LocalIsViewer provides isViewer,
+        LocalBacklight provides if (ClusterStyle.isR50) rememberBacklight(repository) else 0f,
+    ) {
         Row(
             Modifier
                 .fillMaxSize()
@@ -559,9 +578,9 @@ private fun DeletionNotice(change: Long, onUndo: () -> Unit, onTimeout: () -> Un
     NoticeBar("Trip deleted", "Undo", WheelIcons.Undo, onUndo, modifier.padding(horizontal = 20.dp, vertical = if (isLandscape()) 3.dp else 8.dp))
 }
 
-/** Whether the tabs are a row in the middle of the bottom. The keys of the W201 and W204 designs belong side by side, and a tablet has the height for it. */
+/** Whether the tabs are a row in the middle of the bottom. The keys of the W201 and W204 designs and the switches of the R50 belong side by side, and a tablet has the height for it. */
 @Composable
-private fun hasCentredTabs(): Boolean = isLandscape() && isLargeScreen() && (ClusterStyle.isW201 || ClusterStyle.isW204)
+private fun hasCentredTabs(): Boolean = isLandscape() && isLargeScreen() && (ClusterStyle.isW201 || ClusterStyle.isW204 || ClusterStyle.isR50)
 
 /** The width of a key in a centred row. */
 private val CentredTabWidth = 112.dp
@@ -591,6 +610,14 @@ private fun BottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
             RowDivider()
             Row(Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp).fillMaxWidth().selectableGroup()) {
                 bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).height(70.dp)) }
+            }
+        }
+        return
+    }
+    if (ClusterStyle.isR50) {
+        Box(Modifier.fillMaxWidth().togglePanel().navigationBarsPadding().padding(bottom = 2.dp), Alignment.Center) {
+            Row(Modifier.widthIn(max = 460.dp).fadedEnds().selectableGroup()) {
+                bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f)) }
             }
         }
         return
@@ -634,17 +661,17 @@ private fun TabRail(currentRoute: String?, onSelect: (String) -> Unit) {
     Column(
         Modifier
             .fillMaxHeight()
-            .then(if (ClusterStyle.isW220) Modifier.woodRail().padding(end = 12.dp) else Modifier)
+            .then(if (ClusterStyle.isW220) Modifier.woodRail().padding(end = 12.dp) else if (ClusterStyle.isR50) Modifier.togglePanel(sideways = true).padding(end = 6.dp) else Modifier)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(start = 12.dp, top = 8.dp, bottom = 12.dp)
-            .width(76.dp)
+            .width(if (ClusterStyle.isR50) 82.dp else 76.dp)
             .selectableGroup()
             .then(
                 when (ClusterStyle.design) {
                     ClusterDesign.W201 -> Modifier.well().padding(4.dp)
                     ClusterDesign.W204 -> Modifier.chromeBar()
-                    ClusterDesign.W206, ClusterDesign.W220, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> Modifier
+                    ClusterDesign.W206, ClusterDesign.W220, ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> Modifier
                 },
             ),
         verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isW220) 7.dp else 3.dp),

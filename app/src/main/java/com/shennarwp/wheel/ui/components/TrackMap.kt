@@ -230,7 +230,7 @@ private suspend fun CameraPositionState.openWith(context: Context, update: () ->
 }
 
 private fun mapStyle(): String = when (ClusterStyle.design) {
-    ClusterDesign.W201, ClusterDesign.W204 -> DARK_MAP_STYLE
+    ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.R50 -> DARK_MAP_STYLE
     ClusterDesign.W206 -> BLUE_MAP_STYLE
     ClusterDesign.W220 -> SCREEN_MAP_STYLE
     ClusterDesign.LIGHT_BLUE -> LIGHT_MAP_STYLE
@@ -670,7 +670,7 @@ private fun WeatherMarker(weather: MapWeather, below: Boolean, onClick: (() -> U
 internal fun speedPinColor(): Color = when (ClusterStyle.design) {
     ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W220 -> WheelColors.Accent
     ClusterDesign.W206 -> WheelColors.Green
-    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> ModernColors.Second
+    ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> ModernColors.Second
 }
 
 /** A pin that carries a speed. The picture of a trip draws the same one. */

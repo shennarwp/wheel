@@ -126,9 +126,11 @@ internal fun hasWideCards(): Boolean = ClusterStyle.isOneUi && LocalWideCards.cu
 /** One line of a card that consists of several rows of a long list. */
 @Composable
 internal fun Modifier.cardLine(isFirst: Boolean, isLast: Boolean): Modifier {
-    val top = if (isFirst) 26.dp else 0.dp
-    val bottom = if (isLast) 26.dp else 0.dp
-    return fillMaxWidth().wideCard(RoundedCornerShape(top, top, bottom, bottom))
+    val corner = if (ClusterStyle.isR50) 16.dp else 26.dp
+    val top = if (isFirst) corner else 0.dp
+    val bottom = if (isLast) corner else 0.dp
+    val shape = RoundedCornerShape(top, top, bottom, bottom)
+    return fillMaxWidth().then(if (hasWideCards()) Modifier.overMargins() else Modifier).card(shape, isLine = true)
 }
 
 // Text

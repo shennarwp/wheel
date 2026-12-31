@@ -86,6 +86,7 @@ class WheelApplication : Application() {
                 runCatching { repository.loadSettings() }
                     .onSuccess {
                         ClusterStyle.isSimple = it.simpleGraphics
+                        ClusterStyle.dimsAtNight = it.nightDimming
                         ClusterStyle.design = it.design
                     }
                     .onFailure {

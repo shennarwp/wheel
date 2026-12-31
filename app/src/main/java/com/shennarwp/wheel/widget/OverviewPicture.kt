@@ -35,7 +35,10 @@ import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelType
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.tan
@@ -57,6 +60,7 @@ internal fun overviewLayout(overview: Overview, size: DpSize, fontScale: Float):
         ClusterDesign.W204 -> tunerLayout(overview, size, scale)
         ClusterDesign.W206 -> homeScreenLayout(overview, size, scale)
         ClusterDesign.W220 -> comandLayout(overview, size, scale)
+        ClusterDesign.R50 -> displayLayout(overview, size, scale)
         ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> cardLayout(overview, size, scale)
         ClusterDesign.ONE_UI_DARK -> oneUiLayout(overview, size, scale)
     }
@@ -79,6 +83,7 @@ internal fun overviewPicture(context: Context, overview: Overview, layout: Overv
             widgetPicture(context, layout.size) { if (wood == null) drawTuner(screen, pixel) else drawComand(screen, pixel, wood) }
         }
         ClusterDesign.W206 -> widgetPicture(context, layout.size, LARGEST_TEXT) { HomeScreenPainter(overview, layout, it, this).paint() }
+        ClusterDesign.R50 -> widgetPicture(context, layout.size, LARGEST_TEXT) { DisplayPainter(overview, layout, it, this).paint() }
         ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> widgetPicture(context, layout.size, LARGEST_TEXT) { CardPainter(overview, layout, it, this).paint() }
         ClusterDesign.ONE_UI_DARK -> widgetPicture(context, layout.size, LARGEST_TEXT) { OneUiPainter(overview, layout, it, this).paint() }
     }
@@ -151,6 +156,47 @@ internal abstract class OverviewPainter(protected val overview: Overview, protec
         val scale = minOf(size.width / maxOf(right - left, 1e-6), size.height / maxOf(upper - lower, 1e-6))
         fun place(point: GeoPoint) = middle + Offset(((x(point) - (left + right) / 2) * scale).toFloat(), (((upper + lower) / 2 - y(point)) * scale).toFloat())
         return route.filter { it.isNotEmpty() }.map { it.map(::place) }
+    }
+
+    /** Fills the [cells] of a grid over the [area]. */
+    private fun pixels(cells: Set<Pair<Int, Int>>, area: DpRect, ink: Color, pixel: Dp) {
+        val cell = pixel.toPx()
+        val gap = 0.5.dp.toPx()
+        cells.forEach { (x, y) -> drawRect(ink, Offset(area.left.toPx() + x * cell, area.top.toPx() + y * cell), Size(cell - gap, cell - gap)) }
+    }
+
+    /** The route in square dots of the size of a [pixel]. */
+    protected fun pixelRoute(route: List<List<GeoPoint>>, area: DpRect, ink: Color, pixel: Dp) {
+        val cell = pixel.toPx()
+        val count = (area.width.toPx() / cell).toInt()
+        // Room for the dots at the ends.
+        val placed = placeRoute(route, Offset(count / 2f - 0.5f, count / 2f - 0.5f), Size(count - 4f, count - 4f))
+        val cells = mutableSetOf<Pair<Int, Int>>()
+        fun fill(at: Offset, steps: IntRange, isRound: Boolean) {
+            val x = at.x.roundToInt()
+            val y = at.y.roundToInt()
+            for (across in steps) for (down in steps) {
+                val isCorner = (across == steps.first || across == steps.last) && (down == steps.first || down == steps.last)
+                if (!isRound || !isCorner) cells += x + across to y + down
+            }
+        }
+        placed.forEach { segment ->
+            segment.zipWithNext { from, to ->
+                val steps = ceil(maxOf(abs(to.x - from.x), abs(to.y - from.y)) * 2).toInt().coerceAtLeast(1)
+                for (step in 0..steps) fill(from + (to - from) * (step / steps.toFloat()), 0..1, isRound = false)
+            }
+        }
+        val all = placed.flatten()
+        fill(all.first(), -1..2, isRound = true)
+        fill(all.last(), -1..2, isRound = true)
+        pixels(cells, area, ink, pixel)
+    }
+
+    /** For a recording, whose route is not known yet. */
+    protected fun pixelDot(area: DpRect, ink: Color, pixel: Dp) {
+        val count = (area.width.toPx() / pixel.toPx()).toInt()
+        val middle = (count - 1) / 2f
+        pixels((0 until count).flatMap { x -> (0 until count).map { y -> x to y } }.filter { (x, y) -> hypot(x - middle, y - middle) < count * 0.24f }.toSet(), area, ink, pixel)
     }
 
     protected fun drawRoute(placed: List<List<Offset>>, brush: Brush, width: Dp) = placed.forEach { segment ->

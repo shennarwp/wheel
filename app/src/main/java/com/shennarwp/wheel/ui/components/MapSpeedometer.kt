@@ -19,6 +19,7 @@ internal fun MapSpeedometer(speedKmh: Double, tripMeters: Double, modifier: Modi
         ClusterDesign.W204 -> W204CompactSpeedometer(speedKmh, tripMeters, modifier)
         ClusterDesign.W206 -> W206CompactSpeedometer(speedKmh, modifier)
         ClusterDesign.W220 -> W220RoundSpeedometer(speedKmh, modifier)
+        ClusterDesign.R50 -> R50CompactSpeedometer(speedKmh, modifier)
         // The open dial has no face of its own.
         ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> ModernCompactSpeedometer(
             speedKmh,

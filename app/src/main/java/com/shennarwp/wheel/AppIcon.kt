@@ -41,6 +41,7 @@ internal object AppIcon {
             ClusterDesign.W204 -> "IconW204"
             ClusterDesign.W206 -> "IconW206"
             ClusterDesign.W220 -> "IconW220"
+            ClusterDesign.R50 -> "IconR50"
             ClusterDesign.LIGHT_BLUE -> "IconLightBlue"
             ClusterDesign.DARK_GREEN -> "IconDarkGreen"
             ClusterDesign.ONE_UI_DARK -> "IconOneUi"

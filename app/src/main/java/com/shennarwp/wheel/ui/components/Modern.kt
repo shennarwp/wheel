@@ -81,16 +81,17 @@ import kotlin.math.roundToInt
 
 // Cards and rows
 
-internal val CardShape get() = if (ClusterStyle.isOneUi) OneUiCardShape else ModernCardShape
+internal val CardShape get() = if (ClusterStyle.isOneUi) OneUiCardShape else if (ClusterStyle.isR50) R50CardShape else ModernCardShape
 
 private val ModernCardShape = RoundedCornerShape(20.dp)
 private val OneUiCardShape = RoundedCornerShape(26.dp)
+private val R50CardShape = RoundedCornerShape(16.dp)
 
-internal fun Modifier.card(shape: Shape = CardShape): Modifier = this
+internal fun Modifier.card(shape: Shape = CardShape, isLine: Boolean = false): Modifier = this
     .clip(shape)
-    .background(WheelColors.Panel)
+    .then(if (ClusterStyle.isR50 && !isLine) Modifier.background(R50Card) else Modifier.background(WheelColors.Panel))
     // It would cover the lines between the rows of a list.
-    .then(if (ClusterStyle.isOneUi) Modifier else Modifier.border(1.dp, WheelColors.PanelBorder, shape))
+    .then(if (ClusterStyle.isOneUi || isLine) Modifier else Modifier.border(1.dp, WheelColors.PanelBorder, shape))
 
 private val RowPadding get() = if (ClusterStyle.isOneUi) PaddingValues(horizontal = 24.dp, vertical = 6.dp) else PaddingValues(horizontal = 14.dp, vertical = 2.dp)
 
@@ -134,6 +135,10 @@ fun Section(title: String, titleModifier: Modifier = Modifier, titleOnCard: Bool
 /** The symbol at the start of a row. */
 @Composable
 internal fun IconSquare(icon: ImageVector) {
+    if (ClusterStyle.isR50) {
+        SilverDisc(38.dp) { Icon(icon, contentDescription = null, Modifier.size(21.dp), R50Colors.Ink) }
+        return
+    }
     if (ClusterStyle.isOneUi) {
         Box(Modifier.size(36.dp).background(OneUiColors.square(icon), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, Modifier.size(20.dp), Color.White)
@@ -148,6 +153,10 @@ internal fun IconSquare(icon: ImageVector) {
 /** Large figures side by side on a tonal panel, each below its label. */
 @Composable
 internal fun TonalStrip(vararg figures: Pair<String, String>, modifier: Modifier = Modifier, isOnCard: Boolean = false) {
+    if (ClusterStyle.isR50) {
+        DisplayStrip(figures, modifier)
+        return
+    }
     val oneUi = ClusterStyle.isOneUi
     val face = if (oneUi && isOnCard) Modifier else if (oneUi) Modifier.wideCard() else Modifier.background(ModernColors.TonalPanel, CardShape)
     Row(modifier.fillMaxWidth().then(face).padding(vertical = if (oneUi && !isOnCard) 16.dp else if (oneUi) 4.dp else 12.dp).height(IntrinsicSize.Min)) {

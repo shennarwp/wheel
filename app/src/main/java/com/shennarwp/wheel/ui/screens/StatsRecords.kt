@@ -39,6 +39,7 @@ import com.shennarwp.wheel.ui.components.ValueRow
 import com.shennarwp.wheel.ui.components.WheelPopup
 import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.bottomDivider
+import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.mutedInk
 import com.shennarwp.wheel.ui.components.onSurface
 import com.shennarwp.wheel.ui.components.screenGlass
@@ -174,10 +175,10 @@ private fun PeriodSheet(
     WheelPopup(title, onDismiss) {
         Caption("${formatCount(period.trips.size, "trip")}, ${formatDistance(period.meters)}", Modifier.padding(bottom = 10.dp))
         val list = @Composable {
-            val oneUi = ClusterStyle.isOneUi
+            val shared = ClusterStyle.sharesCards
             Column(
-                if (oneUi) Modifier.clip(RoundedCornerShape(24.dp)).background(OneUiColors.Inner) else Modifier,
-                Arrangement.spacedBy(if (ClusterStyle.isModern && !oneUi) 8.dp else 0.dp),
+                if (ClusterStyle.isR50) Modifier.card() else if (shared) Modifier.clip(RoundedCornerShape(24.dp)).background(OneUiColors.Inner) else Modifier,
+                Arrangement.spacedBy(if (ClusterStyle.isModern && !shared) 8.dp else 0.dp),
             ) {
                 period.trips.forEachIndexed { index, trip ->
                     TripRow(

@@ -109,6 +109,21 @@
                 android:resource="@xml/shortcuts_w220" />
         </activity-alias>
         <activity-alias
+            android:name=".IconR50"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_r50"
+            android:roundIcon="@mipmap/ic_launcher_r50"
+            android:targetActivity=".WheelActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts_r50" />
+        </activity-alias>
+        <activity-alias
             android:name=".IconLightBlue"
             android:enabled="false"
             android:exported="true"

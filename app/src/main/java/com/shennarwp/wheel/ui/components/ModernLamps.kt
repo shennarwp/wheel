@@ -32,6 +32,7 @@ internal fun ModernLamps(
                 TellTaleLight.Red -> ModernColors.RedLamp
                 TellTaleLight.Amber -> ModernColors.YellowLamp
                 TellTaleLight.Green -> ModernColors.GreenLamp
+                TellTaleLight.Neutral if ClusterStyle.isR50 -> light.ink to light.near
                 TellTaleLight.Neutral, TellTaleLight.White -> ModernColors.PlainLamp
             }
             val shape = if (raised) Modifier.shadow(2.dp, CircleShape) else Modifier

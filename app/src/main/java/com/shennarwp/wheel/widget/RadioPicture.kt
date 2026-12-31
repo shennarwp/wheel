@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.width
-import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.ui.components.drawParkingSign
 import com.shennarwp.wheel.ui.theme.DisplayFont
 import com.shennarwp.wheel.ui.theme.WheelColors
@@ -26,10 +25,6 @@ import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 import java.text.Normalizer
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.hypot
-import kotlin.math.roundToInt
 
 private val Edge = 10.dp
 private val Gap = 7.dp
@@ -128,7 +123,7 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
         val side = if (hasPicture) minOf(lower - upper, 66.dp) else 0.dp
         if (hasPicture) {
             val picture = DpRect(glass.left + 6.dp, glass.top + (glass.height - side) / 2, glass.left + 6.dp + side, glass.top + (glass.height + side) / 2)
-            if (trip.id == null) recordingDot(picture) else route(trip.route, picture)
+            if (trip.id == null) pixelDot(picture, Ink, Pixel) else pixelRoute(trip.route, picture, Ink, Pixel)
             drawRect(Ink, Offset((picture.right + 6.dp).toPx(), upper.toPx()), Size(1.dp.toPx(), (lower - upper).toPx()), alpha = 0.25f)
         }
         val text = DpRect(if (hasPicture) glass.left + side + 21.dp else glass.left + inset, upper, glass.right - inset, lower)
@@ -277,45 +272,6 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
             'l' to floatArrayOf(centre, half + line, centre, height - line),
             'm' to floatArrayOf(width - x, height - y, centre + inner, half + y),
         )
-    }
-
-    /** Fills the [cells] of a grid over the [area]. */
-    private fun pixels(cells: Set<Pair<Int, Int>>, area: DpRect) {
-        val cell = Pixel.toPx()
-        val gap = 0.5.dp.toPx()
-        cells.forEach { (x, y) -> drawRect(Ink, Offset(area.left.toPx() + x * cell, area.top.toPx() + y * cell), Size(cell - gap, cell - gap)) }
-    }
-
-    private fun route(route: List<List<GeoPoint>>, area: DpRect) {
-        val cell = Pixel.toPx()
-        val count = (area.width.toPx() / cell).toInt()
-        // Room for the dots at the ends.
-        val placed = placeRoute(route, Offset(count / 2f - 0.5f, count / 2f - 0.5f), Size(count - 4f, count - 4f))
-        val cells = mutableSetOf<Pair<Int, Int>>()
-        fun fill(at: Offset, steps: IntRange, isRound: Boolean) {
-            val x = at.x.roundToInt()
-            val y = at.y.roundToInt()
-            for (across in steps) for (down in steps) {
-                val isCorner = (across == steps.first || across == steps.last) && (down == steps.first || down == steps.last)
-                if (!isRound || !isCorner) cells += x + across to y + down
-            }
-        }
-        placed.forEach { segment ->
-            segment.zipWithNext { from, to ->
-                val steps = ceil(maxOf(abs(to.x - from.x), abs(to.y - from.y)) * 2).toInt().coerceAtLeast(1)
-                for (step in 0..steps) fill(from + (to - from) * (step / steps.toFloat()), 0..1, isRound = false)
-            }
-        }
-        val all = placed.flatten()
-        fill(all.first(), -1..2, isRound = true)
-        fill(all.last(), -1..2, isRound = true)
-        pixels(cells, area)
-    }
-
-    private fun recordingDot(area: DpRect) {
-        val count = (area.width.toPx() / Pixel.toPx()).toInt()
-        val middle = (count - 1) / 2f
-        pixels((0 until count).flatMap { x -> (0 until count).map { y -> x to y } }.filter { (x, y) -> hypot(x - middle, y - middle) < count * 0.24f }.toSet(), area)
     }
 
     private companion object {

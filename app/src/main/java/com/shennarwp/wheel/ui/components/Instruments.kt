@@ -48,6 +48,7 @@ import com.shennarwp.wheel.ui.theme.DialUnitFont
 import com.shennarwp.wheel.ui.theme.DisplayFont
 import com.shennarwp.wheel.ui.theme.FigureFont
 import com.shennarwp.wheel.ui.theme.GaugeFont
+import com.shennarwp.wheel.ui.theme.NarrowFont
 import com.shennarwp.wheel.ui.theme.TextFont
 import com.shennarwp.wheel.ui.theme.WheelColors
 import java.util.Locale
@@ -113,8 +114,11 @@ internal enum class Lettering(val scale: Float, val digitCentre: Float, val feat
     /** Charts on a screen of the W220. */
     Screen(1f, 0.36f, "tnum", hasBold = true),
 
-    /** Dot matrix display of the W204 and the W220. */
+    /** Dot matrix display of the W204, the W220 and the R50. */
     Display(1f, 0.38f, "\"kern\" 0"),
+
+    /** Words on the R50 dials. */
+    Narrow(1f, 0.36f, "tnum"),
     ;
 
     val family: FontFamily
@@ -126,6 +130,7 @@ internal enum class Lettering(val scale: Float, val digitCentre: Float, val feat
             Unit -> DialUnitFont
             Wide -> FigureFont
             Display -> DisplayFont
+            Narrow -> NarrowFont
         }
 }
 
@@ -625,6 +630,10 @@ fun PeriodSpeedometer(
     val maximum = rememberNeedle(speedAngle(maximumKmh), SPEED_REST)
     val averageText = averageKmh.roundToInt().toString()
     val maximumText = maximumKmh.roundToInt().toString()
+    if (ClusterStyle.isR50) {
+        R50PeriodSpeeds(averageKmh, maximumKmh, totalMeters, trips, modifier)
+        return
+    }
     if (ClusterStyle.isModern) {
         ModernPeriodSpeeds(averageKmh, maximumKmh, totalMeters, trips, thresholdsKmh, modifier)
         return
@@ -803,6 +812,10 @@ fun TripSpeedDial(averageKmh: Double, maximumKmh: Double, replayKmh: Double?, mo
         )
         return
     }
+    if (ClusterStyle.isR50) {
+        R50TripSpeedDial(scale, averageKmh, maximumKmh, replayKmh, description, modifier)
+        return
+    }
     if (ClusterStyle.isModern) {
         ModernTripSpeedDial(scale, averageKmh, maximumKmh, replayKmh, description, modifier)
         return
@@ -840,6 +853,10 @@ fun StartHourDial(tripsByHour: List<Int>, modifier: Modifier = Modifier) {
     val description = if (max > 0) "Trips by start hour. Most trips start at $busiest" else "Trips by start hour. No trips"
     if (ClusterStyle.isW204) {
         W204StartHourDial(tripsByHour, busiest, description, modifier)
+        return
+    }
+    if (ClusterStyle.isR50) {
+        R50StartHourDial(tripsByHour, busiest, description, modifier)
         return
     }
     if (ClusterStyle.isModern) {

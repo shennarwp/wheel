@@ -266,7 +266,7 @@ private fun VehicleCard(
                 Column(Modifier.weight(1f).padding(start = if (carded) 0.dp else 24.dp)) {
                     VehicleFigures(summary, today, { onReminders(vehicle.id) }, openable)
                     if (!ClusterStyle.isModern && !isViewer) RowDivider()
-                    Box(Modifier.padding(horizontal = inset)) { DefaultSwitch(summary, onDefaultChange) }
+                    Box(Modifier.padding(start = inset, end = inset, bottom = if (ClusterStyle.isR50) 6.dp else 0.dp)) { DefaultSwitch(summary, onDefaultChange) }
                 }
             }
         } else {
@@ -277,7 +277,7 @@ private fun VehicleCard(
                 VehicleFigures(summary, today, { onReminders(vehicle.id) })
             }
             if (!ClusterStyle.isModern && !isViewer) RowDivider()
-            Box(Modifier.padding(horizontal = inset)) { DefaultSwitch(summary, onDefaultChange) }
+            Box(Modifier.padding(start = inset, end = inset, bottom = if (ClusterStyle.isR50) 6.dp else 0.dp)) { DefaultSwitch(summary, onDefaultChange) }
         }
     }
 }
@@ -288,7 +288,7 @@ private fun Modifier.photoFrame(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W204 -> chromeBar()
     ClusterDesign.W206 -> photoFade()
     ClusterDesign.W220 -> framedPicture()
-    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> this
+    ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> this
 }
 
 /** The space inside of a vehicle's card. Designs without cards have none. */
@@ -478,6 +478,10 @@ private fun VehicleStatus(summary: VehicleSummary, today: LocalDate, onReminders
 
 @Composable
 private fun ModernOdometer(km: Long, modifier: Modifier) {
+    if (ClusterStyle.isR50) {
+        TonalStrip("Odometer" to "$km km", modifier = modifier)
+        return
+    }
     Row(
         modifier.fillMaxWidth().background(ModernColors.TonalPanel, RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,

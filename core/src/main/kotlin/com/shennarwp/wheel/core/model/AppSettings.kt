@@ -10,13 +10,14 @@ enum class GpsSensitivity {
     STRICT,
 }
 
-/** Look of the app: the instrument clusters of three Mercedes models, a flat modern look in two palettes, or that of the apps on a Samsung phone. */
+/** Look of the app: the instrument clusters of four Mercedes models and a Mini, a flat modern look in two palettes, or that of the apps on a Samsung phone. */
 @Serializable
 enum class ClusterDesign {
     W201,
     W204,
     W206,
     W220,
+    R50,
     LIGHT_BLUE,
     DARK_GREEN,
     ONE_UI_DARK,
@@ -118,7 +119,7 @@ data class AppSettings(
     val mapProvider: MapProvider = MapProvider.GOOGLE,
     val gpsFilter: GpsFilterSettings = GpsFilterSettings.NORMAL,
     val design: ClusterDesign = ClusterDesign.W201,
-    /** Dims the recording page and lights its dials after sunset. */
+    /** Dims the recording page and lights its dials after sunset. The R50 design lights the dials of all pages. */
     val nightDimming: Boolean = true,
     /** Draws without glow, soft shadows and moving needles. */
     val simpleGraphics: Boolean = false,
