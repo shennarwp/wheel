@@ -112,6 +112,7 @@ import com.shennarwp.wheel.core.model.PriceLevel
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.recording.LiveTrack
+import com.shennarwp.wheel.core.recording.LiveZoom
 import com.shennarwp.wheel.core.stats.Road
 import com.shennarwp.wheel.core.stats.RoadMap
 import com.shennarwp.wheel.core.stats.SpeedRun
@@ -1279,7 +1280,7 @@ fun placeCamera(point: GeoPoint): CameraPosition = CameraPosition.fromLatLngZoom
 
 /**
  * The route so far. The camera follows the car until the map is dragged; the centre key resumes following. A tilted map turns with the car.
- * With a [bar], the keys are side by side below it instead of on the map.
+ * With a [bar], the keys are side by side below it instead of on the map. A small window has no room for them, so it has none without [hasKeys].
  */
 @Composable
 fun LiveMap(
@@ -1287,6 +1288,7 @@ fun LiveMap(
     modifier: Modifier = Modifier,
     keysModifier: Modifier = Modifier,
     padding: PaddingValues = PaddingValues(),
+    hasKeys: Boolean = true,
     bar: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -1308,7 +1310,8 @@ fun LiveMap(
     val car = remember { LiveCar(track, position) }
     LaunchedEffect(track, isTilted) { car.drive(track, position, glides = isTilted) }
     val mapHeight = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(chase) { chase.run(context, { mapHeight.floatValue }) { car.view } }
+    // From higher up, a small window shows as much of the road.
+    LaunchedEffect(chase) { chase.run(context, { mapHeight.floatValue }) { if (hasKeys) car.view else car.view.copy(zoom = car.view.zoom - 0.8f) } }
     LaunchedEffect(isTilted, following) { if (isTilted && following) chase.start() else chase.stop() }
     LaunchedEffect(camera.isMoving) {
         if (camera.isMoving && camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE) following = false
@@ -1341,7 +1344,7 @@ fun LiveMap(
     }
     Box(modifier) {
         map(Modifier.matchParentSize())
-        MapKeys(
+        if (hasKeys) MapKeys(
             camera,
             WheelIcons.Gps,
             "Centre on my position",
@@ -1364,10 +1367,10 @@ private class LiveCar(track: LiveTrack, start: LatLng) {
         private set
     var heading by mutableFloatStateOf(track.bearingDegrees ?: 0f)
         private set
-    private var speedKmh by mutableFloatStateOf(0f)
+    private val liveZoom = LiveZoom()
+    private var zoom by mutableFloatStateOf(LiveZoom.zoomAt((track.latest?.speedMetersPerSecond ?: 0f) * 3.6))
 
-    /** Closer in a town than on a motorway. */
-    val view get() = ChaseView(position, heading, zoom = 17.3f - 1.5f * ((speedKmh - 40f) / 90f).coerceIn(0f, 1f), turnSeconds = 0.5f)
+    val view get() = ChaseView(position, heading, zoom, turnSeconds = 0.5f, zoomSeconds = 1.2f)
 
     suspend fun drive(track: LiveTrack, to: LatLng, glides: Boolean) {
         val before = newest
@@ -1377,7 +1380,7 @@ private class LiveCar(track: LiveTrack, start: LatLng) {
         val meters = Geodesic.distanceMeters(from.latitude, from.longitude, to.latitude, to.longitude)
         // The direction of a car that stands is noise.
         val speed = point.speedMetersPerSecond ?: 0f
-        speedKmh = speed * 3.6f
+        zoom = liveZoom.update(speed * 3.6, point.timestampMs)
         if (speed >= 1.4f) {
             val course = point.bearingDegrees
             if (course != null) heading = course else if (meters >= 5.0) heading = Geodesic.bearingDegrees(GeoPoint(from.latitude, from.longitude), point.geoPoint)

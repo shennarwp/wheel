@@ -44,8 +44,8 @@ internal object MapTilt {
     private fun preferences(context: Context) = context.getSharedPreferences("map-view", Context.MODE_PRIVATE)
 }
 
-/** What a [ChaseCamera] looks at. Without a [heading], it keeps the last one. A turn takes about twice the [turnSeconds]. */
-internal data class ChaseView(val position: LatLng, val heading: Float?, val zoom: Float, val turnSeconds: Float)
+/** What a [ChaseCamera] looks at. Without a [heading], it keeps the last one. A turn takes about twice the [turnSeconds], and a new [zoom] twice the [zoomSeconds]. */
+internal data class ChaseView(val position: LatLng, val heading: Float?, val zoom: Float, val turnSeconds: Float, val zoomSeconds: Float = 0.4f)
 
 /** A tilted camera behind the car, which looks ahead in its direction. */
 internal class ChaseCamera(private val camera: CameraPositionState) {
@@ -93,6 +93,7 @@ internal class ChaseCamera(private val camera: CameraPositionState) {
         var flown = opening
         var car: LatLng? = null
         var zoom = 0f
+        var added = 0f
         var aim: Float? = null
         var last = 0L
         while (true) {
@@ -110,21 +111,23 @@ internal class ChaseCamera(private val camera: CameraPositionState) {
             val target = seen.view
             if (target != null) {
                 aim = target.heading ?: aim ?: from.bearing
-                val aimedZoom = (target.zoom + addedZoom).coerceIn(10f, 20f)
                 val before = car
                 if (before == null) {
                     car = target.position
-                    zoom = aimedZoom
+                    zoom = target.zoom
+                    added = seen.addedZoom
                     heading = aim
                 } else {
                     car = between(before, target.position, nearing(seconds, 0.12f))
-                    zoom += (aimedZoom - zoom) * nearing(seconds, 0.4f)
+                    zoom += (target.zoom - zoom) * nearing(seconds, target.zoomSeconds)
+                    // The keys act at once.
+                    added += (seen.addedZoom - added) * nearing(seconds, 0.2f)
                     heading = Geodesic.normalDegrees(heading + Geodesic.turnDegrees(heading, aim) * nearing(seconds, target.turnSeconds))
                 }
                 flown = (flown + seconds / FLIGHT_SECONDS).coerceAtMost(1f)
-                camera.move(CameraUpdateFactory.newCameraPosition(blend(from, behind(car, zoom, seen.height), flown * flown * (3f - 2f * flown))))
+                camera.move(CameraUpdateFactory.newCameraPosition(blend(from, behind(car, (zoom + added).coerceIn(10f, 20f), seen.height), flown * flown * (3f - 2f * flown))))
                 val isThere = Geodesic.distanceMeters(car.latitude, car.longitude, target.position.latitude, target.position.longitude) < 0.3 &&
-                    abs(Geodesic.turnDegrees(heading, aim)) < 0.2f && abs(zoom - aimedZoom) < 0.005f
+                    abs(Geodesic.turnDegrees(heading, aim)) < 0.2f && abs(zoom - target.zoom) + abs(added - seen.addedZoom) < 0.005f
                 if (flown < 1f || !isThere) continue
             }
             // Nothing moves, so there is nothing to draw until something changes.

@@ -412,6 +412,10 @@ private fun RecordingPage(
     // Without a signal the car may be on another road by now.
     val limitKmh = recordedLimitKmh.takeIf { hasGps }
     val distance = status.liveTrack.meters
+    if (rememberSmallWindow(status.isRecording && !status.isFinalizing)) {
+        SmallRecording(status, if (hasGps) status.liveSpeedKmh else 0.0, distance, showMap)
+        return
+    }
     val w204 = ClusterStyle.isW204
     if (ClusterStyle.isW212) {
         W212RecordingPage(
