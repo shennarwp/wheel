@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.size
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.width
 import com.shennarwp.wheel.core.model.ClusterDesign
@@ -194,22 +195,25 @@ private class WidgetPainter(
         }
     }
 
-    /** The switch of the hazard lights, with the triangle on one half and the name on the other. */
+    /** The switch of the hazard lights, with the triangle on one half and the name on the other. A small one is a plain key with the triangle. */
     private fun rocker(key: DpRect) {
-        inside(key) { rounded(12.dp) { drawHazardRocker() } }
+        val isWide = with(draw) { key.size.toSize() }.isWideRocker
+        inside(key) { rounded(12.dp) { if (isWide) drawHazardRocker() else drawKeyFace(KeyTone.Danger) } }
         with(draw) {
-            val area = Size(key.width.toPx(), key.height.toPx())
+            val area = key.size.toSize()
             val dim = if (state.isSaving) 0.45f else 1f
             val small = LargeKeyText.copy(fontSize = 16.sp)
             val names = if (state.isSaving) listOf("Saving trip", "Saving") else listOf("Stop trip", "Stop")
             val name = listOf(names[0] to LargeKeyText, names[0] to small, names[1] to LargeKeyText, names[1] to small)
                 .map { (name, look) -> text(name, look) }
-                .firstOrNull { area.isWideRocker && it.size.width <= area.width / 2f - 14.dp.toPx() }
-            val half = if (area.isWideRocker) Size(area.width / 2f, area.height) else Size(area.width, area.height * 0.72f)
+                .firstOrNull { isWide && it.size.width <= area.width / 2f - 14.dp.toPx() }
+            val half = if (isWide) Size(area.width / 2f, area.height) else area
             val side = minOf(38.dp.toPx(), half.minDimension * 0.7f)
             val left = key.left.toPx()
             val top = key.top.toPx()
-            drawHazardLines(Offset(left + (half.width - side) / 2f, top + (half.height - side) / 2f), side, dim)
+            // The triangle is higher than the middle of its square.
+            val lift = if (isWide) 0f else side * 0.06f
+            drawHazardLines(Offset(left + (half.width - side) / 2f, top + (half.height - side) / 2f - lift), side, dim)
             if (name != null) {
                 show(name, Color.White.copy(alpha = dim), left + half.width + (half.width - name.size.width) / 2f, top + (area.height - name.size.height) / 2f)
             }

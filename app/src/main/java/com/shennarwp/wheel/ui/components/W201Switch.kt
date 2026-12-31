@@ -21,7 +21,7 @@ private val LoweredRed = Color(0xFFB9240F)
 private val LoweredEdge = Color(0xFFCB3019)
 private val FoldShade = Color(0xFF8E1808)
 
-/** True if the rocker is so wide that its halves lie beside each other. A narrow one has them above each other. */
+/** True if a key has room for a rocker, whose halves lie beside each other. A smaller one is a plain red key. */
 internal val Size.isWideRocker get() = width > height * 1.9f
 
 /**
@@ -35,14 +35,9 @@ internal fun DrawScope.drawHazardRocker(press: Float = 0f) {
     val farEdge = lerp(LoweredEdge, RaisedEdge, press)
     // The fold is soft: the plastic is moulded, not bent.
     val stops = arrayOf(0f to nearEdge, 0.07f to near, 0.42f to near, 0.5f to FoldShade, 0.58f to far, 0.93f to far, 1f to farEdge)
-    if (size.isWideRocker) {
-        drawRect(Brush.horizontalGradient(*stops))
-        // The light comes from above.
-        drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.2f)))
-    } else {
-        val folded = stops.map { (at, color) -> (if (at <= 0.5f) at * 1.44f else 0.72f + (at - 0.5f) * 0.56f) to color }
-        drawRect(Brush.verticalGradient(*folded.toTypedArray()))
-    }
+    drawRect(Brush.horizontalGradient(*stops))
+    // The light comes from above.
+    drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.2f)))
     val rim = 1.dp.toPx()
     drawRect(Color.White.copy(alpha = 0.3f), size = Size(size.width, rim))
     val shade = 4.dp.toPx()

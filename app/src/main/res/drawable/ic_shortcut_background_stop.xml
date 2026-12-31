@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The two halves of the red rocker with the fold between them. -->
+<!-- The plain red key, as there is no room for the rocker. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -14,12 +14,10 @@
                 android:startX="0"
                 android:startY="0"
                 android:type="linear">
-                <item android:color="#F4664E" android:offset="0.16" />
-                <item android:color="#E63C25" android:offset="0.24" />
-                <item android:color="#E03721" android:offset="0.6" />
-                <item android:color="#8E1808" android:offset="0.68" />
-                <item android:color="#B9240F" android:offset="0.74" />
-                <item android:color="#CB3019" android:offset="0.84" />
+                <item android:color="#DB3A20" android:offset="0.16" />
+                <item android:color="#D3341B" android:offset="0.49" />
+                <item android:color="#BF2C15" android:offset="0.51" />
+                <item android:color="#C63018" android:offset="0.84" />
             </gradient>
         </aapt:attr>
     </path>

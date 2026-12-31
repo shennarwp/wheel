@@ -465,8 +465,9 @@ fun IconKey(
     }
     val shape = if (ClusterStyle.isW201 || ClusterStyle.isW220) KeyShape else CircleShape
     if (ClusterStyle.isW201 && icon == WheelIcons.Stop) {
-        Key(onClick, frame, tone, contentColor, enabled, description, isRocker = true) {
-            HazardLines(Modifier.padding(bottom = 10.dp).size(30.dp))
+        // Too small for the rocker.
+        Key(onClick, frame, tone, contentColor, enabled, description) {
+            HazardLines(Modifier.padding(bottom = 4.dp).size(32.dp))
         }
         return
     }
