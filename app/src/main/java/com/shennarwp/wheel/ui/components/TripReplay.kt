@@ -1,6 +1,7 @@
 package com.shennarwp.wheel.ui.components
 
 import com.shennarwp.wheel.core.geo.Geodesic
+import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.Trip
 
@@ -91,6 +92,21 @@ fun replayFrameAt(timeline: List<ReplayPoint>, replaySeconds: Double): ReplayFra
         meters = a.meters + (b.meters - a.meters) * fraction,
         accuracyMeters = a.point.accuracyMeters?.toDouble(),
     )
+}
+
+/** The direction of the route from [replaySeconds] to a point about [meters] ahead, or where it ends, from one behind. Null if the car did not move there. */
+fun replayHeadingAt(timeline: List<ReplayPoint>, replaySeconds: Double, meters: Double): Float? {
+    val here = replayFrameAt(timeline, replaySeconds) ?: return null
+    val from = GeoPoint(here.lat, here.lng)
+    fun pointAt(meters: Double): GeoPoint {
+        val index = timeline.binarySearchBy(meters) { it.meters }.let { if (it < 0) -it - 1 else it }
+        return timeline[index.coerceAtMost(timeline.lastIndex)].point.geoPoint
+    }
+    fun isFar(point: GeoPoint) = Geodesic.distanceMeters(from, point) >= 8.0
+    val ahead = pointAt(here.meters + meters)
+    if (isFar(ahead)) return Geodesic.bearingDegrees(from, ahead)
+    val behind = pointAt(here.meters - meters)
+    return if (isFar(behind)) Geodesic.bearingDegrees(behind, from) else null
 }
 
 private fun speedKmh(point: TrackPoint): Double? =

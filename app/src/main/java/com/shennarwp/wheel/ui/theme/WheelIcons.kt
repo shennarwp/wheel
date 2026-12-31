@@ -40,6 +40,7 @@ object WheelIcons {
     val Key = line("M6.500 6.800a5.200 5.200 0 1 0 0 10.400 5.200 5.200 0 0 0 0-10.400zM11.700 12H23v4.600M18.300 12v3.600")
     val List = line("M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1")
     val Map = line("M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14")
+    val MapTilted = line("M8 6h8l5 12H3zM12 6v2.500M12 11v2.500M12 16v2")
     val Minus = line("M5 12h14")
     val Moon = line("M19.5 14.500a8 8 0 1 1-10-10 6.500 6.500 0 0 0 10 10z")
     val Navigation = line("M12 4l7 16-7-4-7 4z")

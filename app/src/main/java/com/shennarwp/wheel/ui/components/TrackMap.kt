@@ -3,11 +3,12 @@ package com.shennarwp.wheel.ui.components
 import android.content.Context
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -39,6 +41,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -57,9 +60,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -453,6 +455,7 @@ private fun markerClick(onClick: (() -> Unit)?): (MapMarker) -> Boolean = {
  * With [keysModifier], there are keys to zoom and to show the whole route again. A pin with [fastestLabel] marks [fastest].
  * With [speeds], a key colours the route by them, as long as [showSpeeds] is on. [weather] is in the order of the route.
  * While the replay [isPlaying], a map that shows only a part of the route follows the marker, until it is dragged away from it. Without a value, it never does.
+ * With a [chaseView], a key tilts the map and lets it drive along behind the marker.
  */
 @Composable
 internal fun RouteMap(
@@ -472,6 +475,7 @@ internal fun RouteMap(
     onShowSpeeds: (Boolean) -> Unit = {},
     weather: List<MapWeather> = emptyList(),
     isPlaying: Boolean? = null,
+    chaseView: (() -> ChaseView?)? = null,
 ) {
     val points = remember(segments) { segments.flatMap { it.points }.map { LatLng(it.lat, it.lng) } }
     if (points.isEmpty()) {
@@ -492,18 +496,37 @@ internal fun RouteMap(
         CameraUpdateFactory.newLatLngBounds(bounds, if (weather.isEmpty()) 100 else 160)
     }
     suspend fun showAll() = camera.animateTo(context) { wholeRoute() }
+    val chase = remember(camera) { ChaseCamera(camera).apply { if (chaseView != null && isPlaying == true && MapTilt.isOn(context)) start() } }
     // The size of the system bars can be known a moment after the map opens, which changes its space.
     LaunchedEffect(bounds, LocalMapSpace.current?.free) {
-        if (camera.cameraMoveStartedReason != CameraMoveStartedReason.GESTURE) camera.openWith(context, { wholeRoute() }) { showAll() }
+        if (!chase.isOn && camera.cameraMoveStartedReason != CameraMoveStartedReason.GESTURE) camera.openWith(context, { wholeRoute() }) { showAll() }
     }
     val scope = rememberCoroutineScope()
-    val follower = remember(camera) { ReplayFollower(camera) }
+    val chasedView by rememberUpdatedState(chaseView)
+    fun isTilted() = chaseView != null && MapTilt.isOn(context)
+    val follower = remember(camera) {
+        ReplayFollower(camera, chase) {
+            val view = chasedView?.invoke()?.takeIf { MapTilt.isOn(context) }
+            // Someone who looks at a large area wants to keep it.
+            if (view == null) true else false.also { if (camera.position.zoom > view.zoom - 3f) chase.resume(view) }
+        }
+    }
+    val mapHeight = remember { mutableFloatStateOf(0f) }
+    if (chaseView != null) LaunchedEffect(chase) { chase.run(context, { mapHeight.floatValue }) { chasedView?.invoke() } }
     if (isPlaying != null) {
-        LaunchedEffect(isPlaying) { if (isPlaying) follower.start() }
+        LaunchedEffect(isPlaying) {
+            if (!isPlaying) return@LaunchedEffect
+            if (isTilted()) {
+                follower.stop()
+                chase.start()
+            } else {
+                follower.start()
+            }
+        }
         LaunchedEffect(follower, bounds) { snapshotFlow { replayPosition() }.collectLatest { if (it != null) follower.follow(it, bounds) } }
     }
     Box(modifier.then(expandable("Map of the trip", onClick))) {
-        DarkMap(camera, Modifier.matchParentSize().then(if (isPlaying != null) follower.touches else Modifier), padding, onClick) {
+        DarkMap(camera, Modifier.matchParentSize().freeHeight(mapHeight, padding).then(if (isPlaying != null) follower.touches else Modifier), padding, onClick) {
             if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
             if (showSpeeds && speeds != null) SpeedLines(segments, speeds, width = 12f) else RouteLines(kept ?: segments, width = 12f)
             StartMarker(start, onClick)
@@ -539,7 +562,7 @@ internal fun RouteMap(
             }
             // The last one is below its point, since a round trip ends where it started.
             weather.forEachIndexed { index, it -> key(index) { WeatherMarker(it, below = index > 0 && index == weather.lastIndex, onClick) } }
-            ReplayMarker(replayPosition, onClick)
+            ReplayMarker(replayPosition, onClick, heading = if (chase.isOn) ({ chase.heading }) else null)
         }
         if (speeds != null) {
             // The expanded map can reach under the status bar and a camera hole.
@@ -567,41 +590,68 @@ internal fun RouteMap(
                 WheelIcons.Map,
                 "Show the whole route",
                 onCentre = {
+                    chase.stop()
                     follower.stop()
                     scope.launch { follower.pauseFor { camera.openWith(context, { wholeRoute() }) { showAll() } } }
                 },
                 keysModifier.align(Alignment.BottomEnd),
                 onZoom = { zoom ->
                     follower.pauseFor { zoom() }
-                    if (isPlaying == true) follower.start()
+                    if (isPlaying == true && !isTilted()) follower.start()
+                },
+                chase = chase,
+                onTilt = if (chaseView == null) null else { isOn ->
+                    MapTilt.choose(context, isOn)
+                    if (isOn) {
+                        follower.stop()
+                        chase.start()
+                    } else {
+                        chase.stop()
+                        scope.launch { follower.pauseFor { camera.flatten(context, replayPosition() ?: camera.position.target) } }
+                        if (isPlaying == true) follower.start()
+                    }
                 },
             )
         }
     }
 }
 
-/** Keeps the marker of a replay in the middle of a map that shows only a part of the route. */
-private class ReplayFollower(private val camera: CameraPositionState) {
+/** Turns a tilted map back to north, seen from right above. */
+private suspend fun CameraPositionState.flatten(context: Context, middle: LatLng) =
+    animateTo(context) { CameraUpdateFactory.newCameraPosition(CameraPosition(middle, position.zoom, 0f, 0f)) }
+
+/** Tells how much [height] in dp the panels over a map leave of it. */
+@Composable
+private fun Modifier.freeHeight(height: MutableFloatState, padding: PaddingValues): Modifier {
+    val density = LocalDensity.current
+    val covered = (LocalMapSpace.current?.free ?: padding).let { it.calculateTopPadding() + it.calculateBottomPadding() }
+    var whole by remember { mutableStateOf(0.dp) }
+    LaunchedEffect(whole, covered) { height.floatValue = (whole - covered).value.coerceAtLeast(0f) }
+    return onSizeChanged { whole = with(density) { it.height.toDp() } }
+}
+
+/**
+ * Keeps the marker of a replay in the middle of a map that shows only a part of the route. [onReturn] tells whether it goes on
+ * after a drag that ends with the marker in view.
+ */
+private class ReplayFollower(private val camera: CameraPositionState, private val chase: ChaseCamera, private val onReturn: () -> Boolean) {
     private var isOn = false
     private var animations = 0
     private var isTouched = false
     private var wasDragged = false
 
     /** Notices fingers that move the map, which would lose it to the next step of the camera. */
-    val touches = Modifier.pointerInput(this) {
-        awaitEachGesture {
-            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            isTouched = true
-            try {
-                do {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.changes.size > 1 || event.changes.any { (it.position - first.position).getDistance() > viewConfiguration.touchSlop }) wasDragged = true
-                } while (event.changes.any { it.pressed })
-            } finally {
-                isTouched = false
-            }
-        }
-    }
+    val touches = Modifier.mapTouches(
+        this,
+        onTouch = {
+            isTouched = it
+            chase.isTouched = it
+        },
+        onDrag = {
+            chase.stop()
+            wasDragged = true
+        },
+    )
 
     fun start() {
         isOn = true
@@ -633,7 +683,7 @@ private class ReplayFollower(private val camera: CameraPositionState) {
                 // It can still slide on after the fingers have left.
                 if (camera.isMoving) continue
                 wasDragged = false
-                isOn = marker in shown
+                isOn = marker in shown && onReturn()
                 continue
             }
             if (route.southwest in shown && route.northeast in shown) return
@@ -651,14 +701,21 @@ private class ReplayFollower(private val camera: CameraPositionState) {
 
 @Composable
 @GoogleMapComposable
-private fun ReplayMarker(position: () -> LatLng?, onClick: (() -> Unit)?) {
+private fun ReplayMarker(position: () -> LatLng?, onClick: (() -> Unit)?, heading: (() -> Float)?) {
     MarkerComposable(
+        heading != null,
         state = rememberUpdatedMarkerState(position() ?: return),
         anchor = Offset(0.5f, 0.5f),
+        rotation = heading?.invoke() ?: 0f,
+        flat = heading != null,
         title = "Replay",
         onClick = markerClick(onClick),
         zIndex = 1f,
     ) {
+        if (heading != null) {
+            PositionArrow()
+            return@MarkerComposable
+        }
         if (ClusterStyle.isModern) {
             Box(Modifier.size(20.dp).background(Color.White, CircleShape).border(4.dp, ModernColors.Filled, CircleShape))
             return@MarkerComposable
@@ -1221,7 +1278,7 @@ internal fun PositionDot() {
 fun placeCamera(point: GeoPoint): CameraPosition = CameraPosition.fromLatLngZoom(LatLng(point.lat, point.lng), 17f)
 
 /**
- * The route so far. The camera follows the car until the map is dragged; the centre key resumes following.
+ * The route so far. The camera follows the car until the map is dragged; the centre key resumes following. A tilted map turns with the car.
  * With a [bar], the keys are side by side below it instead of on the map.
  */
 @Composable
@@ -1236,7 +1293,6 @@ fun LiveMap(
     var following by rememberSaveable { mutableStateOf(true) }
     val first = track.first?.let { LatLng(it.lat, it.lng) }
     val position = track.latest?.let { LatLng(it.lat, it.lng) }
-    val bearing = track.bearingDegrees ?: 0f
 
     if (first == null || position == null) {
         Column(modifier) {
@@ -1246,34 +1302,40 @@ fun LiveMap(
         return
     }
 
+    val isTilted = MapTilt.isOn(context)
     val camera = rememberCameraPositionState { this.position = CameraPosition.fromLatLngZoom(position, 15f) }
+    val chase = remember(camera) { ChaseCamera(camera) }
+    val car = remember { LiveCar(track, position) }
+    LaunchedEffect(track, isTilted) { car.drive(track, position, glides = isTilted) }
+    val mapHeight = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(chase) { chase.run(context, { mapHeight.floatValue }) { car.view } }
+    LaunchedEffect(isTilted, following) { if (isTilted && following) chase.start() else chase.stop() }
     LaunchedEffect(camera.isMoving) {
         if (camera.isMoving && camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE) following = false
     }
-    LaunchedEffect(position, following) {
-        if (following) camera.animateTo(context) { CameraUpdateFactory.newLatLng(position) }
+    LaunchedEffect(position, following, isTilted) {
+        if (following && !isTilted) camera.flatten(context, position)
+    }
+    val touches = Modifier.mapTouches(chase, { chase.isTouched = it }) { following = false }
+    val onTilt = { isOn: Boolean ->
+        MapTilt.choose(context, isOn)
+        following = true
     }
 
     val map = @Composable { mapModifier: Modifier ->
-        DarkMap(camera, mapModifier, padding) {
-            LiveLines(track, width = 16f)
+        DarkMap(camera, mapModifier.freeHeight(mapHeight, padding).then(touches), padding) {
+            LiveLines(if (isTilted) car.passed else track, width = 16f)
+            if (isTilted) NewestLine(car, width = 16f)
             StartMarker(first)
-            MarkerComposable(
-                state = rememberUpdatedMarkerState(position),
-                anchor = Offset(0.5f, 0.5f),
-                rotation = bearing,
-                flat = true,
-                title = "Your position",
-            ) {
-                PositionArrow()
-            }
+            // Only the marker is drawn again for each step of the car.
+            if (isTilted) CarMarker({ car.position }) { chase.heading.takeIf { chase.isOn } ?: car.heading } else CarMarker({ position }) { track.bearingDegrees ?: 0f }
         }
     }
     if (bar != null) {
         Column(modifier) {
             map(Modifier.weight(1f).fillMaxWidth().clip(FrameScreenShape))
             bar()
-            MapKeyRow(camera, onCentre = { following = true })
+            MapKeyRow(camera, onCentre = { following = true }, chase, onTilt)
         }
         return
     }
@@ -1285,26 +1347,101 @@ fun LiveMap(
             "Centre on my position",
             onCentre = { following = true },
             keysModifier.align(Alignment.BottomEnd),
+            chase = chase,
+            onTilt = onTilt,
         )
     }
 }
 
+/** The car on a tilted map. It glides from one point of the [passed] track to the next, since a jump every second would shake the map. */
+private class LiveCar(track: LiveTrack, start: LatLng) {
+    private var newest = track
+
+    /** The track without the piece that the car drives on now. */
+    var passed by mutableStateOf(track)
+        private set
+    var position by mutableStateOf(start)
+        private set
+    var heading by mutableFloatStateOf(track.bearingDegrees ?: 0f)
+        private set
+    private var speedKmh by mutableFloatStateOf(0f)
+
+    /** Closer in a town than on a motorway. */
+    val view get() = ChaseView(position, heading, zoom = 17.3f - 1.5f * ((speedKmh - 40f) / 90f).coerceIn(0f, 1f), turnSeconds = 0.5f)
+
+    suspend fun drive(track: LiveTrack, to: LatLng, glides: Boolean) {
+        val before = newest
+        newest = track
+        val point = track.latest ?: return
+        val from = position
+        val meters = Geodesic.distanceMeters(from.latitude, from.longitude, to.latitude, to.longitude)
+        // The direction of a car that stands is noise.
+        val speed = point.speedMetersPerSecond ?: 0f
+        speedKmh = speed * 3.6f
+        if (speed >= 1.4f) {
+            val course = point.bearingDegrees
+            if (course != null) heading = course else if (meters >= 5.0) heading = Geodesic.bearingDegrees(GeoPoint(from.latitude, from.longitude), point.geoPoint)
+        }
+        val millis = point.timestampMs - (before.latest?.timestampMs ?: point.timestampMs)
+        if (glides && millis > 0 && meters < 300.0 && before.segments.size == track.segments.size) {
+            passed = before
+            animate(0f, 1f, animationSpec = tween(millis.coerceAtMost(1_500L).toInt(), easing = LinearEasing)) { part, _ -> position = between(from, to, part) }
+        }
+        position = to
+        passed = track
+    }
+}
+
+/** The piece of the track between its last point and the car. */
 @Composable
-private fun MapKeyRow(camera: CameraPositionState, onCentre: () -> Unit) {
+@GoogleMapComposable
+private fun NewestLine(car: LiveCar, width: Float) {
+    val from = car.passed.latest ?: return
+    val to = car.position
+    Polyline(
+        points = listOf(LatLng(from.lat, from.lng), to),
+        color = WheelColors.Route,
+        width = width,
+        startCap = RoundCap(),
+        endCap = RoundCap(),
+        zIndex = 1f,
+    )
+}
+
+@Composable
+@GoogleMapComposable
+private fun CarMarker(position: () -> LatLng, heading: () -> Float) {
+    MarkerComposable(
+        state = rememberUpdatedMarkerState(position()),
+        anchor = Offset(0.5f, 0.5f),
+        rotation = heading(),
+        flat = true,
+        title = "Your position",
+        zIndex = 1f,
+    ) {
+        PositionArrow()
+    }
+}
+
+@Composable
+private fun MapKeyRow(camera: CameraPositionState, onCentre: () -> Unit, chase: ChaseCamera, onTilt: (Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     @Composable
-    fun RowScope.MapKey(icon: ImageVector, description: String, onClick: () -> Unit) =
-        FrameKey(onClick, Modifier.weight(1f).height(48.dp), description) { Icon(icon, contentDescription = null, Modifier.size(24.dp)) }
+    fun RowScope.MapKey(icon: ImageVector, description: String, color: Color = WheelColors.Ink, onClick: () -> Unit) =
+        FrameKey(onClick, Modifier.weight(1f).height(48.dp), description) { Icon(icon, contentDescription = null, Modifier.size(24.dp), color) }
     Row(Modifier.padding(top = 7.dp), Arrangement.spacedBy(4.dp)) {
-        MapKey(WheelIcons.Gps, "Centre on my position", onCentre)
-        MapKey(WheelIcons.Plus, "Zoom in") { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomIn() } } }
-        MapKey(WheelIcons.Minus, "Zoom out") { scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomOut() } } }
+        MapKey(WheelIcons.MapTilted, tiltLabel(chase.isOn), if (chase.isOn) WheelColors.Accent else WheelColors.Ink) { onTilt(!chase.isOn) }
+        MapKey(WheelIcons.Gps, "Centre on my position", onClick = onCentre)
+        MapKey(WheelIcons.Plus, "Zoom in") { if (chase.isOn) chase.zoomBy(1f) else scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomIn() } } }
+        MapKey(WheelIcons.Minus, "Zoom out") { if (chase.isOn) chase.zoomBy(-1f) else scope.launch { camera.animateTo(context) { CameraUpdateFactory.zoomOut() } } }
     }
 }
 
-/** Keys above each other to centre the map and to zoom. */
+private fun tiltLabel(isTilted: Boolean) = if (isTilted) "Show the map flat" else "Tilt the map in driving direction"
+
+/** Keys above each other to centre the map and to zoom. With [onTilt], one more switches the [chase] on or off. */
 @Composable
 private fun MapKeys(
     camera: CameraPositionState,
@@ -1313,6 +1450,8 @@ private fun MapKeys(
     onCentre: () -> Unit,
     modifier: Modifier,
     onZoom: suspend (zoom: suspend () -> Unit) -> Unit = { it() },
+    chase: ChaseCamera? = null,
+    onTilt: ((Boolean) -> Unit)? = null,
 ) {
     if (LocalMapSpace.current?.showsKeys == false) return
     val context = LocalContext.current
@@ -1323,18 +1462,29 @@ private fun MapKeys(
         verticalArrangement = Arrangement.spacedBy(if (w201) 3.dp else 10.dp),
     ) {
         CompositionLocalProvider(LocalKeysOnPicture provides true) {
+            val isTilted = chase?.isOn == true
+            if (onTilt != null) {
+                IconKey(
+                    WheelIcons.MapTilted,
+                    tiltLabel(isTilted),
+                    { onTilt(!isTilted) },
+                    width = 48.dp,
+                    height = 48.dp,
+                    contentColor = if (isTilted) WheelColors.Accent else WheelColors.Ink,
+                )
+            }
             IconKey(centreIcon, centreLabel, onCentre, width = 48.dp, height = 48.dp)
             IconKey(
                 WheelIcons.Plus,
                 "Zoom in",
-                { scope.launch { onZoom { camera.animateTo(context) { CameraUpdateFactory.zoomIn() } } } },
+                { if (isTilted) chase.zoomBy(1f) else scope.launch { onZoom { camera.animateTo(context) { CameraUpdateFactory.zoomIn() } } } },
                 width = 48.dp,
                 height = 48.dp,
             )
             IconKey(
                 WheelIcons.Minus,
                 "Zoom out",
-                { scope.launch { onZoom { camera.animateTo(context) { CameraUpdateFactory.zoomOut() } } } },
+                { if (isTilted) chase.zoomBy(-1f) else scope.launch { onZoom { camera.animateTo(context) { CameraUpdateFactory.zoomOut() } } } },
                 width = 48.dp,
                 height = 48.dp,
             )

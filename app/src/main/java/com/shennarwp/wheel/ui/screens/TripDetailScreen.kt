@@ -107,6 +107,7 @@ import com.shennarwp.wheel.ui.components.BigFigure
 import com.shennarwp.wheel.ui.components.CancelAndSaveKeys
 import com.shennarwp.wheel.ui.components.Caption
 import com.shennarwp.wheel.ui.components.CardShape
+import com.shennarwp.wheel.ui.components.ChaseView
 import com.shennarwp.wheel.ui.components.ControlBar
 import com.shennarwp.wheel.ui.components.DistanceDrums
 import com.shennarwp.wheel.ui.components.DrumSize
@@ -131,6 +132,7 @@ import com.shennarwp.wheel.ui.components.MapWithSheet
 import com.shennarwp.wheel.ui.components.OneUiColors
 import com.shennarwp.wheel.ui.components.ReplayBar
 import com.shennarwp.wheel.ui.components.ReplayFrame
+import com.shennarwp.wheel.ui.components.ReplayPoint
 import com.shennarwp.wheel.ui.components.ReplayRuler
 import com.shennarwp.wheel.ui.components.RouteMap
 import com.shennarwp.wheel.ui.components.RouteSpeeds
@@ -166,6 +168,7 @@ import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
 import com.shennarwp.wheel.ui.components.replayFrameAt
+import com.shennarwp.wheel.ui.components.replayHeadingAt
 import com.shennarwp.wheel.ui.components.speedChartSeries
 import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.components.wideCard
@@ -193,6 +196,7 @@ import com.shennarwp.wheel.ui.tripTitle
 import com.shennarwp.wheel.ui.weatherIcon
 import java.util.Locale
 import kotlin.math.cos
+import kotlin.math.log2
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -468,6 +472,7 @@ internal fun TripDetailContent(
             onShowSpeeds = { showSpeeds = it },
             weather = if (keysModifier == null) emptyList() else weather,
             isPlaying = playing,
+            chaseView = if (keysModifier == null || totalReplaySeconds <= 0.0) null else ({ chaseView(timeline, replaySeconds, replayRate) }),
         )
     }
 
@@ -851,6 +856,17 @@ private fun ReplayingDial(stats: TripStats, replayKmh: () -> Double?, modifier: 
 private fun ReplayingSpeedometer(frame: () -> ReplayFrame?, startUtcMs: Long, thresholdsKmh: List<Double>, isFull: Boolean, modifier: Modifier) {
     val now = frame()
     if (isFull) FullMapSpeedometer(now, startUtcMs, thresholdsKmh, modifier) else MapSpeedometer(now?.speedKmh ?: 0.0, now?.meters ?: 0.0, modifier)
+}
+
+/** The view of a camera behind the marker. A fast replay looks further ahead and from higher up, and turns more slowly. */
+private fun chaseView(timeline: List<ReplayPoint>, seconds: Double, rate: Int): ChaseView? {
+    val now = replayFrameAt(timeline, seconds) ?: return null
+    return ChaseView(
+        LatLng(now.lat, now.lng),
+        replayHeadingAt(timeline, seconds, meters = 25.0 + 10.0 * rate),
+        zoom = 17f - 0.5f * log2(rate.toFloat()),
+        turnSeconds = 0.45f + 0.05f * rate,
+    )
 }
 
 /** The time of the replay, which redraws alone. */
