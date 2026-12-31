@@ -89,6 +89,7 @@ import com.shennarwp.wheel.ui.components.OneUiColors
 import com.shennarwp.wheel.ui.components.OneUiFigure
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.RowDivider
+import com.shennarwp.wheel.ui.components.ScreenBar
 import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.SwitchRow
 import com.shennarwp.wheel.ui.components.TonalStrip
@@ -252,10 +253,13 @@ private fun VehicleCard(
     val card = Modifier.clip(shape).background(WheelColors.Panel).border(1.dp, WheelColors.PanelBorder, shape)
     // In the W204 and W206 designs, photos span an upright phone.
     val inset = cardInset
-    val face = if (ClusterStyle.isOneUi && !inColumns) Modifier.wideCard() else if (carded) card else Modifier
+    val face = if (ClusterStyle.isW212 || (ClusterStyle.isOneUi && !inColumns)) Modifier.wideCard() else if (carded) card else Modifier
     Column(modifier.fillMaxWidth().then(face)) {
         val openable = Modifier.clickable(role = Role.Button) { onOpen(vehicle.id) }
         val description = "Photo of ${formatVehicleName(vehicle)}"
+        if (ClusterStyle.isW212) {
+            ScreenBar(formatVehicleName(vehicle), openable) { VehicleMarks(summary, today) { onReminders(vehicle.id) } }
+        }
         if (isLandscape() && !inColumns) {
             Row(Modifier.height(IntrinsicSize.Min)) {
                 VehiclePhoto(
@@ -288,11 +292,18 @@ private fun Modifier.photoFrame(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W204 -> chromeBar()
     ClusterDesign.W206 -> photoFade()
     ClusterDesign.W220 -> framedPicture()
-    ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> this
+    ClusterDesign.W212, ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> this
+}
+
+/** Beside the name: what is due, and the arrow of a card that opens. */
+@Composable
+private fun VehicleMarks(summary: VehicleSummary, today: LocalDate, onReminders: () -> Unit) {
+    DueBadge(ReminderStatus.of(summary.reminders, today, summary.vehicle.odometerKm).filter { it.isDue }, onReminders)
+    Icon(WheelIcons.Chevron, null, Modifier.size(20.dp), WheelColors.WheelInk)
 }
 
 /** The space inside of a vehicle's card. Designs without cards have none. */
-private val cardInset get() = if (ClusterStyle.isOneUi) 24.dp else if (ClusterStyle.isW201) 20.dp else if (ClusterStyle.isModern) 16.dp else 0.dp
+private val cardInset get() = if (ClusterStyle.isOneUi) 24.dp else if (ClusterStyle.isW201) 20.dp else if (ClusterStyle.isW212) 12.dp else if (ClusterStyle.isModern) 16.dp else 0.dp
 
 @Composable
 private fun VehicleFigures(summary: VehicleSummary, today: LocalDate, onReminders: () -> Unit, modifier: Modifier = Modifier) {
@@ -300,7 +311,8 @@ private fun VehicleFigures(summary: VehicleSummary, today: LocalDate, onReminder
     val inset = cardInset
     val fuel = fuelFigures(summary.fuelLog, vehicle, today)
     Column(modifier.padding(start = inset, end = inset, top = 16.dp, bottom = 14.dp)) {
-        Row(
+        // The W212 has the name in a bar above the photo.
+        if (!ClusterStyle.isW212) Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -311,8 +323,7 @@ private fun VehicleFigures(summary: VehicleSummary, today: LocalDate, onReminder
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            DueBadge(ReminderStatus.of(summary.reminders, today, vehicle.odometerKm).filter { it.isDue }, onReminders)
-            Icon(WheelIcons.Chevron, null, Modifier.size(20.dp), WheelColors.Muted)
+            VehicleMarks(summary, today, onReminders)
         }
         makeAndYear(vehicle).takeIf { it.isNotEmpty() }?.let { Caption(it) }
         if (ClusterStyle.isModern) {
@@ -384,7 +395,8 @@ private fun DueBadge(due: List<ReminderStatus>, onOpen: () -> Unit) {
     Row(
         Modifier
             .clip(CircleShape)
-            .background(color.copy(alpha = 0.14f))
+            // The gloss bar of the W212 is too bright for the colours.
+            .background(if (ClusterStyle.isW212) Color(0xD9101214) else color.copy(alpha = 0.14f))
             .border(1.dp, color.copy(alpha = 0.6f), CircleShape)
             .clickable(role = Role.Button, onClick = onOpen)
             .clearAndSetSemantics {
@@ -478,7 +490,7 @@ private fun VehicleStatus(summary: VehicleSummary, today: LocalDate, onReminders
 
 @Composable
 private fun ModernOdometer(km: Long, modifier: Modifier) {
-    if (ClusterStyle.isR50) {
+    if (ClusterStyle.hasRaisedKeys) {
         TonalStrip("Odometer" to "$km km", modifier = modifier)
         return
     }

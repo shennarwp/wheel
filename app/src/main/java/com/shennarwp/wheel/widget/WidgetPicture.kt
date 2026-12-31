@@ -42,17 +42,30 @@ import androidx.compose.ui.unit.width
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.ui.components.ChromeLine
 import com.shennarwp.wheel.ui.components.GlassFrame
+import com.shennarwp.wheel.ui.components.HAZARD_SHARE
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.LargeKeyText
 import com.shennarwp.wheel.ui.components.LeftKeyShape
 import com.shennarwp.wheel.ui.components.ModernKeyText
 import com.shennarwp.wheel.ui.components.NeedleRed
 import com.shennarwp.wheel.ui.components.RightKeyShape
+import com.shennarwp.wheel.ui.components.W212Colors
+import com.shennarwp.wheel.ui.components.drawFlatTriangle
+import com.shennarwp.wheel.ui.components.drawGlassTriangle
+import com.shennarwp.wheel.ui.components.drawHazardLines
+import com.shennarwp.wheel.ui.components.drawHazardRocker
+import com.shennarwp.wheel.ui.components.drawHazardTriangle
 import com.shennarwp.wheel.ui.components.drawKeyFace
 import com.shennarwp.wheel.ui.components.drawKeyGap
 import com.shennarwp.wheel.ui.components.drawKnobCap
 import com.shennarwp.wheel.ui.components.drawKnobRing
+import com.shennarwp.wheel.ui.components.drawRedLines
+import com.shennarwp.wheel.ui.components.drawRedTriangle
+import com.shennarwp.wheel.ui.components.drawSilverKey
+import com.shennarwp.wheel.ui.components.drawSilverSlot
 import com.shennarwp.wheel.ui.components.drawStopTriangle
+import com.shennarwp.wheel.ui.components.drawTriangleSign
+import com.shennarwp.wheel.ui.components.isWideRocker
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
@@ -154,26 +167,54 @@ private class WidgetPainter(
     }
 
     fun key(key: DpRect, isKnob: Boolean) = when (state.design) {
-        ClusterDesign.W201 -> {
-            val tone = if (state.isActive) KeyTone.Danger else KeyTone.Primary
-            inside(key) { rounded(12.dp) { drawKeyFace(tone) } }
-            label(key, tone.content, tone.content, LargeKeyText)
+        ClusterDesign.W201 -> if (state.isActive) {
+            rocker(key)
+        } else {
+            inside(key) { rounded(12.dp) { drawKeyFace(KeyTone.Primary) } }
+            label(key, KeyTone.Primary.content, KeyTone.Primary.content, LargeKeyText)
         }
         ClusterDesign.W204 -> if (isKnob) knob(key) else chromeKey(key)
         ClusterDesign.W206 -> glassKey(key)
         ClusterDesign.W220 -> if (state.isActive) triangle(key) else raisedKey(key)
+        ClusterDesign.W212 -> {
+            val corner = minOf(14.dp, key.height / 3)
+            inside(key) { drawSilverSlot(corner) }
+            inside(key.inset(5.dp)) { rounded(corner - 4.dp) { drawSilverKey(0f) } }
+            label(key, W212Colors.Ink, W212Colors.Ink, ModernKeyText.copy(fontSize = 20.sp), hazard = { at, side, alpha -> drawHazardTriangle(at, side, alpha) })
+        }
         ClusterDesign.R50 -> {
             inside(key) { drawScreen(key.height / 4, state.isLit) }
             val ink = screenInk(state.isLit)
-            label(key, ink, ink, draw.displayStyle(22f, ink))
+            label(key, ink, ink, draw.displayStyle(22f, ink), hazard = { at, side, alpha -> drawRedLines(at, side, alpha, color = ink) })
         }
         ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> {
-            inside(key) { drawRoundRect(KeyTone.Primary.face.top, cornerRadius = CornerRadius(size.height / 2f)) }
-            label(key, KeyTone.Primary.content, KeyTone.Primary.content, ModernKeyText)
+            val tone = if (state.isActive) KeyTone.Neutral else KeyTone.Primary
+            inside(key) { drawRoundRect(tone.face.top, cornerRadius = CornerRadius(size.height / 2f)) }
+            label(key, tone.content, tone.content, ModernKeyText, hazard = { at, side, alpha -> drawFlatTriangle(at, side, alpha) })
         }
     }
 
-    private val knobColor get() = if (state.isActive) WheelColors.Red else WheelColors.Accent
+    /** The switch of the hazard lights, with the triangle on one half and the name on the other. */
+    private fun rocker(key: DpRect) {
+        inside(key) { rounded(12.dp) { drawHazardRocker() } }
+        with(draw) {
+            val area = Size(key.width.toPx(), key.height.toPx())
+            val dim = if (state.isSaving) 0.45f else 1f
+            val small = LargeKeyText.copy(fontSize = 16.sp)
+            val names = if (state.isSaving) listOf("Saving trip", "Saving") else listOf("Stop trip", "Stop")
+            val name = listOf(names[0] to LargeKeyText, names[0] to small, names[1] to LargeKeyText, names[1] to small)
+                .map { (name, look) -> text(name, look) }
+                .firstOrNull { area.isWideRocker && it.size.width <= area.width / 2f - 14.dp.toPx() }
+            val half = if (area.isWideRocker) Size(area.width / 2f, area.height) else Size(area.width, area.height * 0.72f)
+            val side = minOf(38.dp.toPx(), half.minDimension * 0.7f)
+            val left = key.left.toPx()
+            val top = key.top.toPx()
+            drawHazardLines(Offset(left + (half.width - side) / 2f, top + (half.height - side) / 2f), side, dim)
+            if (name != null) {
+                show(name, Color.White.copy(alpha = dim), left + half.width + (half.width - name.size.width) / 2f, top + (area.height - name.size.height) / 2f)
+            }
+        }
+    }
 
     private fun knob(key: DpRect) {
         // The keys beside the knob are only there for the look, as on the home page.
@@ -196,12 +237,12 @@ private class WidgetPainter(
             val dim = if (state.isSaving) 0.45f else 1f
             val name = text(if (state.isSaving) "Saving" else if (state.isRecording) "Stop" else "Start", WheelType.Section.copy(fontSize = (16f * key.width.value / 108f).coerceIn(12f, 16f).sp, lineHeight = 20.sp))
             val fits = name.size.width <= side * 0.6f
-            val sign = side * if (fits) 0.21f else 0.3f
-            val gap = side * 0.04f
+            val sign = side * if (state.isActive) (if (fits) HAZARD_SHARE else 0.44f) else if (fits) 0.21f else 0.3f
+            val gap = side * if (state.isActive) 0.01f else 0.04f
             val height = sign + if (fits) gap + name.size.height else 0f
             val x = (key.left + key.width / 2).toPx()
             val y = (key.top + key.height / 2).toPx() - height / 2f
-            icon(if (state.isActive) WheelIcons.Stop else WheelIcons.Play, knobColor.copy(alpha = dim), x - sign / 2f, y, sign)
+            if (state.isActive) drawRedTriangle(Offset(x - sign / 2f, y), sign, dim) else icon(WheelIcons.Play, WheelColors.Accent.copy(alpha = dim), x - sign / 2f, y, sign)
             if (fits) show(name, WheelColors.Ink.copy(alpha = dim), x - name.size.width / 2f, y + sign + gap)
         }
     }
@@ -231,13 +272,13 @@ private class WidgetPainter(
         }
         val face = DpRect(key.left, key.top + 4.dp, key.right, key.bottom - 4.dp)
         inside(face) { drawKeyFace(KeyTone.Neutral) }
-        label(face, knobColor, WheelColors.Ink, LargeKeyText)
+        label(face, WheelColors.Accent, WheelColors.Ink, LargeKeyText, hazard = { at, side, alpha -> drawRedTriangle(at, side, alpha) })
     }
 
     private fun glassKey(key: DpRect) {
         inside(key) { rounded(18.dp) { drawRect(GlassFrame) } }
         inside(key.inset(2.dp)) { rounded(16.dp) { drawKeyFace(KeyTone.Neutral) } }
-        label(key, NeedleRed, WheelColors.Ink, WheelType.BodyBold.copy(fontSize = 18.sp), 26.dp)
+        label(key, NeedleRed, WheelColors.Ink, WheelType.BodyBold.copy(fontSize = 18.sp), 26.dp, hazard = { at, side, alpha -> drawGlassTriangle(at, side, alpha) })
     }
 
     private fun raisedKey(key: DpRect) {
@@ -259,28 +300,25 @@ private class WidgetPainter(
                 .map { text(it, WheelType.BodyBold.copy(fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold)) }
                 .firstOrNull { it.size.width <= 84 * unit }
                 ?.takeIf { size.value >= 11f }
-            val sign = (if (name != null) 20f else 28f) * unit
+            val sign = (if (name != null) 34f else 46f) * unit
             val x = (key.left + key.width / 2).toPx()
-            val y = key.top.toPx() + (if (name != null) 32f else 42f) * unit
-            drawRect(dim, Offset(x - sign / 2f, y), Size(sign, sign))
+            val y = key.top.toPx() + (if (name != null) 23f else 32f) * unit
+            drawTriangleSign(Offset(x - sign / 2f, y), sign, dim.alpha)
             if (name != null) show(name, dim, x - name.size.width / 2f, key.top.toPx() + 72f * unit - name.size.height / 2f)
         }
     }
 
-    /** The sign and the name of the key in one line. Leaves out what does not fit. */
-    private fun label(key: DpRect, signColor: Color, textColor: Color, style: TextStyle, signSize: Dp = 22.dp) = with(draw) {
+    /** The sign and the name of the key in one line. Leaves out what does not fit. [hazard] draws the sign for stopping, if it is a triangle. */
+    private fun label(key: DpRect, signColor: Color, textColor: Color, style: TextStyle, signSize: Dp = 22.dp, hazard: (DrawScope.(Offset, Float, Float) -> Unit)? = null) = with(draw) {
+        val drawHazard = hazard.takeIf { state.isActive }
         val dim = if (state.isSaving) 0.45f else 1f
         val names = when {
             state.isSaving -> listOf("Saving trip", "Saving")
             state.isRecording -> listOf("Stop trip", "Stop")
             else -> listOf("Start trip", "Start")
         }
-        val outlined = signColor == NeedleRed
-        val sign = when {
-            state.isActive -> if (outlined) WheelIcons.StopOutlined else WheelIcons.Stop
-            else -> if (outlined) WheelIcons.PlayOutlined else WheelIcons.Play
-        }
-        val side = minOf(signSize, key.height * 0.6f).toPx()
+        val sign = if (state.isActive) WheelIcons.Stop else if (signColor == NeedleRed) WheelIcons.PlayOutlined else WheelIcons.Play
+        val side = minOf(if (drawHazard != null) 28.dp else signSize, key.height * 0.6f).toPx()
         val gap = 9.dp.toPx()
         val room = (key.width - 16.dp).toPx() - side - gap
         val small = style.copy(fontSize = 16.sp)
@@ -290,7 +328,7 @@ private class WidgetPainter(
         val width = side + if (name != null) gap + name.size.width else 0f
         val x = (key.left + key.width / 2).toPx() - width / 2f
         val y = (key.top + key.height / 2).toPx()
-        icon(sign, signColor.copy(alpha = dim), x, y - side / 2f, side)
+        if (drawHazard != null) drawHazard(Offset(x, y - side / 2f), side, dim) else icon(sign, signColor.copy(alpha = dim), x, y - side / 2f, side)
         if (name != null) show(name, textColor.copy(alpha = dim), x + side + gap, y - name.size.height / 2f)
     }
 }

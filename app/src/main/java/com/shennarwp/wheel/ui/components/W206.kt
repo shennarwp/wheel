@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.BlendMode
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -844,15 +846,27 @@ private fun GlassKeys(main: KnobAction, left: SideAction?, right: SideAction?, n
             Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             Alignment.CenterVertically,
         ) {
-            val icon = when (main.icon) {
-                WheelIcons.Play -> WheelIcons.PlayOutlined
-                WheelIcons.Stop -> WheelIcons.StopOutlined
-                else -> main.icon
+            if (main.icon == WheelIcons.Stop) {
+                val night = LocalBacklight.current
+                Canvas(Modifier.size(32.dp)) { drawGlassTriangle(Offset.Zero, size.width, night = night) }
+            } else {
+                Icon(if (main.icon == WheelIcons.Play) WheelIcons.PlayOutlined else main.icon, contentDescription = null, Modifier.size(26.dp), NeedleRed)
             }
-            Icon(icon, contentDescription = null, Modifier.size(26.dp), NeedleRed)
             Text(if (narrow) main.label else main.longLabel, style = WheelType.BodyBold.copy(fontSize = 18.sp), maxLines = 1)
         }
         if (right != null) GlassSideKey(right, narrow)
+    }
+}
+
+/** The symbol of the key for the hazard lights: two white triangles on a red one. At [night] all of it shines red. In a square of [side]. */
+internal fun DrawScope.drawGlassTriangle(at: Offset, side: Float, alpha: Float = 1f, night: Float = 0f) = translate(at.x, at.y) {
+    scale(side / 36f, Offset.Zero) {
+        val middle = Offset(18f, 22f)
+        fun triangle(reach: Float) = trianglePath(middle, reach)
+        drawHazardGlow(Offset(18f, 20f), 27f, hazardGlow(night) * alpha)
+        drawPath(triangle(8.1f), lerp(Color(0xFFC01F33), Color(0xFFE0182F), night), alpha)
+        drawPath(triangle(8.1f), lerp(Color(0xFFF6F1F2), Color(0xFFFF4A5E), night), alpha, Stroke(2.3f, join = StrokeJoin.Round))
+        drawPath(triangle(3.7f), lerp(Color(0xFFFFD3D8), Color(0xFF7E0B1A), night), alpha, Stroke(1.8f, join = StrokeJoin.Miter))
     }
 }
 
@@ -1059,11 +1073,15 @@ private fun DrawScope.drawWheelPanel(panel: Size) {
     drawRoundRect(WheelColors.WellBorder, size = panel, cornerRadius = corner, style = Stroke(1.dp.toPx()))
 }
 
-/** The W206 and modern look of a [Thumbwheel]: a value between an arrow up and an arrow down, dim at the ends of the range. */
+/** The W206 and modern look of a [Thumbwheel], which is a silver key in the W212 design: a value between an arrow up and an arrow down, dim at the ends of the range. */
 internal fun InstrumentScope.arrowStepper(width: Float, height: Float, text: String, textSize: Float, canRaise: Boolean, canLower: Boolean, framed: Boolean, lights: ArrowLights) {
     val modern = ClusterStyle.isModern
+    val silver = ClusterStyle.isW212
     val lettering = if (modern) Lettering.Text else Lettering.Wide
-    if (modern) {
+    if (silver) {
+        val key = Path().apply { addRoundRect(RoundRect(draw.size.toRect(), CornerRadius(8f * unit))) }
+        draw.clipPath(key) { drawSilverKey(0f) }
+    } else if (modern) {
         draw.drawRoundRect(ModernColors.Tonal, cornerRadius = CornerRadius(16f * unit))
     } else if (framed) {
         draw.drawWheelPanel(draw.size.toRect().size)
@@ -1083,10 +1101,10 @@ internal fun InstrumentScope.arrowStepper(width: Float, height: Float, text: Str
         if (press > 0f) for (index in 1..4) line(lit.copy(alpha = 0.16f * press), 2.8f + index * 1.7f)
         line(lit, 2.8f + 0.4f * press)
     }
-    arrow(height * 0.19f, up = true, (if (modern) WheelColors.Accent else NeedleRed).copy(alpha = if (canRaise) 1f else 0.3f), lights.raising)
-    arrow(height * 0.81f, up = false, WheelColors.Accent.copy(alpha = if (canLower) 1f else 0.3f), lights.lowering)
+    arrow(height * 0.19f, up = true, (if (silver) W212Colors.Ink else if (modern) WheelColors.Accent else NeedleRed).copy(alpha = if (canRaise) 1f else 0.3f), lights.raising)
+    arrow(height * 0.81f, up = false, (if (silver) W212Colors.Ink else WheelColors.Accent).copy(alpha = if (canLower) 1f else 0.3f), lights.lowering)
     val fitted = fitTextSize(text, textSize, width - 10f, lettering)
-    label(text, width / 2f, height / 2f + fitted * lettering.digitCentre, fitted, bold = modern, lettering = lettering)
+    label(text, width / 2f, height / 2f + fitted * lettering.digitCentre, fitted, bold = modern, color = if (silver) W212Colors.Ink else WheelColors.Ink, lettering = lettering)
 }
 
 // Bars and lines

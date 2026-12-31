@@ -28,13 +28,13 @@ private const val RELEASE_MS = 320
 
 private val softPress get() = (ClusterStyle.isW206 || ClusterStyle.isW220) && !ClusterStyle.isSimple
 
-private suspend fun Animatable<Float, *>.hold() {
-    if (softPress) animateTo(1f, tween(PRESS_MS)) else snapTo(1f)
+private suspend fun Animatable<Float, *>.hold(isSoft: Boolean = softPress) {
+    if (isSoft) animateTo(1f, tween(PRESS_MS)) else snapTo(1f)
 }
 
 /** A short tap reaches the full light too, before it fades. */
-private suspend fun Animatable<Float, *>.release() {
-    if (softPress) {
+private suspend fun Animatable<Float, *>.release(isSoft: Boolean = softPress) {
+    if (isSoft) {
         animateTo(1f, tween(PRESS_MS))
         animateTo(0f, tween(RELEASE_MS))
     } else {
@@ -75,14 +75,17 @@ internal class ArrowLights(private val scope: CoroutineScope) {
 
     private fun light(direction: Int) = if (direction > 0) raise else lower
 
+    /** The switches of the W212 move too, unlike its other keys. */
+    private val isShown get() = softPress || ClusterStyle.isW212 && !ClusterStyle.isSimple
+
     fun flash(direction: Int) {
-        if (softPress) scope.launch { light(direction).release() }
+        if (isShown) scope.launch { light(direction).release(isSoft = true) }
     }
 
     /** Lights the arrow for as long as it is held. A finger that only scrolls past does not light it. */
     suspend fun follow(gesture: PressGestureScope, direction: Int) {
-        if (!softPress || withTimeoutOrNull(100) { gesture.tryAwaitRelease() } != null) return
-        scope.launch { light(direction).hold() }
+        if (!isShown || withTimeoutOrNull(100) { gesture.tryAwaitRelease() } != null) return
+        scope.launch { light(direction).hold(isSoft = true) }
         gesture.tryAwaitRelease()
         flash(direction)
     }

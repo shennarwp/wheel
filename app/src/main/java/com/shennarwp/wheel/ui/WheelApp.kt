@@ -69,13 +69,16 @@ import com.shennarwp.wheel.ui.components.LocalPageGlow
 import com.shennarwp.wheel.ui.components.LocalTripHighlight
 import com.shennarwp.wheel.ui.components.NoticeBar
 import com.shennarwp.wheel.ui.components.RowDivider
+import com.shennarwp.wheel.ui.components.SilverKeys
 import com.shennarwp.wheel.ui.components.TabKey
 import com.shennarwp.wheel.ui.components.TripHighlight
 import com.shennarwp.wheel.ui.components.chromeBar
 import com.shennarwp.wheel.ui.components.fadedEnds
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.isLargeScreen
+import com.shennarwp.wheel.ui.components.metalPlate
 import com.shennarwp.wheel.ui.components.pageBackground
+import com.shennarwp.wheel.ui.components.silverSlot
 import com.shennarwp.wheel.ui.components.togglePanel
 import com.shennarwp.wheel.ui.components.well
 import com.shennarwp.wheel.ui.components.woodConsole
@@ -222,7 +225,7 @@ private fun WithTripHighlight(entry: NavBackStackEntry, content: @Composable () 
     CompositionLocalProvider(LocalTripHighlight provides highlight, content)
 }
 
-/** The light of the dials on all pages of the R50, from 0 by day to 1 after sunset. */
+/** The light of the dials on all pages of the W212 and the R50, from 0 by day to 1 after sunset. */
 @Composable
 private fun rememberBacklight(repository: WheelRepository): Float {
     // A device that only views trips may not know where it is.
@@ -288,7 +291,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
     CompositionLocalProvider(
         LocalPageGlow provides (showTabs || currentRoute == Routes.RECORD),
         LocalIsViewer provides isViewer,
-        LocalBacklight provides if (ClusterStyle.isR50) rememberBacklight(repository) else 0f,
+        LocalBacklight provides if (ClusterStyle.hasLitDials) rememberBacklight(repository) else 0f,
     ) {
         Row(
             Modifier
@@ -578,9 +581,9 @@ private fun DeletionNotice(change: Long, onUndo: () -> Unit, onTimeout: () -> Un
     NoticeBar("Trip deleted", "Undo", WheelIcons.Undo, onUndo, modifier.padding(horizontal = 20.dp, vertical = if (isLandscape()) 3.dp else 8.dp))
 }
 
-/** Whether the tabs are a row in the middle of the bottom. The keys of the W201 and W204 designs and the switches of the R50 belong side by side, and a tablet has the height for it. */
+/** Whether the tabs are a row in the middle of the bottom. The keys of the W201, W204 and W212 designs and the switches of the R50 belong side by side, and a tablet has the height for it. */
 @Composable
-private fun hasCentredTabs(): Boolean = isLandscape() && isLargeScreen() && (ClusterStyle.isW201 || ClusterStyle.isW204 || ClusterStyle.isR50)
+private fun hasCentredTabs(): Boolean = isLandscape() && isLargeScreen() && (ClusterStyle.isW201 || ClusterStyle.isW204 || ClusterStyle.isW212 || ClusterStyle.isR50)
 
 /** The width of a key in a centred row. */
 private val CentredTabWidth = 112.dp
@@ -610,6 +613,14 @@ private fun BottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
             RowDivider()
             Row(Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp).fillMaxWidth().selectableGroup()) {
                 bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).height(70.dp)) }
+            }
+        }
+        return
+    }
+    if (ClusterStyle.isW212) {
+        Box(Modifier.fillMaxWidth().metalPlate().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 15.dp, bottom = 9.dp), Alignment.Center) {
+            SilverKeys(Modifier.widthIn(max = 560.dp).selectableGroup()) {
+                bottomDestinations.forEach { Tab(it, currentRoute, onSelect, Modifier.weight(1f).height(58.dp)) }
             }
         }
         return
@@ -661,7 +672,7 @@ private fun TabRail(currentRoute: String?, onSelect: (String) -> Unit) {
     Column(
         Modifier
             .fillMaxHeight()
-            .then(if (ClusterStyle.isW220) Modifier.woodRail().padding(end = 12.dp) else if (ClusterStyle.isR50) Modifier.togglePanel(sideways = true).padding(end = 6.dp) else Modifier)
+            .then(if (ClusterStyle.isW220) Modifier.woodRail().padding(end = 12.dp) else if (ClusterStyle.isW212) Modifier.metalPlate(sideways = true).padding(end = 12.dp) else if (ClusterStyle.isR50) Modifier.togglePanel(sideways = true).padding(end = 6.dp) else Modifier)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(start = 12.dp, top = 8.dp, bottom = 12.dp)
@@ -671,6 +682,7 @@ private fun TabRail(currentRoute: String?, onSelect: (String) -> Unit) {
                 when (ClusterStyle.design) {
                     ClusterDesign.W201 -> Modifier.well().padding(4.dp)
                     ClusterDesign.W204 -> Modifier.chromeBar()
+                    ClusterDesign.W212 -> Modifier.silverSlot()
                     ClusterDesign.W206, ClusterDesign.W220, ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> Modifier
                 },
             ),

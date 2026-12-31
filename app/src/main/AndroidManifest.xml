@@ -94,6 +94,21 @@
                 android:resource="@xml/shortcuts_w206" />
         </activity-alias>
         <activity-alias
+            android:name=".IconW212"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_w212"
+            android:roundIcon="@mipmap/ic_launcher_w212"
+            android:targetActivity=".WheelActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts_w212" />
+        </activity-alias>
+        <activity-alias
             android:name=".IconW220"
             android:enabled="false"
             android:exported="true"

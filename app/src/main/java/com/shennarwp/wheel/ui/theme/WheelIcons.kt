@@ -80,7 +80,6 @@ object WheelIcons {
 
     /** Play and stop as outlines around a small solid sign. */
     val PlayOutlined = outlined("M5 3L21.500 12L5 21z", "M9 9L14.500 12L9 15z")
-    val StopOutlined = outlined("M5.500 2.500h13a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3v-13a3 3 0 0 1 3-3z", "M8 8h8v8H8z")
 
     /** A ring around a full dot. */
     val RecordLamp = builder().addPath(

@@ -530,12 +530,13 @@ fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier)
     }
 }
 
-/** How much of something there is, from 0 to 1, in the style of the design. Only the slider of the W201 has a [knobColor]. */
+/** How much of something there is, from 0 to 1, in the style of the design. Only the slider of the W201 and the blocks of the W212 have the [knobColor]. */
 @Composable
 internal fun LevelBar(fraction: Float, modifier: Modifier = Modifier, knobColor: Color = WheelColors.Accent) = when (ClusterStyle.design) {
     ClusterDesign.W201 -> HeaterSlider(fraction, knobColor, modifier)
     ClusterDesign.W204 -> BlockBar(fraction, modifier)
     ClusterDesign.W206 -> GlowBar(fraction, modifier)
+    ClusterDesign.W212 -> LitBlocks(fraction, modifier, knobColor)
     ClusterDesign.W220 -> ScreenBlocks(fraction, modifier)
     ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> PillBar(fraction, modifier)
 }
@@ -773,19 +774,20 @@ private fun HourTracks(trips: List<List<Int>>, max: Int, modifier: Modifier) = C
 fun ReplayRuler(seconds: () -> Double, totalSeconds: Double, onSeek: (Double) -> Unit, modifier: Modifier = Modifier, description: String? = null) {
     val currentOnSeek by rememberUpdatedState(onSeek)
     val total by rememberUpdatedState(totalSeconds)
+    val inset = if (ClusterStyle.isW212) RollerInset else 4.dp
     fun fraction() = if (totalSeconds > 0.0) (seconds() / totalSeconds).toFloat().coerceIn(0f, 1f) else 0f
     Canvas(
         modifier
             .graphicsLayer()
             .fillMaxWidth()
-            .height(34.dp)
-            .pointerInput(Unit) {
-                val inset = 4.dp.toPx()
+            .height(if (ClusterStyle.isW212) 46.dp else 34.dp)
+            .pointerInput(inset) {
+                val inset = inset.toPx()
                 fun seek(x: Float) = currentOnSeek(((x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f) * total)
                 detectTapGestures { seek(it.x) }
             }
-            .pointerInput(Unit) {
-                val inset = 4.dp.toPx()
+            .pointerInput(inset) {
+                val inset = inset.toPx()
                 detectHorizontalDragGestures { change, _ ->
                     change.consume()
                     currentOnSeek(((change.position.x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f) * total)
@@ -800,9 +802,13 @@ fun ReplayRuler(seconds: () -> Double, totalSeconds: Double, onSeek: (Double) ->
                 }
             },
     ) {
-        val inset = 4.dp.toPx()
-        val span = size.width - 2 * inset
         val fraction = fraction()
+        if (ClusterStyle.isW212) {
+            drawRoller(fraction)
+            return@Canvas
+        }
+        val inset = inset.toPx()
+        val span = size.width - 2 * inset
         if (ClusterStyle.isW206) {
             drawStarSlider(inset, span, fraction)
             return@Canvas

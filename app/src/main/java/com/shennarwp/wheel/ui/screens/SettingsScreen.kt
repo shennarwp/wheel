@@ -50,7 +50,9 @@ import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
 import com.shennarwp.wheel.triggers.RecordingAutomation
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.ClimateHeight
 import com.shennarwp.wheel.ui.components.ConfirmDialog
+import com.shennarwp.wheel.ui.components.GlossLampStrip
 import com.shennarwp.wheel.ui.components.Group
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
@@ -214,8 +216,7 @@ internal fun SettingsContent(
         second = {
             PageSection("Design", Modifier.padding(top = 8.dp, bottom = 10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // The cars have the short names.
-                ClusterDesign.entries.map { it to it.label }.chunked(5).forEach {
+                ClusterDesign.entries.map { it to it.label }.chunked(3).forEach {
                     SelectorKeys(it, settings.design, onDesign, Modifier.edgeToEdge().fillMaxWidth())
                 }
             }
@@ -224,6 +225,7 @@ internal fun SettingsContent(
                     ClusterDesign.W201 -> "Classic dials with a rolling odometer"
                     ClusterDesign.W204 -> "Silver rings and a display"
                     ClusterDesign.W206 -> "Digital dials over a blue horizon"
+                    ClusterDesign.W212 -> "Deep silver dials and silver keys"
                     ClusterDesign.W220 -> "Segment dials and wood"
                     ClusterDesign.R50 -> "Silver dials and toggle switches"
                     ClusterDesign.LIGHT_BLUE -> "Modern and bright, with blue accents"
@@ -240,11 +242,10 @@ internal fun SettingsContent(
                     checked = settings.iconFollowsDesign,
                     onCheckedChange = onIconFollowsDesign,
                 )
-                // Only the dials of the R50 are lit on all pages.
-                if (!isViewer || ClusterStyle.isR50) {
+                if (!isViewer || ClusterStyle.hasLitDials) {
                     SwitchRow(
                         title = "Dim at night",
-                        subtitle = if (ClusterStyle.isR50) "Red dials after sunset, dimmer recording" else "Recording page, after sunset",
+                        subtitle = if (ClusterStyle.isW212) "Black dials after sunset, dimmer recording" else if (ClusterStyle.isR50) "Red dials after sunset, dimmer recording" else "Recording page, after sunset",
                         icon = WheelIcons.Moon,
                         checked = settings.nightDimming,
                         onCheckedChange = onNightDimming,
@@ -263,14 +264,14 @@ internal fun SettingsContent(
             // The rest belongs to the data, or to recording it.
             if (isViewer) return@WheelPage
 
-            PageSection("Speed thresholds, km/h", Modifier.padding(top = 18.dp, bottom = if (ClusterStyle.isModern) 6.dp else 10.dp))
+            PageSection("Speed thresholds, km/h", Modifier.padding(top = 18.dp, bottom = if (ClusterStyle.isModern && !ClusterStyle.isW212) 6.dp else 10.dp))
             val thresholds = settings.speedThresholds.thresholdsKmh
-            if (ClusterStyle.isModern) {
+            val sharesPanel = (ClusterStyle.isW206 || ClusterStyle.isW212 || ClusterStyle.isW220) && thresholds.size == 4
+            if (ClusterStyle.isModern && !sharesPanel) {
                 Group(padding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
                     if (thresholds.isNotEmpty()) ThresholdBar(thresholds, ::plainNumber, ::stepThreshold, onThresholdStep)
                 }
             } else {
-                val sharesPanel = (ClusterStyle.isW206 || ClusterStyle.isW220) && thresholds.size == 4
                 FlowRow(
                     Modifier.fillMaxWidth().then(if (sharesPanel) Modifier.sharedPanel(4) else Modifier),
                     horizontalArrangement = if (thresholds.size % 4 == 0) Arrangement.SpaceBetween else Arrangement.spacedBy(10.dp),
@@ -291,6 +292,7 @@ internal fun SettingsContent(
                                 modifier = if (sharesPanel || ClusterStyle.isW204) Modifier.weight(1f) else Modifier,
                                 position = (thresholds[index] / scaleEnd).toFloat(),
                                 width = if (isNarrow()) 64.dp else 76.dp,
+                                height = if (ClusterStyle.isW212) ClimateHeight else 92.dp,
                                 knobSize = 124.dp,
                                 knobSteps = (scaleEnd / THRESHOLD_STEP).toInt(),
                             )
@@ -471,7 +473,7 @@ private fun missingSummary(incomplete: Int?, lookup: TripLookup?, withoutWeather
 
 private val ClusterDesign.label: String
     get() = when (this) {
-        ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W206, ClusterDesign.W220, ClusterDesign.R50 -> name
+        ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W206, ClusterDesign.W212, ClusterDesign.W220, ClusterDesign.R50 -> name
         ClusterDesign.LIGHT_BLUE -> "Light blue"
         ClusterDesign.DARK_GREEN -> "Dark green"
         ClusterDesign.ONE_UI_DARK -> "One UI Dark"
@@ -624,7 +626,7 @@ private fun PermissionLamps() {
     PermissionStrip(permissions.missing, permissions.request)
 }
 
-/** Green lamps are granted. Amber ones are missing and can be tapped. A viewer only needs the location, so its other lamps are white, or off in the R50. */
+/** Green lamps are granted. Amber ones are missing and can be tapped. A viewer only needs the location, so its other lamps are white, or off in the W212 and the R50. */
 @Composable
 internal fun PermissionStrip(missing: List<PermissionLamp>, onRequest: (PermissionLamp) -> Unit) {
     val isViewer = LocalIsViewer.current
@@ -648,7 +650,11 @@ internal fun PermissionStrip(missing: List<PermissionLamp>, onRequest: (Permissi
     }
     if (ClusterStyle.isModern) {
         Column(Modifier.padding(top = 6.dp).fillMaxWidth().wideCard().padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 10.dp)) {
-            if (ClusterStyle.isR50) R50LampStrip(tellTales, Modifier.padding(horizontal = 8.dp)) else ModernLamps(tellTales, Arrangement.SpaceAround)
+            when {
+                ClusterStyle.isW212 -> GlossLampStrip(tellTales, Modifier.padding(horizontal = 8.dp))
+                ClusterStyle.isR50 -> R50LampStrip(tellTales, Modifier.padding(horizontal = 8.dp))
+                else -> ModernLamps(tellTales, Arrangement.SpaceAround)
+            }
             Text(
                 help,
                 Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp),

@@ -152,6 +152,7 @@ import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.elevationChartSeries
 import com.shennarwp.wheel.ui.components.floating
+import com.shennarwp.wheel.ui.components.glassScreen
 import com.shennarwp.wheel.ui.components.hasWideCards
 import com.shennarwp.wheel.ui.components.isLandscape
 import com.shennarwp.wheel.ui.components.isLargeScreen
@@ -610,8 +611,7 @@ internal fun TripDetailContent(
                     .then(if (hasWideCards()) Modifier.overMargins() else Modifier)
                     .fillMaxWidth()
                     .then(if (holdsMap) Modifier else Modifier.height(if (isLarge) 420.dp else if (ClusterStyle.isOneUi) 210.dp else 188.dp))
-                    .clip(mapShape)
-                    .border(1.dp, WheelColors.Divider, mapShape),
+                    .then(if (ClusterStyle.isW212) Modifier.glassScreen() else Modifier.clip(mapShape).border(1.dp, WheelColors.Divider, mapShape)),
                 PaddingValues(),
                 null,
             )
@@ -813,7 +813,7 @@ private fun SpeedPanel(stats: TripStats, replayKmh: () -> Double?) {
         // The colours of the needles. The W201 design shows them on the dial alone.
         val (averageInk, maximumInk) = when (ClusterStyle.design) {
             ClusterDesign.W201 -> null to null
-            ClusterDesign.W204 -> WheelColors.Ink to WheelColors.Accent
+            ClusterDesign.W204, ClusterDesign.W212 -> WheelColors.Ink to WheelColors.Accent
             ClusterDesign.W206 -> WheelColors.Yellow to WheelColors.Green
             ClusterDesign.W220 -> Color(0xFFEDE6DA) to WheelColors.Accent
             ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> WheelColors.Accent to ModernColors.Second
@@ -1100,6 +1100,23 @@ private fun ReplayControls(
                     Icon(if (playing) WheelIcons.Pause else WheelIcons.Play, contentDescription = null, Modifier.size(26.dp))
                 }
                 IconKey(WheelIcons.Faster, "Faster", { onRate(rates[index + 1]) }, enabled = index < rates.lastIndex)
+            }
+        }
+        return
+    }
+    if (ClusterStyle.isW212) {
+        Column(Modifier.padding(top = 14.dp)) {
+            ReplayRuler(seconds, totalSeconds, onSeek)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), Arrangement.SpaceBetween) {
+                ReplayTime(seconds, WheelColors.Ink)
+                Caption(formatDuration(totalSeconds))
+            }
+            KeyTray(Modifier.fillMaxWidth()) {
+                LabelKey(if (playing) "Pause" else "Replay", onPlayPause, Modifier.weight(1f), if (playing) WheelIcons.Pause else WheelIcons.Play, height = 48.dp)
+                // Back to normal speed after the fastest one.
+                Key({ onRate(rates[(index + 1) % rates.size]) }, Modifier.size(84.dp, 48.dp), description = "Replay speed ${rates[index]}×") {
+                    Text("${rates[index]}×", Modifier.clearAndSetSemantics {}, style = WheelType.BodyBold, maxLines = 1)
+                }
             }
         }
         return

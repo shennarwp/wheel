@@ -471,7 +471,7 @@ private fun ColumnScope.Offers(
     // The list would stay at the station that was at its top, or at the credits, wherever they are now.
     LaunchedEffect(offers) { list.scrollToItem(0) }
     MonthList(list, isEmpty = offers.isEmpty()) {
-        monthRows(offers, columns, keyOf = { it.station.id }) { _, offer, divider ->
+        monthRows(offers, columns, keyOf = { it.station.id }, hasHeading = false) { _, offer, divider ->
             OfferRow(offer, detourOf(offer), isNearest = offer.station.id == nearest?.station?.id, divider) { onOpen(offer) }
         }
         if (isLoaded) item(key = "credits") { Credits() }

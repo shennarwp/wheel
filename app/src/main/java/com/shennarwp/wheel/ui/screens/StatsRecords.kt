@@ -177,7 +177,7 @@ private fun PeriodSheet(
         val list = @Composable {
             val shared = ClusterStyle.sharesCards
             Column(
-                if (ClusterStyle.isR50) Modifier.card() else if (shared) Modifier.clip(RoundedCornerShape(24.dp)).background(OneUiColors.Inner) else Modifier,
+                if (ClusterStyle.hasRaisedKeys) Modifier.card() else if (shared) Modifier.clip(RoundedCornerShape(24.dp)).background(OneUiColors.Inner) else Modifier,
                 Arrangement.spacedBy(if (ClusterStyle.isModern && !shared) 8.dp else 0.dp),
             ) {
                 period.trips.forEachIndexed { index, trip ->

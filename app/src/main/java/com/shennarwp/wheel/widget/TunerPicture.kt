@@ -69,7 +69,7 @@ internal fun screenLayout(overview: Overview, size: DpSize, screen: DpRect, scal
     return OverviewLayout(size, parts)
 }
 
-/** For the screens with coarse pixels, whose rows are those of a [screenLayout]. */
+/** For the screens whose rows are those of a [screenLayout]. */
 internal abstract class ScreenPainter(overview: Overview, layout: OverviewLayout, measurer: TextMeasurer, draw: DrawScope) : OverviewPainter(overview, layout, measurer, draw) {
     /** Below the last trip, on a [face] that gets its height. */
     protected fun menu(style: TextStyle, ink: Color, muted: Color, face: (DpRect) -> Unit) {

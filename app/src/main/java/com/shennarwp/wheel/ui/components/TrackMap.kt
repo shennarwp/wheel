@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,7 +46,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
@@ -54,6 +59,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -179,6 +186,21 @@ private const val LIGHT_MAP_STYLE = """[
 {"featureType":"water","elementType":"geometry","stylers":[{"color":"#a9dbfa"}]}
 ]"""
 
+/** By day in the W212, after a screen that has switched to its bright colours. */
+private const val SILVER_MAP_STYLE = """[
+{"elementType":"geometry","stylers":[{"color":"#ccd3cf"}]},
+{"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+{"elementType":"labels.text.fill","stylers":[{"color":"#2f3638"}]},
+{"elementType":"labels.text.stroke","stylers":[{"color":"#e6ebe8"}]},
+{"featureType":"poi","stylers":[{"visibility":"off"}]},
+{"featureType":"poi.park","elementType":"geometry","stylers":[{"visibility":"on"},{"color":"#b7c7b4"}]},
+{"featureType":"transit","stylers":[{"visibility":"off"}]},
+{"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#98a19d"}]},
+{"featureType":"road","elementType":"geometry","stylers":[{"color":"#f4f6f4"}]},
+{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#ffffff"}]},
+{"featureType":"water","elementType":"geometry","stylers":[{"color":"#9dbccb"}]}
+]"""
+
 private const val GREEN_MAP_STYLE = """[
 {"elementType":"geometry","stylers":[{"color":"#23292a"}]},
 {"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
@@ -229,9 +251,11 @@ private suspend fun CameraPositionState.openWith(context: Context, update: () ->
     if (cameraMoveStartedReason != CameraMoveStartedReason.GESTURE && MapsInitializer.initialize(context) == ConnectionResult.SUCCESS) move(update())
 }
 
-private fun mapStyle(): String = when (ClusterStyle.design) {
+/** Only the W212 has two styles, of which the dark one is for the [isNight]. */
+private fun mapStyle(isNight: Boolean = false): String = when (ClusterStyle.design) {
     ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.R50 -> DARK_MAP_STYLE
     ClusterDesign.W206 -> BLUE_MAP_STYLE
+    ClusterDesign.W212 -> if (isNight) DARK_MAP_STYLE else SILVER_MAP_STYLE
     ClusterDesign.W220 -> SCREEN_MAP_STYLE
     ClusterDesign.LIGHT_BLUE -> LIGHT_MAP_STYLE
     ClusterDesign.DARK_GREEN -> GREEN_MAP_STYLE
@@ -240,7 +264,7 @@ private fun mapStyle(): String = when (ClusterStyle.design) {
 
 /** The map for a picture, which cannot be zoomed: with the names of towns and clearer roads. */
 internal fun detailedMapStyle(): String {
-    val lightness = if (ClusterStyle.design == ClusterDesign.LIGHT_BLUE) -15 else 15
+    val lightness = if (ClusterStyle.isLight || ClusterStyle.isW212) -15 else 15
     val details = """,
 {"featureType":"administrative.locality","elementType":"labels","stylers":[{"visibility":"on"}]},
 {"featureType":"road","elementType":"geometry","stylers":[{"lightness":$lightness}]}
@@ -256,6 +280,20 @@ internal class MapSpace(val free: PaddingValues, val cornerBottom: Dp, val shows
 
 internal val LocalMapSpace = compositionLocalOf<MapSpace?> { null }
 
+/** Darkens the part of a bright map that is under the status bar, whose symbols are white. */
+@Composable
+private fun Modifier.statusShade(): Modifier {
+    val bar = WindowInsets.statusBars.getTop(LocalDensity.current)
+    val top = remember { mutableFloatStateOf(0f) }
+    return onGloballyPositioned { top.floatValue = it.positionInWindow().y }.drawWithContent {
+        drawContent()
+        val covered = bar - top.floatValue
+        if (covered <= 0f) return@drawWithContent
+        val end = covered * 1.35f
+        drawRect(Brush.verticalGradient(0f to Color(0xB3000000), 0.6f to Color(0x80000000), 1f to Color.Transparent, endY = end), size = Size(size.width, minOf(end, size.height)))
+    }
+}
+
 @Composable
 private fun DarkMap(
     camera: CameraPositionState,
@@ -264,11 +302,11 @@ private fun DarkMap(
     onClick: (() -> Unit)? = null,
     content: @Composable @GoogleMapComposable () -> Unit,
 ) {
-    val style = mapStyle()
+    val style = mapStyle(isNight = LocalBacklight.current > 0.5f)
     val background = WheelColors.Tile.toArgb()
     val properties = remember(style) { MapProperties(mapStyleOptions = MapStyleOptions(style)) }
     GoogleMap(
-        modifier = modifier.background(WheelColors.Tile),
+        modifier = modifier.then(if (ClusterStyle.isW212 && LocalBacklight.current <= 0.5f) Modifier.statusShade() else Modifier).background(WheelColors.Tile),
         cameraPositionState = camera,
         // Without it, the map is bright until it has loaded.
         googleMapOptionsFactory = { GoogleMapOptions().backgroundColor(background) },
@@ -668,7 +706,7 @@ private fun WeatherMarker(weather: MapWeather, below: Boolean, onClick: (() -> U
 
 /** The colour of the maximum on the trip's dial. */
 internal fun speedPinColor(): Color = when (ClusterStyle.design) {
-    ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W220 -> WheelColors.Accent
+    ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W212, ClusterDesign.W220 -> WheelColors.Accent
     ClusterDesign.W206 -> WheelColors.Green
     ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> ModernColors.Second
 }

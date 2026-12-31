@@ -214,6 +214,7 @@ internal fun InstrumentScope.drums(
  * scale to the other, and its left and right halves can be tapped.
  * The W206 and modern designs have arrows instead: up for the next value and down for the previous one.
  * The W220 design has them side by side: the right half raises the value and the left half lowers it.
+ * On a shared panel, the W212 has the switches of its air conditioning.
  */
 @Composable
 fun Thumbwheel(
@@ -236,6 +237,7 @@ fun Thumbwheel(
     val besideEachOther = w204 || w220
     val hasArrows = ClusterStyle.isW206 || ClusterStyle.isModern
     val isFramed = !LocalSharedWheelPanel.current
+    val isClimate = ClusterStyle.isW212 && !isFramed
     val measurer: TextMeasurer = rememberTextMeasurer()
     val haptics = LocalHapticFeedback.current
     val currentPrevious by rememberUpdatedState(previous)
@@ -288,10 +290,11 @@ fun Thumbwheel(
                     }
                 }
             }
-            .pointerInput(besideEachOther, hasArrows) {
+            .pointerInput(besideEachOther, hasArrows, isClimate) {
                 fun directionAt(touch: Offset): Int {
                     val before = when {
                         besideEachOther -> touch.x < size.width / 2f
+                        isClimate -> isClimateDown(touch.y / 1.dp.toPx())
                         hasArrows -> touch.y > size.height / 2f
                         else -> touch.y < size.height / 2f
                     }
@@ -341,6 +344,10 @@ fun Thumbwheel(
                 isFramed,
                 lights,
             )
+            return@Canvas
+        }
+        if (isClimate) {
+            InstrumentScope(this, measurer, 1.dp.toPx()).climateSwitch(size.width / 1.dp.toPx(), current, textSize, canRaise = next != null, canLower = previous != null, lights)
             return@Canvas
         }
         if (hasArrows) {

@@ -68,7 +68,7 @@ internal fun EntryRow(
     val openable = if (onlyEdits && LocalIsViewer.current) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
     val face = when {
         ClusterStyle.sharesCards -> {
-            val inset = if (ClusterStyle.isR50) 16.dp else 24.dp
+            val inset = if (ClusterStyle.isR50) 16.dp else if (ClusterStyle.isW212) 12.dp else 24.dp
             modifier.background(WheelColors.Panel).bottomDivider(divider, start = inset, end = inset).then(openable).padding(horizontal = inset)
         }
         ClusterStyle.isModern -> modifier.card(EntryCard).then(openable).padding(horizontal = 14.dp)

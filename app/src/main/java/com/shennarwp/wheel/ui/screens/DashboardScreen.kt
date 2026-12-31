@@ -1,5 +1,6 @@
 package com.shennarwp.wheel.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +40,8 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -82,18 +86,24 @@ import com.shennarwp.wheel.ui.components.R50DistanceDial
 import com.shennarwp.wheel.ui.components.ScreenTitle
 import com.shennarwp.wheel.ui.components.SectionTitle
 import com.shennarwp.wheel.ui.components.SideAction
+import com.shennarwp.wheel.ui.components.SlitLamp
+import com.shennarwp.wheel.ui.components.SquareClock
+import com.shennarwp.wheel.ui.components.TitledScreen
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.TripTile
 import com.shennarwp.wheel.ui.components.W204DistanceDial
 import com.shennarwp.wheel.ui.components.W206DistanceDial
+import com.shennarwp.wheel.ui.components.W212DistanceDial
 import com.shennarwp.wheel.ui.components.W220DistanceDial
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.bezel
 import com.shennarwp.wheel.ui.components.card
+import com.shennarwp.wheel.ui.components.drawParkingSign
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.hasWideCards
 import com.shennarwp.wheel.ui.components.horizon
 import com.shennarwp.wheel.ui.components.isLandscape
+import com.shennarwp.wheel.ui.components.isLargeScreen
 import com.shennarwp.wheel.ui.components.overMargins
 import com.shennarwp.wheel.ui.components.raised
 import com.shennarwp.wheel.ui.components.screenDivider
@@ -213,6 +223,50 @@ internal fun DashboardContent(
                     days.map { day -> day.sumOf { it.stats?.distanceMeters ?: 0.0 } },
                     formatCount(recent.size, "trip"),
                     formatHours(recent.sumOf { it.stats?.durationSeconds ?: 0.0 }),
+                    if (landscape) Modifier else Modifier.widthIn(max = largest),
+                )
+            }
+        }
+        return
+    }
+
+    if (ClusterStyle.isW212) {
+        WheelPage(
+            header = { PageTitle("Wheel") { SquareClock(Modifier.padding(top = 4.dp).size(60.dp)) } },
+            footer = {
+                KeyTray(Modifier.fillMaxWidth()) {
+                    val side = Modifier.size(62.dp, HomeKeyHeight)
+                    if (onParkedCar != null && !status.isRecording) {
+                        Key(onParkedCar, side, description = "Parked car") { Canvas(Modifier.size(28.dp)) { drawParkingSign(size.width) } }
+                    }
+                    if (isViewer) Spacer(Modifier.weight(1f)) else W212HomeKeys(status, onStartTrip, onOpenRecording)
+                    Key(onFuelPrices, side, description = if (isFuelLow) "Fuel prices, the tank is nearly empty" else "Fuel prices", contentColor = if (isFuelLow) WheelColors.Warning else WheelColors.Ink) {
+                        Icon(WheelIcons.Fuel, contentDescription = null, Modifier.size(26.dp))
+                    }
+                }
+            },
+            scrolls = false,
+            second = {
+                Column(Modifier.weight(1f).padding(top = if (landscape && !isLargeScreen()) 0.dp else 16.dp)) {
+                    limitHint?.let { LimitHintCard(it, Modifier.padding(bottom = 10.dp)) }
+                    if (trips != null) BoxWithConstraints {
+                        // A screen without a row is not worth its frame.
+                        if (maxHeight < 98.dp * LocalDensity.current.fontScale) return@BoxWithConstraints
+                        TitledScreen("Recent trips", isLow = true) {
+                            if (trips.isEmpty()) Caption(noTrips(), Modifier.padding(12.dp)) else TripRows(trips, loadRoute, onOpenTrip, Modifier)
+                        }
+                    }
+                }
+            },
+        ) {
+            // Upright, it leaves the room for two trips with long names. The configuration counts the system bars on some phones only.
+            val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+            val largest = window * if (limitHint != null) 0.29f else if (isLowScreen()) 0.3f else 0.32f
+            Box(Modifier.fillMaxWidth().then(if (landscape) Modifier.weight(1f).padding(bottom = 14.dp) else Modifier.raised(14.dp)), Alignment.Center) {
+                W212DistanceDial(
+                    last30.sumOf { it.stats?.distanceMeters ?: 0.0 },
+                    last30.size,
+                    allTrips.sumOf { it.stats?.distanceMeters ?: 0.0 },
                     if (landscape) Modifier else Modifier.widthIn(max = largest),
                 )
             }
@@ -440,6 +494,33 @@ private fun ModernHomeKeys(status: RecordingStatus, onStartTrip: () -> Unit, onO
     }
 }
 
+private val HomeKeyHeight = 54.dp
+
+/** The keys for the recording, between the others of the row. */
+@Composable
+private fun RowScope.W212HomeKeys(status: RecordingStatus, onStartTrip: () -> Unit, onOpenRecording: () -> Unit) {
+    val context = LocalContext.current
+    if (!status.isRecording) {
+        LabelKey("Start trip", onStartTrip, Modifier.weight(1f), WheelIcons.Play, KeyTone.Primary, height = HomeKeyHeight, textStyle = ModernKeyText)
+        return
+    }
+    val elapsed = formatDuration(rememberElapsedSeconds(status).toDouble())
+    Key(onOpenRecording, Modifier.weight(1f).height(HomeKeyHeight), description = "Open recording, $elapsed") {
+        SlitLamp(lit = true)
+        Spacer(Modifier.width(9.dp))
+        Text(elapsed, Modifier.clearAndSetSemantics {}, style = ModernKeyText, maxLines = 1)
+    }
+    LabelKey(
+        if (status.isFinalizing) "Saving" else "Stop",
+        { RecordingController.stop(context) },
+        Modifier.weight(1f),
+        WheelIcons.Stop,
+        height = HomeKeyHeight,
+        textStyle = ModernKeyText,
+        enabled = !status.isFinalizing,
+    )
+}
+
 /** The start key of the W204 and W206 designs. While recording it stops the trip, and the right key opens the recording. */
 @Composable
 private fun HomeControl(
@@ -578,6 +659,7 @@ private fun TripRows(
                 index == 0 -> Modifier
                 ClusterStyle.isOneUi -> Modifier.topDivider(start = 80.dp, end = 24.dp)
                 ClusterStyle.isR50 -> Modifier.topDivider(start = 70.dp, end = 14.dp)
+                ClusterStyle.isW212 -> Modifier.topDivider()
                 ClusterStyle.isModern -> Modifier.padding(top = 8.dp)
                 // The first row is lit without a line below it.
                 ClusterStyle.isW220 -> if (index == 1) Modifier else Modifier.screenDivider()
@@ -585,7 +667,8 @@ private fun TripRows(
             },
             divider = false,
             background = Color.Transparent,
-            isFirst = index == 0,
+            isFirst = index == 0 && !ClusterStyle.isW212,
+            isLow = ClusterStyle.isW212,
         )
     }
 }

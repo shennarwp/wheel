@@ -74,12 +74,12 @@ internal fun ColumnScope.MonthList(state: LazyGridState, isEmpty: Boolean, conte
 /** How many lines of a [MonthList] this many rows take. */
 internal fun monthLines(rows: Int, columns: Int): Int = (rows + columns - 1) / columns
 
-/** The [items] of a month in a [MonthList]. Those next to each other are as tall as the taller one. The last line has no divider. */
-internal fun <T> LazyGridScope.monthRows(items: List<T>, columns: Int, keyOf: (T) -> Any, row: @Composable (index: Int, item: T, divider: Boolean) -> Unit) {
+/** The [items] of a month in a [MonthList]. Those next to each other are as tall as the taller one. The last line has no divider. Without a [hasHeading], they are a list of their own. */
+internal fun <T> LazyGridScope.monthRows(items: List<T>, columns: Int, keyOf: (T) -> Any, hasHeading: Boolean = true, row: @Composable (index: Int, item: T, divider: Boolean) -> Unit) {
     val lines = monthLines(items.size, columns)
     items(lines, key = { keyOf(items[it * columns]) }) { line ->
         val gap = if (ClusterStyle.isModern) 12.dp else if (ClusterStyle.isW220) 1.dp else 24.dp
-        val card = if (ClusterStyle.sharesCards) Modifier.cardLine(line == 0, line == lines - 1) else Modifier
+        val card = if (ClusterStyle.sharesCards) Modifier.cardLine(line == 0 && !(hasHeading && ClusterStyle.isW212), line == lines - 1) else Modifier
         Row(card.height(IntrinsicSize.Min), Arrangement.spacedBy(gap)) {
             for (index in line * columns until (line + 1) * columns) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -96,6 +96,10 @@ internal fun <T> LazyGridScope.monthRows(items: List<T>, columns: Int, keyOf: (T
 internal fun MonthHeading(month: String, summary: String) {
     if (ClusterStyle.isW220) {
         MonthBar(month, summary)
+        return
+    }
+    if (ClusterStyle.isW212) {
+        MonthScreenBar(month, summary)
         return
     }
     if (ClusterStyle.isR50) {

@@ -46,13 +46,25 @@
             </gradient>
         </aapt:attr>
     </path>
-    <group
-        android:scaleX="1.25"
-        android:scaleY="1.25"
-        android:translateX="39.00"
-        android:translateY="39.00">
-        <path
-            android:fillColor="#FF5A4A"
-            android:pathData="M5,5h14v14H5z" />
-    </group>
+    <path
+        android:pathData="M54,38.3L70.6,67.1H37.4z"
+        android:strokeWidth="8"
+        android:strokeColor="#060607"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#8A131E"
+        android:pathData="M54,38.3L70.6,67.1H37.4z"
+        android:strokeWidth="5.8"
+        android:strokeColor="#8A131E"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M54,44.3L65.4,64.1H42.6z"
+        android:strokeWidth="2.3"
+        android:strokeColor="#F1E4E4"
+        android:strokeLineJoin="miter" />
+    <path
+        android:pathData="M54,52.1L58.7,60.2H49.3z"
+        android:strokeWidth="1.9"
+        android:strokeColor="#F1E4E4"
+        android:strokeLineJoin="miter" />
 </vector>

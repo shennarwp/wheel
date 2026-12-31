@@ -59,6 +59,7 @@ import com.shennarwp.wheel.ui.theme.ByDesign
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.ModernColors
 import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 
 /** The face of a key from top to bottom, and the darker face it shows while held in. */
@@ -140,7 +141,8 @@ enum class KeyTone(private val w201Face: KeyFace) {
             ClusterDesign.W206 -> if (this == Primary) W206PrimaryFace else W206Face
             ClusterDesign.W220 -> W220Face
             ClusterDesign.R50 -> if (this == Primary) R50PrimaryFace else if (this == Danger) R50DangerFace else R50Face
-            ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> flatFace(
+            // Those of the W212 are all silver, see drawSilverKey.
+            ClusterDesign.W212, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> flatFace(
                 when (this) {
                     Neutral -> ModernColors.Tonal
                     Primary -> ModernColors.Filled
@@ -150,7 +152,7 @@ enum class KeyTone(private val w201Face: KeyFace) {
         }
 
     val content: Color
-        get() = when (this) {
+        get() = if (ClusterStyle.isW212) { if (this == Danger) W212Colors.RedInk else W212Colors.Ink } else when (this) {
             Neutral -> if (ClusterStyle.isModern && !ClusterStyle.isOneUi && !ClusterStyle.isR50) WheelColors.Accent else WheelColors.Ink
             Primary -> when {
                 ClusterStyle.isW204 -> WheelColors.Accent
@@ -166,7 +168,7 @@ enum class KeyTone(private val w201Face: KeyFace) {
         }
 }
 
-internal val KeyShape: Shape by ByDesign(RoundedCornerShape(9.dp), RectangleShape, RectangleShape, RaisedKeyShape, CircleShape)
+internal val KeyShape: Shape by ByDesign(RoundedCornerShape(9.dp), RectangleShape, RectangleShape, RaisedKeyShape, CircleShape, w212 = RoundedCornerShape(7.dp))
 private val TrayShape: Shape by ByDesign(
     RoundedCornerShape(13.dp),
     RoundedCornerShape(4.dp),
@@ -176,7 +178,7 @@ private val TrayShape: Shape by ByDesign(
 )
 
 /** The dark recess that keys sit in. A card in the modern designs. */
-fun Modifier.well(shape: Shape = TrayShape): Modifier = if (ClusterStyle.isOneUi) clip(shape).background(WheelColors.Well) else if (ClusterStyle.isModern && !ClusterStyle.isR50) card(shape) else this
+fun Modifier.well(shape: Shape = TrayShape): Modifier = if (ClusterStyle.isOneUi) clip(shape).background(WheelColors.Well) else if (ClusterStyle.isModern && !ClusterStyle.hasRaisedKeys) card(shape) else this
     .clip(shape)
     .background(WheelColors.Well)
     .drawBehind {
@@ -192,10 +194,12 @@ internal fun Modifier.keyFace(tone: KeyTone, press: State<Float>, corner: Dp = 1
 internal fun Modifier.keyFace(tone: KeyTone, pressed: Boolean): Modifier =
     drawBehind { drawKeyFace(tone, if (pressed) 1f else 0f) }
 
-/** W206, W220 and R50 keys go in by degrees, as far as [press]. */
+/** W206, W212, W220 and R50 keys go in by degrees, as far as [press]. */
 internal fun DrawScope.drawKeyFace(tone: KeyTone, press: Float = 0f, corner: Dp = 15.dp) {
     if (ClusterStyle.isW220) {
         drawW220Key(press, corner.toPx())
+    } else if (ClusterStyle.isW212) {
+        drawSilverKey(press)
     } else if (ClusterStyle.isR50) {
         drawR50Key(tone.face, press)
     } else if (ClusterStyle.isModern) {
@@ -234,7 +238,7 @@ private fun Modifier.keyTray(): Modifier = when (ClusterStyle.design) {
     ClusterDesign.W201 -> well().padding(4.dp)
     ClusterDesign.W204 -> chromeBar()
     ClusterDesign.W206 -> glassBar()
-    ClusterDesign.W220, ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> this
+    ClusterDesign.W212, ClusterDesign.W220, ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> this
 }
 
 /** A tray for keys above each other. The keys share its height. */
@@ -254,6 +258,10 @@ fun KeyColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 
 @Composable
 fun KeyTray(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    if (ClusterStyle.isW212) {
+        SilverKeys(modifier, content)
+        return
+    }
     Row(
         modifier = modifier.keyTray(),
         horizontalArrangement = Arrangement.spacedBy(
@@ -288,6 +296,7 @@ fun Key(
     description: String? = null,
     shape: Shape = KeyShape,
     outlined: Boolean = false,
+    isRocker: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -295,9 +304,15 @@ fun Key(
     val corner = if (shape === FrameKeyShape) 5.dp else 15.dp
     Row(
         modifier = modifier
-            .then(if (ClusterStyle.isW220) Modifier.raisedKey(corner) else if (ClusterStyle.isR50) Modifier.keyRim(shape) else Modifier)
+            .then(if (ClusterStyle.isW220) Modifier.raisedKey(corner) else if (ClusterStyle.isW212 && !LocalInSlot.current) Modifier.silverSlot(corner = 10.dp, padding = 3.dp) else if (ClusterStyle.isR50) Modifier.keyRim(shape) else Modifier)
             .clip(shape)
-            .then(if (outlined) Modifier.outlinedFace(shape, press) else Modifier.keyFace(tone, press, corner))
+            .then(
+                when {
+                    isRocker -> Modifier.drawBehind { drawHazardRocker(press.value) }
+                    outlined -> Modifier.outlinedFace(shape, press)
+                    else -> Modifier.keyFace(tone, press, corner)
+                },
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(),
@@ -311,7 +326,7 @@ fun Key(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompositionLocalProvider(LocalContentColor provides contentColor) { content() }
+        CompositionLocalProvider(LocalContentColor provides if (ClusterStyle.isW212) inkOnSilver(contentColor) else contentColor) { content() }
     }
 }
 
@@ -328,9 +343,23 @@ fun LabelKey(
     textStyle: TextStyle = WheelType.BodyBold,
     enabled: Boolean = true,
 ) {
-    Key(onClick, modifier.height(height), tone, contentColor, enabled) {
+    if (ClusterStyle.isW201 && icon == WheelIcons.Stop) {
+        Key(onClick, modifier.height(height), tone, contentColor, enabled, isRocker = true) {
+            // One on each half of the rocker.
+            Box(Modifier.weight(1f), Alignment.Center) { HazardLines(Modifier.size(34.dp)) }
+            Box(Modifier.weight(1f).padding(horizontal = 8.dp), Alignment.Center) { KeyLabel(label, textStyle) }
+        }
+        return
+    }
+    // Only the symbol of the key for stopping is red.
+    val isHazard = ClusterStyle.isModern && icon == WheelIcons.Stop
+    val shownTone = if (isHazard) KeyTone.Neutral else tone
+    Key(onClick, modifier.height(height), shownTone, if (isHazard) shownTone.content else contentColor, enabled) {
         Spacer(Modifier.width(12.dp))
-        if (icon != null) {
+        if (isHazard) {
+            HazardSign(Modifier.size(28.dp))
+            Spacer(Modifier.width(9.dp))
+        } else if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
         }
@@ -367,7 +396,7 @@ fun SmallKey(
         KeyTray(modifier) { LabelKey(label, onClick, icon = icon, contentColor = contentColor, height = height, enabled = enabled) }
         return
     }
-    Key(onClick, modifier.height(44.dp), contentColor = contentColor, enabled = enabled, shape = CircleShape, outlined = w206) {
+    Key(onClick, modifier.height(44.dp), contentColor = contentColor, enabled = enabled, shape = if (w206) CircleShape else KeyShape, outlined = w206) {
         Spacer(Modifier.width(if (icon == null) 18.dp else 13.dp))
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -392,7 +421,7 @@ fun StackedKey(
     textStyle: TextStyle = WheelType.RowBold,
     enabled: Boolean = true,
 ) {
-    Key(onClick, modifier.height(height), tone, enabled = enabled, shape = if (ClusterStyle.isModern) CardShape else KeyShape) {
+    Key(onClick, modifier.height(height), tone, enabled = enabled, shape = if (ClusterStyle.isModern && !ClusterStyle.isW212) CardShape else KeyShape) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize))
             KeyLabel(label, textStyle)
@@ -412,7 +441,7 @@ fun IconKey(
     contentColor: Color = tone.content,
     enabled: Boolean = true,
 ) {
-    if (ClusterStyle.isR50) {
+    if (ClusterStyle.hasRaisedKeys) {
         Key(onClick, modifier.size(50.dp, 48.dp), tone, contentColor, enabled, description) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(23.dp))
         }
@@ -435,6 +464,12 @@ fun IconKey(
         else -> modifier.size(46.dp)
     }
     val shape = if (ClusterStyle.isW201 || ClusterStyle.isW220) KeyShape else CircleShape
+    if (ClusterStyle.isW201 && icon == WheelIcons.Stop) {
+        Key(onClick, frame, tone, contentColor, enabled, description, isRocker = true) {
+            HazardLines(Modifier.padding(bottom = 10.dp).size(30.dp))
+        }
+        return
+    }
     Key(onClick, frame, tone, contentColor, enabled, description, shape, outlined = ClusterStyle.isW206) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
     }
@@ -487,6 +522,10 @@ fun <T> SelectorKeys(
 private fun <T> SelectorKeys(options: List<Pair<T, String>>, selected: Set<T>, role: Role, onSelect: (T) -> Unit, modifier: Modifier, height: Dp) {
     if (ClusterStyle.isW206) {
         StarSelector(options, selected, role, onSelect, modifier, height - 6.dp)
+        return
+    }
+    if (ClusterStyle.isW212) {
+        SilverSelector(options, selected, role, onSelect, modifier, height)
         return
     }
     if (ClusterStyle.isR50) {
@@ -553,6 +592,10 @@ fun RowScope.SwitchKey(label: String, icon: ImageVector, checked: Boolean, onChe
 fun TabKey(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     if (ClusterStyle.isW206) {
         BallTab(label, icon, selected, onClick, modifier)
+        return
+    }
+    if (ClusterStyle.isW212) {
+        SilverTab(label, icon, selected, onClick, modifier)
         return
     }
     if (ClusterStyle.isR50) {

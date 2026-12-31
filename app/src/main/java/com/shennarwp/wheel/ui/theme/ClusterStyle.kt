@@ -37,10 +37,11 @@ object ClusterStyle {
     val isW201: Boolean get() = design == ClusterDesign.W201
     val isW204: Boolean get() = design == ClusterDesign.W204
     val isW206: Boolean get() = design == ClusterDesign.W206
+    val isW212: Boolean get() = design == ClusterDesign.W212
     val isW220: Boolean get() = design == ClusterDesign.W220
 
-    /** The designs with cards. All but the [isR50] are flat. */
-    val isModern: Boolean get() = design == ClusterDesign.LIGHT_BLUE || design == ClusterDesign.DARK_GREEN || isOneUi || isR50
+    /** The designs with cards. All but those with [hasRaisedKeys] are flat. */
+    val isModern: Boolean get() = design == ClusterDesign.LIGHT_BLUE || design == ClusterDesign.DARK_GREEN || isOneUi || hasRaisedKeys
 
     /** The modern design with cards from edge to edge on black, which has some pages of its own. */
     val isOneUi: Boolean get() = design == ClusterDesign.ONE_UI_DARK
@@ -49,7 +50,13 @@ object ClusterStyle {
     val isR50: Boolean get() = design == ClusterDesign.R50
 
     /** Whether the rows of a long list share a card. In the other designs with cards, each row is one of its own. */
-    val sharesCards: Boolean get() = isOneUi || isR50
+    val sharesCards: Boolean get() = isOneUi || hasRaisedKeys
+
+    /** The designs with cards whose keys look like those in a car. */
+    val hasRaisedKeys: Boolean get() = isR50 || isW212
+
+    /** Whether the dials of all pages are lit after sunset, and not only those of a recording. */
+    val hasLitDials: Boolean get() = isR50 || isW212
 
     /** True for dark text on a light page. */
     val isLight: Boolean get() = design == ClusterDesign.LIGHT_BLUE
@@ -65,11 +72,13 @@ internal class ByDesign<T>(
     private val darkGreen: T = lightBlue,
     private val oneUi: T = darkGreen,
     private val r50: T = darkGreen,
+    private val w212: T = darkGreen,
 ) {
     operator fun getValue(owner: Any?, property: KProperty<*>): T = when (ClusterStyle.design) {
         ClusterDesign.W201 -> w201
         ClusterDesign.W204 -> w204
         ClusterDesign.W206 -> w206
+        ClusterDesign.W212 -> w212
         ClusterDesign.W220 -> w220
         ClusterDesign.R50 -> r50
         ClusterDesign.LIGHT_BLUE -> lightBlue

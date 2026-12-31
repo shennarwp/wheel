@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -85,6 +86,7 @@ import com.shennarwp.wheel.ui.theme.Arimo
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.DisplayFont
 import com.shennarwp.wheel.ui.theme.WheelColors
+import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 import java.util.Locale
 import kotlin.math.abs
@@ -1077,7 +1079,15 @@ internal fun FrameKeys(main: KnobAction, modifier: Modifier, left: SideAction?, 
         }
         left?.let { side(it) }
         FrameKey(main.onClick, Modifier.weight(if (left != null && right != null) 1.8f else 1.3f).height(height), main.description, main.enabled) {
-            Icon(main.icon, contentDescription = null, Modifier.size(20.dp), main.color)
+            if (main.icon == WheelIcons.Stop) {
+                Canvas(Modifier.size(42.dp, 32.dp)) {
+                    drawStopTriangle()
+                    val sign = size.width * 0.38f
+                    drawTriangleSign(Offset((size.width - sign) / 2f, size.height * 0.36f), sign)
+                }
+            } else {
+                Icon(main.icon, contentDescription = null, Modifier.size(20.dp), main.color)
+            }
             Text(
                 main.longLabel,
                 Modifier.padding(start = 10.dp).clearAndSetSemantics {},
@@ -1187,7 +1197,7 @@ private val TriangleShape = GenericShape { size, _ ->
 }
 
 /** Fills an area of 128 by 98, or one of that shape. */
-internal fun DrawScope.drawStopTriangle(press: Float = 0f) {
+internal fun DrawScope.drawStopTriangle(press: Float = 0f, night: Float = 0f) {
     val unit = size.width / 128f
     val face = Path().apply {
         moveTo(64f * unit, 14f * unit)
@@ -1197,15 +1207,33 @@ internal fun DrawScope.drawStopTriangle(press: Float = 0f) {
     }
     fun outline(width: Float) = Stroke(width * unit, join = StrokeJoin.Round)
     for (index in 1..4) translate(top = 4f * unit) { drawPath(face, Color.Black.copy(alpha = 0.18f), style = outline(24f + index * 3f)) }
-    drawPath(face, Color(0xFF2A0306), style = outline(25f))
-    val red = Brush.verticalGradient(
-        0f to lerp(Color(0xFFF0444A), Color(0xFF5A0810), press),
-        0.5f to lerp(Color(0xFFC41A26), Color(0xFF740B15), press),
-        1f to Color(0xFF8E0E19),
-        endY = size.height,
-    )
-    drawPath(face, red, style = outline(21f))
-    drawPath(face, red)
+    val glow = hazardGlow(night)
+    drawHazardHalo(face, 25f * unit, 14f * unit, glow)
+    drawPath(face, Color(0xFF1C0205), style = outline(25f))
+    // The edges slope down from the face. The lower one is in the shade.
+    val slope = if (ClusterStyle.isSimple) 0 else 5
+    for (step in 0..slope) {
+        val height = if (slope == 0) 1f else step / slope.toFloat()
+        val upper = lerp(Color(0xFF8F1520), lerp(Color(0xFFD62C37), Color(0xFF8C111C), press), height)
+        val lower = lerp(Color(0xFF4A060D), lerp(Color(0xFFAE1521), Color(0xFF740B15), press), height)
+        translate(top = -1.6f * height * (1f - press) * unit) {
+            val red = Brush.verticalGradient(listOf(upper, lower), startY = 4f * unit, endY = 94f * unit)
+            drawPath(face, red, style = outline(21f - 9f * height))
+            if (step == slope) drawPath(face, red)
+        }
+    }
+    clipPath(face) { drawHazardGlow(Offset(64f, 58f) * unit, 46f * unit, glow * 0.8f) }
+}
+
+/** The white symbol of that key, in a square of [side]: a small triangle with a red dot in it, inside a thick one. */
+internal fun DrawScope.drawTriangleSign(at: Offset, side: Float, alpha: Float = 1f) = translate(at.x, at.y) {
+    scale(side / 36f, Offset.Zero) {
+        val middle = Offset(18f, 23f)
+        fun triangle(reach: Float) = trianglePath(middle, reach)
+        drawPath(triangle(8.2f), Color.White, alpha, Stroke(3.6f, join = StrokeJoin.Miter))
+        drawPath(triangle(4.6f), Color.White, alpha)
+        drawCircle(Color(0xFFB51824), 1.3f, middle, alpha)
+    }
 }
 
 /** The red key that stops a trip, shaped like the one for the hazard lights. */
@@ -1213,18 +1241,19 @@ internal fun DrawScope.drawStopTriangle(press: Float = 0f) {
 internal fun StopTriangle(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val press = rememberPress(interaction)
+    val night = LocalBacklight.current
     Box(
         modifier
             .size(128.dp, 98.dp)
-            .drawBehind { drawStopTriangle(press.value) }
+            .drawBehind { drawStopTriangle(press.value, night) }
             .clip(TriangleShape)
             .clickable(interaction, ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {},
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(Modifier.offset(y = 32.dp).dimmed(!enabled).sinking(press), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(20.dp).background(Color.White))
-            Text(label, Modifier.padding(top = 9.dp), Color.White, style = WheelType.BodyBold.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        Column(Modifier.offset(y = 23.dp).dimmed(!enabled).sinking(press), horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(Modifier.size(34.dp)) { drawTriangleSign(Offset.Zero, size.width) }
+            Text(label, Modifier.padding(top = 4.dp), Color.White, style = WheelType.BodyBold.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1)
         }
     }
 }
@@ -1417,7 +1446,7 @@ internal fun Modifier.stepperFrame(height: Dp): Modifier = padding(horizontal = 
 
 /** The one frame around [count] thumbwheels in the designs that have such a frame. */
 @Composable
-internal fun Modifier.sharedPanel(count: Int): Modifier = if (ClusterStyle.isW220) stepperFrame(92.dp) else wheelPanel(count)
+internal fun Modifier.sharedPanel(count: Int): Modifier = if (ClusterStyle.isW220) stepperFrame(92.dp) else if (ClusterStyle.isW212) climatePanel(count) else wheelPanel(count)
 
 /** An amber value above a key with two arrows: blue for less on the left, and red for more on the right. */
 internal fun InstrumentScope.arrowKeys(width: Float, height: Float, text: String, textSize: Float, canRaise: Boolean, canLower: Boolean, framed: Boolean, lights: ArrowLights) {

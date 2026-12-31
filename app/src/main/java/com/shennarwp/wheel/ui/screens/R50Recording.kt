@@ -1,10 +1,5 @@
 package com.shennarwp.wheel.ui.screens
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -30,13 +24,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import com.shennarwp.wheel.recording.RecordingStatus
 import com.shennarwp.wheel.ui.components.BackKey
 import com.shennarwp.wheel.ui.components.Caption
@@ -84,7 +76,7 @@ internal fun R50RecordingPage(
     val accuracy = status.accuracyMeters?.takeIf { hasGps }
     // The estimate changes slowly.
     val tankLeft = remember(setup, (distance / 1_000.0).toInt()) { setup.tankLeft(distance) }
-    val lamps = statusTellTales(status, hasGps, isPhoneBatteryLow())
+    val lamps = statusTellTales(status, hasGps, rememberPhoneBattery().isLow)
     var showsClock by rememberSaveable { mutableStateOf(false) }
     val now by produceState(System.currentTimeMillis(), showsClock) {
         while (showsClock) {
@@ -251,26 +243,4 @@ private fun R50Keys(status: RecordingStatus, showsMap: Boolean, onToggleMap: () 
             enabled = !status.isFinalizing,
         )
     }
-}
-
-private const val LOW_BATTERY_PERCENT = 15
-
-/** Whether the phone could run out of power during the trip. */
-@Composable
-private fun isPhoneBatteryLow(): Boolean {
-    val context = LocalContext.current
-    var isLow by remember { mutableStateOf(false) }
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-                val isPlugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-                isLow = level >= 0 && !isPlugged && level * 100 <= LOW_BATTERY_PERCENT * scale
-            }
-        }
-        ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose { context.unregisterReceiver(receiver) }
-    }
-    return isLow
 }

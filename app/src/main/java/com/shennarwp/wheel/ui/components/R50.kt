@@ -50,12 +50,14 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -160,6 +162,17 @@ internal fun DrawScope.drawR50Key(face: KeyFace, press: Float) {
     val edge = 2.dp.toPx()
     drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f * (1 - press)), Color.Transparent), endY = edge), size = Size(size.width, edge))
     if (press > 0f) drawRect(Brush.verticalGradient(listOf(face.pressedTop, face.pressedBottom)), alpha = press)
+}
+
+/** The symbol of the button for the hazard lights, two red triangles inside each other. At [night] they shine. In a square of [side]. */
+internal fun DrawScope.drawRedLines(at: Offset, side: Float, alpha: Float = 1f, night: Float = 0f, color: Color = lerp(Color(0xFFF0523F), Color(0xFFFF2B3A), night)) = translate(at.x, at.y) {
+    scale(side / 36f, Offset.Zero) {
+        val middle = Offset(18f, 22f)
+        // This one is only lit at night.
+        if (!ClusterStyle.isSimple) drawHazardGlow(Offset(18f, 20f), 27f, night * alpha)
+        drawPath(trianglePath(middle, 8.4f), color, alpha, Stroke(2.4f, join = StrokeJoin.Miter))
+        drawPath(trianglePath(middle, 4.3f), color, alpha, Stroke(2.1f, join = StrokeJoin.Miter))
+    }
 }
 
 /** The options side by side in one oval recess. The selected one is raised and lit. */

@@ -40,6 +40,7 @@ internal object AppIcon {
             ClusterDesign.W201 -> "MainActivity"
             ClusterDesign.W204 -> "IconW204"
             ClusterDesign.W206 -> "IconW206"
+            ClusterDesign.W212 -> "IconW212"
             ClusterDesign.W220 -> "IconW220"
             ClusterDesign.R50 -> "IconR50"
             ClusterDesign.LIGHT_BLUE -> "IconLightBlue"

@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -81,19 +82,19 @@ import kotlin.math.roundToInt
 
 // Cards and rows
 
-internal val CardShape get() = if (ClusterStyle.isOneUi) OneUiCardShape else if (ClusterStyle.isR50) R50CardShape else ModernCardShape
+internal val CardShape get() = if (ClusterStyle.isOneUi) OneUiCardShape else if (ClusterStyle.isR50) R50CardShape else if (ClusterStyle.isW212) W212CardShape else ModernCardShape
 
 private val ModernCardShape = RoundedCornerShape(20.dp)
 private val OneUiCardShape = RoundedCornerShape(26.dp)
 private val R50CardShape = RoundedCornerShape(16.dp)
 
-internal fun Modifier.card(shape: Shape = CardShape, isLine: Boolean = false): Modifier = this
+internal fun Modifier.card(shape: Shape = CardShape, isLine: Boolean = false): Modifier = if (ClusterStyle.isW212) glassScreen() else this
     .clip(shape)
     .then(if (ClusterStyle.isR50 && !isLine) Modifier.background(R50Card) else Modifier.background(WheelColors.Panel))
     // It would cover the lines between the rows of a list.
     .then(if (ClusterStyle.isOneUi || isLine) Modifier else Modifier.border(1.dp, WheelColors.PanelBorder, shape))
 
-private val RowPadding get() = if (ClusterStyle.isOneUi) PaddingValues(horizontal = 24.dp, vertical = 6.dp) else PaddingValues(horizontal = 14.dp, vertical = 2.dp)
+private val RowPadding get() = if (ClusterStyle.isOneUi) PaddingValues(horizontal = 24.dp, vertical = 6.dp) else if (ClusterStyle.isW212) PaddingValues(horizontal = 12.dp) else PaddingValues(horizontal = 14.dp, vertical = 2.dp)
 
 /** Puts rows on a card in the modern designs. The others leave them on the page. */
 @Composable
@@ -107,12 +108,14 @@ fun Group(modifier: Modifier = Modifier, padding: PaddingValues = RowPadding, co
 
 /**
  * A title with what belongs to it. In the modern designs the content is on a card, below its title or, if
- * [titleOnCard], together with it. Those on a card are on a screen in the W220 design. [titleModifier] is for the space around a title on the page.
+ * [titleOnCard], together with it. Those on a card are on a screen in the W220 design. In the W212 design all are, with the title in a bar. [titleModifier] is for the space around a title on the page.
  */
 @Composable
 fun Section(title: String, titleModifier: Modifier = Modifier, titleOnCard: Boolean = false, content: @Composable () -> Unit) {
     if (ClusterStyle.isW220 && titleOnCard) {
         ScreenSection(title, Modifier.padding(top = 14.dp)) { content() }
+    } else if (ClusterStyle.isW212) {
+        TitledScreen(title, if (titleOnCard) Modifier.padding(top = 14.dp) else titleModifier, if (titleOnCard) PaddingValues(12.dp) else RowPadding) { content() }
     } else if (!ClusterStyle.isModern) {
         SectionTitle(title, titleModifier)
         content()
@@ -135,6 +138,10 @@ fun Section(title: String, titleModifier: Modifier = Modifier, titleOnCard: Bool
 /** The symbol at the start of a row. */
 @Composable
 internal fun IconSquare(icon: ImageVector) {
+    if (ClusterStyle.isW212) {
+        Box(Modifier.size(30.dp), Alignment.Center) { Icon(icon, contentDescription = null, Modifier.size(25.dp), WheelColors.WheelInk) }
+        return
+    }
     if (ClusterStyle.isR50) {
         SilverDisc(38.dp) { Icon(icon, contentDescription = null, Modifier.size(21.dp), discInk(R50Colors.Ink)) }
         return
@@ -153,6 +160,10 @@ internal fun IconSquare(icon: ImageVector) {
 /** Large figures side by side on a tonal panel, each below its label. */
 @Composable
 internal fun TonalStrip(vararg figures: Pair<String, String>, modifier: Modifier = Modifier, isOnCard: Boolean = false) {
+    if (ClusterStyle.isW212) {
+        ScreenFigures(figures, modifier, isOnCard)
+        return
+    }
     if (ClusterStyle.isR50) {
         DisplayStrip(figures, modifier)
         return
@@ -207,20 +218,20 @@ internal fun <T> MenuRow(label: String, options: List<T>, selected: T, text: (T)
         Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f), style = WheelType.BodyBold)
+        val ink = if (ClusterStyle.isW212) W212Colors.Ink else WheelColors.Accent
         Box {
             Row(
                 Modifier
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(ModernColors.Tonal)
+                    .height(if (ClusterStyle.isW212) 48.dp else 44.dp)
+                    .then(if (ClusterStyle.isW212) Modifier.silverSlot(corner = 10.dp, padding = 3.dp).clip(KeyShape).drawBehind { drawSilverKey(0f) } else Modifier.clip(CircleShape).background(ModernColors.Tonal))
                     .clickable(role = Role.DropdownList) { expanded = true }
                     .semantics { contentDescription = "$label: ${text(selected)}" }
                     .padding(start = 16.dp, end = 12.dp),
                 Arrangement.spacedBy(6.dp),
                 Alignment.CenterVertically,
             ) {
-                Text(text(selected), style = WheelType.BodyBold, color = WheelColors.Accent)
-                Icon(WheelIcons.Expand, contentDescription = null, Modifier.size(18.dp), WheelColors.Accent)
+                Text(text(selected), style = WheelType.BodyBold, color = ink)
+                Icon(WheelIcons.Expand, contentDescription = null, Modifier.size(18.dp), ink)
             }
             DropdownMenu(expanded, { expanded = false }, shape = CardShape, containerColor = WheelColors.Panel) {
                 options.forEach { option ->

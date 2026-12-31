@@ -60,6 +60,7 @@ internal fun overviewLayout(overview: Overview, size: DpSize, fontScale: Float):
         ClusterDesign.W204 -> tunerLayout(overview, size, scale)
         ClusterDesign.W206 -> homeScreenLayout(overview, size, scale)
         ClusterDesign.W220 -> comandLayout(overview, size, scale)
+        ClusterDesign.W212 -> menuLayout(overview, size, scale)
         ClusterDesign.R50 -> displayLayout(overview, size, scale)
         ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> cardLayout(overview, size, scale)
         ClusterDesign.ONE_UI_DARK -> oneUiLayout(overview, size, scale)
@@ -83,6 +84,11 @@ internal fun overviewPicture(context: Context, overview: Overview, layout: Overv
             widgetPicture(context, layout.size) { if (wood == null) drawTuner(screen, pixel) else drawComand(screen, pixel, wood) }
         }
         ClusterDesign.W206 -> widgetPicture(context, layout.size, LARGEST_TEXT) { HomeScreenPainter(overview, layout, it, this).paint() }
+        ClusterDesign.W212 -> {
+            val pixel = coarsePixel(context, layout.size)
+            val screen = widgetPicture(context, layout.size, LARGEST_TEXT, pixel) { MenuPainter(overview, layout, it, this).paint() }.asImageBitmap()
+            widgetPicture(context, layout.size) { drawMenu(screen, pixel) }
+        }
         ClusterDesign.R50 -> widgetPicture(context, layout.size, LARGEST_TEXT) { DisplayPainter(overview, layout, it, this).paint() }
         ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> widgetPicture(context, layout.size, LARGEST_TEXT) { CardPainter(overview, layout, it, this).paint() }
         ClusterDesign.ONE_UI_DARK -> widgetPicture(context, layout.size, LARGEST_TEXT) { OneUiPainter(overview, layout, it, this).paint() }

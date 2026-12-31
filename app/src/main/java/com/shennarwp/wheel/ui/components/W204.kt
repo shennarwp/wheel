@@ -39,11 +39,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -1090,6 +1092,26 @@ private fun RowScope.SideKey(action: SideAction?, knobSize: Dp, isLeft: Boolean)
     }
 }
 
+/** The side of the red triangle on a knob, as a share of its width. */
+internal const val HAZARD_SHARE = 0.33f
+
+/** The key of the hazard lights, a dark red triangle of clear plastic with two white ones in it, lit from behind. In a square of [side]. */
+internal fun DrawScope.drawRedTriangle(at: Offset, side: Float, alpha: Float = 1f, night: Float = 0f) = translate(at.x, at.y) {
+    scale(side / 36f, Offset.Zero) {
+        fun triangle(reach: Float) = trianglePath(Offset(18f, 22.5f), reach)
+        // The thick lines with round joins make its round corners.
+        val body = triangle(7.6f)
+        drawHazardGlow(Offset(18f, 20f), 27f, hazardGlow(night) * alpha)
+        drawPath(body, Color(0xFF060607), alpha, Stroke(6.4f, join = StrokeJoin.Round))
+        val plastic = Brush.verticalGradient(0f to Color(0xFFA8202B), 0.55f to Color(0xFF8A131E), 1f to Color(0xFF5E0A12), startY = 5f, endY = 32f)
+        drawPath(body, plastic, alpha, Stroke(4.6f, join = StrokeJoin.Round))
+        drawPath(body, plastic, alpha)
+        val white = Color(0xFFF1E4E4)
+        drawPath(triangle(5.2f), white, alpha, Stroke(1.9f, join = StrokeJoin.Miter))
+        drawPath(triangle(2.1f), white, alpha, Stroke(1.5f, join = StrokeJoin.Miter))
+    }
+}
+
 @Composable
 private fun Knob(action: KnobAction, size: Dp) {
     val interaction = remember { MutableInteractionSource() }
@@ -1109,9 +1131,14 @@ private fun Knob(action: KnobAction, size: Dp) {
         Column(
             Modifier.offset(y = if (pressed) 1.dp else 0.dp).dimmed(!action.enabled),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(size * 0.05f),
+            verticalArrangement = Arrangement.spacedBy(size * if (action.icon == WheelIcons.Stop) 0.01f else 0.05f),
         ) {
-            Icon(action.icon, contentDescription = null, Modifier.size(size * 0.21f), action.color)
+            if (action.icon == WheelIcons.Stop) {
+                val night = LocalBacklight.current
+                Canvas(Modifier.size(size * HAZARD_SHARE)) { drawRedTriangle(Offset.Zero, this.size.width, night = night) }
+            } else {
+                Icon(action.icon, contentDescription = null, Modifier.size(size * 0.21f), action.color)
+            }
             Text(action.label, Modifier.clearAndSetSemantics {}, style = WheelType.Section.copy(lineHeight = 20.sp), maxLines = 1)
         }
     }

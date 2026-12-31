@@ -15,10 +15,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -39,6 +43,10 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextMotion
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.shennarwp.wheel.ui.theme.Arimo
@@ -52,6 +60,7 @@ import com.shennarwp.wheel.ui.theme.NarrowFont
 import com.shennarwp.wheel.ui.theme.TextFont
 import com.shennarwp.wheel.ui.theme.WheelColors
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.log10
@@ -152,6 +161,8 @@ internal class InstrumentScope(
     private val stills: Stills? = null,
     /** Where the design units start on the canvas, in pixels. */
     private val origin: Offset = Offset.Zero,
+    /** Coarse pixels show the spacing of letters that are moved to whole pixels. */
+    private val isCoarse: Boolean = false,
 ) {
     /** Draws a part that only changes with its [keys], see [Still]. Until then, its finished picture is used again. */
     fun still(vararg keys: Any?, block: InstrumentScope.() -> Unit) = still(keys.asList(), {}, block)
@@ -165,6 +176,18 @@ internal class InstrumentScope(
                 translate(origin.x, origin.y) { InstrumentScope(this, measurer, unit, lettering, backlight).block() }
             }
         }
+    }
+
+    /** Draws the [block] in coarse pixels, each as wide as [pixel] of the real ones, on the square of [side] at [left] and [top]. */
+    fun coarse(left: Float, top: Float, side: Float, pixel: Int, block: InstrumentScope.() -> Unit) {
+        val count = ceil(side * unit / pixel).toInt().coerceAtLeast(1)
+        val image = ImageBitmap(count, count)
+        val small = unit / pixel
+        CanvasDrawScope().draw(draw, LayoutDirection.Ltr, Canvas(image), Size(count.toFloat(), count.toFloat())) {
+            translate(-left * small, -top * small) { InstrumentScope(this, measurer, small, lettering, backlight, isCoarse = true).block() }
+        }
+        val at = IntOffset((left * unit).roundToInt(), (top * unit).roundToInt())
+        draw.drawImage(image, dstOffset = at, dstSize = IntSize(count * pixel, count * pixel), filterQuality = FilterQuality.None)
     }
 
     val ink = if (ClusterStyle.isModern) WheelColors.Ink else lerp(WheelColors.Ink, NightInk, backlight)
@@ -278,6 +301,7 @@ internal class InstrumentScope(
         measurer.measure(
             if (lettering == Lettering.Display) displayString(text) else AnnotatedString(text),
             TextStyle(
+                textMotion = if (isCoarse) TextMotion.Animated else null,
                 fontFamily = lettering.family,
                 fontSize = (size * unit * lettering.scale).toSp(),
                 // Android would fake a bold that the font does not have.
@@ -630,6 +654,10 @@ fun PeriodSpeedometer(
     val maximum = rememberNeedle(speedAngle(maximumKmh), SPEED_REST)
     val averageText = averageKmh.roundToInt().toString()
     val maximumText = maximumKmh.roundToInt().toString()
+    if (ClusterStyle.isW212) {
+        W212PeriodSpeeds(averageKmh, maximumKmh, totalMeters, trips, modifier)
+        return
+    }
     if (ClusterStyle.isR50) {
         R50PeriodSpeeds(averageKmh, maximumKmh, totalMeters, trips, modifier)
         return
@@ -812,6 +840,10 @@ fun TripSpeedDial(averageKmh: Double, maximumKmh: Double, replayKmh: Double?, mo
         )
         return
     }
+    if (ClusterStyle.isW212) {
+        W212TripSpeedDial(scale, averageKmh, maximumKmh, replayKmh, description, modifier)
+        return
+    }
     if (ClusterStyle.isR50) {
         R50TripSpeedDial(scale, averageKmh, maximumKmh, replayKmh, description, modifier)
         return
@@ -853,6 +885,10 @@ fun StartHourDial(tripsByHour: List<Int>, modifier: Modifier = Modifier) {
     val description = if (max > 0) "Trips by start hour. Most trips start at $busiest" else "Trips by start hour. No trips"
     if (ClusterStyle.isW204) {
         W204StartHourDial(tripsByHour, busiest, description, modifier)
+        return
+    }
+    if (ClusterStyle.isW212) {
+        W212StartHourDial(tripsByHour, busiest, description, modifier)
         return
     }
     if (ClusterStyle.isR50) {

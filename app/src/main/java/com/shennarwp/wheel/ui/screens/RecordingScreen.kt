@@ -290,8 +290,8 @@ fun RecordingScreen(
         value = runCatching {
             val settings = repository.loadSettings()
             val vehicle = repository.listVehicles().firstOrNull { it.id == status.vehicleId }
-            // Only the dial of the R50 has a fuel gauge.
-            val fuelLog = vehicle?.takeIf { ClusterStyle.isR50 }?.let { FuelLog(repository.listFuelings(it.id)) }
+            // Only the W212 and the R50 have a fuel gauge.
+            val fuelLog = vehicle?.takeIf { ClusterStyle.hasLitDials }?.let { FuelLog(repository.listFuelings(it.id)) }
             DialSetup(
                 thresholds = settings.speedThresholds,
                 nightDimming = settings.nightDimming,
@@ -371,8 +371,8 @@ internal fun RecordingContent(
     startsWithMap: Boolean = false,
 ) {
     val ownBacklight by animateFloatAsState(if (isNight) 1f else 0f, tween(800))
-    // In the R50, all pages have the same light.
-    val backlight = if (ClusterStyle.isR50) LocalBacklight.current else ownBacklight
+    // Where all pages have lit dials, this is the light of them all.
+    val backlight = if (ClusterStyle.hasLitDials) LocalBacklight.current else ownBacklight
     CompositionLocalProvider(
         LocalBacklight provides backlight,
         LocalIsDark provides isDark,
@@ -413,6 +413,12 @@ private fun RecordingPage(
     val limitKmh = recordedLimitKmh.takeIf { hasGps }
     val distance = status.liveTrack.meters
     val w204 = ClusterStyle.isW204
+    if (ClusterStyle.isW212) {
+        W212RecordingPage(
+            status, setup, hasGps, distance, elapsed, limitKmh, message, showMap && status.isRecording, { showMap = !showMap }, onStart, onStop, onBack,
+        )
+        return
+    }
     if (ClusterStyle.isR50) {
         R50RecordingPage(
             status, setup, hasGps, distance, elapsed, limitKmh, message, showMap && status.isRecording, { showMap = !showMap }, onStart, onStop, onBack,

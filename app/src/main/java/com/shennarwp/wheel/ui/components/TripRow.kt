@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -83,8 +84,8 @@ val LocalOpenTrip = compositionLocalOf<String?> { null }
 @Composable
 private fun Modifier.highlighted(tripId: String): Modifier {
     val highlight = LocalTripHighlight.current?.takeIf { it.tripId == tripId }
-    // The cursor of the W220 shows it.
-    val isOpen = LocalOpenTrip.current == tripId && !ClusterStyle.isW220
+    // The cursors of the W212 and the W220 show it.
+    val isOpen = LocalOpenTrip.current == tripId && !ClusterStyle.isW212 && !ClusterStyle.isW220
     if (highlight == null && !isOpen) return this
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(highlight) { highlight?.play(lifecycle) }
@@ -105,7 +106,7 @@ private fun Modifier.highlighted(tripId: String): Modifier {
 /** Trips are cards of their own in the modern designs. */
 private val TripShape = RoundedCornerShape(18.dp)
 
-/** A trip in a list, with a [note] below its date. In the W220 design, the first row carries the cursor of a menu. */
+/** A trip in a list, with a [note] below its date. An [isLow] row in the W212 leaves room for more of them. In the W220 design, the first row carries the cursor of a menu. */
 @Composable
 fun TripRow(
     trip: Trip,
@@ -117,34 +118,39 @@ fun TripRow(
     background: Color? = null,
     isFirst: Boolean = false,
     note: String? = null,
+    isLow: Boolean = false,
 ) {
     val route by produceState(trip.segments, trip) {
         value = trip.segments.ifEmpty { runCatching { loadRoute(trip.id) }.getOrDefault(emptyList()) }
     }
     if (ClusterStyle.sharesCards) {
-        val inset = if (ClusterStyle.isR50) 14.dp else 24.dp
+        val inset = if (ClusterStyle.isR50) 14.dp else if (ClusterStyle.isW212) 10.dp else 24.dp
+        // The cursor of the menus in the W212.
+        val isLit = ClusterStyle.isW212 && isFirst
+        val ink = if (isLit) W212Colors.Ink else WheelColors.Ink
+        val muted = if (isLit) W212Colors.Muted else WheelColors.Muted
         Row(
             modifier
                 .highlighted(trip.id)
                 .fillMaxWidth()
-                .heightIn(min = 66.dp)
+                .heightIn(min = if (isLow) 54.dp else 66.dp)
                 // Opaque, to hide the keys under a row that can be swiped.
-                .background(background ?: WheelColors.Panel)
-                .bottomDivider(divider, start = if (ClusterStyle.isR50) 70.dp else 80.dp, end = inset)
+                .then(if (isLit) Modifier.selectedRow() else Modifier.background(background ?: WheelColors.Panel))
+                .bottomDivider(divider && !isLit, start = if (ClusterStyle.isR50) 70.dp else if (ClusterStyle.isW212) 0.dp else 80.dp, end = if (ClusterStyle.isW212) 0.dp else inset)
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = inset),
-            Arrangement.spacedBy(if (hasNarrowColumns()) 10.dp else if (ClusterStyle.isR50) 12.dp else 16.dp),
+            Arrangement.spacedBy(if (hasNarrowColumns()) 10.dp else if (ClusterStyle.isOneUi) 16.dp else 12.dp),
             Alignment.CenterVertically,
         ) {
-            RouteThumbnail(route, trip.isStarred)
-            Column(Modifier.weight(1f).padding(vertical = 9.dp)) {
-                Text(tripTitle(trip), style = if (ClusterStyle.isR50) WheelType.BodyBold else WheelType.Body, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Caption(date)
-                if (note != null) RowNote(note)
+            RouteThumbnail(route, trip.isStarred, isLit)
+            Column(Modifier.weight(1f).padding(vertical = if (isLow) 5.dp else 9.dp)) {
+                Text(tripTitle(trip), color = ink, style = if (ClusterStyle.isOneUi) WheelType.Body else WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Caption(date, color = muted)
+                if (note != null) RowNote(note, ink)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(formatDistance(trip.stats?.distanceMeters ?: 0.0), style = WheelType.RowBold, maxLines = 1)
-                trip.stats?.let { Caption(formatHours(it.durationSeconds)) }
+                Text(formatDistance(trip.stats?.distanceMeters ?: 0.0), color = ink, style = WheelType.RowBold, maxLines = 1)
+                trip.stats?.let { Caption(formatHours(it.durationSeconds), color = muted) }
             }
         }
         return
@@ -257,13 +263,13 @@ internal fun TripTile(trip: Trip, date: String, loadRoute: suspend (String) -> L
 
 /** The shape of the route, with a star in the corner if the trip has one. */
 @Composable
-private fun RouteThumbnail(route: List<TrackSegment>, isStarred: Boolean) {
+private fun RouteThumbnail(route: List<TrackSegment>, isStarred: Boolean, isLit: Boolean = false) {
     Box {
-        RouteShape(route)
+        RouteShape(route, isLit)
         if (isStarred) {
             val inset = if (ClusterStyle.isW206 || ClusterStyle.isOneUi) 0.dp else if (ClusterStyle.isModern) 5.dp else 3.dp
             val color = if (ClusterStyle.isW220) ScreenColors.Gold else WheelColors.Accent
-            if (ClusterStyle.isR50) {
+            if (ClusterStyle.hasRaisedKeys) {
                 // Beside the route, on a spot of its own.
                 Icon(WheelIcons.StarFilled, "Starred", Modifier.align(Alignment.BottomEnd).offset(3.dp, 2.dp).background(WheelColors.Panel, CircleShape).padding(2.dp).size(13.dp), color)
                 return@Box
@@ -273,22 +279,23 @@ private fun RouteThumbnail(route: List<TrackSegment>, isStarred: Boolean) {
     }
 }
 
-/** The route alone, without a map behind it. */
+private fun DrawScope.drawPlainRoute(lines: List<List<Offset>>, reach: Float, color: Color) = lines.forEach { line ->
+    val path = Path()
+    line.forEachIndexed { index, point -> (center + point * reach).let { if (index == 0) path.moveTo(it.x, it.y) else path.lineTo(it.x, it.y) } }
+    drawPath(path, color, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/** The route alone, without a map behind it. [isLit] is for one on a white row. */
 @Composable
-private fun RouteShape(route: List<TrackSegment>) {
+private fun RouteShape(route: List<TrackSegment>, isLit: Boolean) {
     val lines = remember(route) { thumbnailLines(route) }
     if (ClusterStyle.isR50) {
         val ink = discInk(R50Colors.Route)
-        SilverDisc(44.dp) {
-            Canvas(Modifier.fillMaxSize()) {
-                val reach = size.width * 0.62f
-                lines.forEach { line ->
-                    val path = Path()
-                    line.forEachIndexed { index, point -> (center + point * reach).let { if (index == 0) path.moveTo(it.x, it.y) else path.lineTo(it.x, it.y) } }
-                    drawPath(path, ink, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
-            }
-        }
+        SilverDisc(44.dp) { Canvas(Modifier.fillMaxSize()) { drawPlainRoute(lines, size.width * 0.62f, ink) } }
+        return
+    }
+    if (ClusterStyle.isW212) {
+        Canvas(Modifier.size(44.dp)) { drawPlainRoute(lines, size.width * 0.86f, if (isLit) W212Colors.RedInk else WheelColors.Route) }
         return
     }
     if (ClusterStyle.isOneUi) {
