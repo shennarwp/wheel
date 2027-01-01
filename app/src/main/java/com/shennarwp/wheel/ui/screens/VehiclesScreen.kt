@@ -365,7 +365,7 @@ private fun VehicleFigures(summary: VehicleSummary, today: LocalDate, onReminder
 }
 
 /** It is not known any better than that. */
-private fun inTens(km: Double): Int = (km / 10).roundToInt() * 10
+internal fun inTens(km: Double): Int = (km / 10).roundToInt() * 10
 
 /** What the fuel log says in short. Without a fill-up for long, the distance to the next one means nothing. */
 private fun fuelFigures(log: FuelLog, vehicle: Vehicle, today: LocalDate): List<Pair<String, String>> {

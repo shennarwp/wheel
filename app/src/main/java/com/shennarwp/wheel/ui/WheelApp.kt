@@ -264,6 +264,11 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
             isDone = true
             when (initialAction) {
                 WheelActivity.ACTION_TRIPS -> navController.openTab(Routes.ALL_TRIPS)
+                WheelActivity.ACTION_STATS -> navController.openTab(Routes.STATS)
+                WheelActivity.ACTION_VEHICLE -> if (initialVehicle != null) {
+                    navController.openTab(Routes.VEHICLES)
+                    navController.navigate(Routes.vehicle(initialVehicle))
+                }
                 WheelActivity.ACTION_REMINDERS -> if (initialVehicle != null) {
                     navController.openTab(Routes.VEHICLES)
                     navController.navigate(Routes.vehicle(initialVehicle))

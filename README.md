@@ -17,6 +17,7 @@ Your data stays on your phone. Only routing, address and fuel-price lookups, and
 - **Vehicles:** odometer, photo, fuel log with consumption, costs with repeats, and reminders by date or distance, with notifications.
 - **Fuel prices:** stations around you or a place, sorted by the best deal after the detour. Germany, France and Luxembourg.
 - **Parked car:** where the last trip ended, on a map.
+- **Overview widget:** the month, the parked car, the next reminder, and a figure of your choice: new records and something different every day, or always the same one, such as your longest trip or the fuel cost of the month.
 - **Backup and sync:** manual or weekly backups to a folder, restore, merge, and sync to devices that only view trips. Imports from GPX files, Fuelio backups and Spritmonitor CSV files.
 
 ## Build

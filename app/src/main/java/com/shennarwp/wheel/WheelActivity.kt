@@ -80,6 +80,12 @@ class WheelActivity : ComponentActivity() {
         /** Opens the list of all trips. */
         const val ACTION_TRIPS = "trips"
 
+        /** Opens the statistics. */
+        const val ACTION_STATS = "stats"
+
+        /** Opens the vehicle with the id in [EXTRA_VEHICLE]. */
+        const val ACTION_VEHICLE = "vehicle"
+
         /** Opens the reminders of the vehicle with the id in [EXTRA_VEHICLE]. */
         const val ACTION_REMINDERS = "reminders"
         const val EXTRA_VEHICLE = "wheel.vehicle"

@@ -45,12 +45,12 @@ import kotlin.math.tan
 
 internal const val NO_TRIPS = "No trips yet"
 
-/** Larger text would leave no room for the last trip. */
+/** Larger text would leave no room for the middle. */
 private const val LARGEST_TEXT = 1.3f
 
-internal enum class OverviewPart { MONTH, TRIP, PARKED, REMINDER }
+internal enum class OverviewPart { MONTH, MIDDLE, PARKED, REMINDER }
 
-/** Where the [parts] are in a widget of [size], which leaves out what it has no room for. More about the month can be on a [monthLine], and the [route] of the trip can be away from its text. */
+/** Where the [parts] are in a widget of [size], which leaves out what it has no room for. More about the month can be on a [monthLine], and the [route] in the middle can be away from its text. */
 internal data class OverviewLayout(val size: DpSize, val parts: Map<OverviewPart, DpRect>, val isStacked: Boolean = false, val monthLine: DpRect? = null, val route: DpRect? = null)
 
 internal fun overviewLayout(overview: Overview, size: DpSize, fontScale: Float): OverviewLayout {
@@ -231,5 +231,5 @@ internal abstract class OverviewPainter(protected val overview: Overview, protec
     }
 
     /** False for a recording, whose route is not known yet. */
-    protected val Overview.LastTrip.hasRoute get() = route.sumOf { it.size } > 1
+    protected val Overview.Middle.hasRoute get() = route.sumOf { it.size } > 1
 }

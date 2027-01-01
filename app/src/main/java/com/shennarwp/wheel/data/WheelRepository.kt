@@ -497,6 +497,9 @@ class WheelRepository(
         )
     }
 
+    /** How far each trip went on roads that no earlier trip used, as far as that is worked out. */
+    suspend fun newRoadMeters(): Map<String, Double> = withContext(Dispatchers.IO) { store.newRoadMeters() }
+
     /** How far a trip went on roads that no earlier trip used, or null if that isn't worked out yet. */
     suspend fun newRoadMeters(tripId: String): Double? = withContext(Dispatchers.IO) { store.newRoadMeters()[tripId] }
 

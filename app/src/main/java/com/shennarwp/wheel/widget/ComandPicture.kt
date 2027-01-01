@@ -76,7 +76,7 @@ internal class ComandPainter(overview: Overview, layout: OverviewLayout, measure
 
     override fun paint() {
         val month = layout.parts.getValue(OverviewPart.MONTH)
-        val trip = layout.parts.getValue(OverviewPart.TRIP)
+        val trip = layout.parts.getValue(OverviewPart.MIDDLE)
         fun face(area: DpRect, top: Color, bottom: Color) =
             drawRect(Brush.verticalGradient(listOf(top, bottom), startY = area.top.toPx(), endY = area.bottom.toPx()), area.topLeft(), area.pixels())
         face(month, Color(0xFF8FBBE0), Color(0xFFD2E4EE))
@@ -90,8 +90,8 @@ internal class ComandPainter(overview: Overview, layout: OverviewLayout, measure
     private fun trip(area: DpRect) {
         val at = area.topLeft()
         val whole = area.pixels()
-        val trip = overview.trip
-        val hasPicture = trip != null && (trip.hasRoute || trip.id == null) && area.width >= 230.dp
+        val trip = overview.middle
+        val hasPicture = trip != null && (trip.hasRoute || trip.isRecording) && area.width >= 230.dp
         val mapWidth = if (hasPicture) whole.width * 0.265f else 0f
         val left = at.x + mapWidth + 10.dp.toPx()
         val right = at.x + whole.width - 10.dp.toPx()
@@ -133,11 +133,11 @@ internal class ComandPainter(overview: Overview, layout: OverviewLayout, measure
         }
     }
 
-    private fun map(trip: Overview.LastTrip, at: Offset, whole: Size) {
+    private fun map(trip: Overview.Middle, at: Offset, whole: Size) {
         drawRect(Color(0xFFC3C8E4), at, whole)
         drawRect(Ink, Offset(at.x + whole.width, at.y), Size(1.dp.toPx(), whole.height))
         val middle = Offset(at.x + whole.width / 2, at.y + whole.height / 2)
-        if (trip.id == null) {
+        if (trip.isRecording) {
             drawCircle(WheelColors.Red, minOf(whole.width, whole.height) * 0.18f, middle)
             return
         }

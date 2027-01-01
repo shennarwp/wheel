@@ -65,7 +65,7 @@ internal class DisplayPainter(overview: Overview, layout: OverviewLayout, measur
     override fun paint() {
         drawScreen(22.dp, overview.isLit)
         val month = layout.parts.getValue(OverviewPart.MONTH)
-        val trip = layout.parts.getValue(OverviewPart.TRIP)
+        val trip = layout.parts.getValue(OverviewPart.MIDDLE)
         monthInTwoLines(DpRect(month.left + Inset, month.top + 1.dp, month.right - Inset, month.bottom - 1.dp), style(18f), ink, muted)
         line(trip.top)
         trip(trip)
@@ -87,19 +87,19 @@ internal class DisplayPainter(overview: Overview, layout: OverviewLayout, measur
     private fun trip(area: DpRect) {
         val top = area.top + 6.dp
         val bottom = area.bottom - 6.dp
-        val trip = overview.trip
+        val trip = overview.middle
         val middle = ((top + bottom) / 2).toPx()
         if (trip == null) {
             val text = measure(NO_TRIPS, style(17f), (area.width - Inset * 2).toPx())
             drawText(text, ink, Offset((area.left + Inset).toPx(), middle - text.size.height / 2))
             return
         }
-        val hasPicture = (trip.id == null || trip.hasRoute) && area.width >= 230.dp
+        val hasPicture = (trip.isRecording || trip.hasRoute) && area.width >= 230.dp
         val side = if (hasPicture) minOf(bottom - top, 70.dp) else 0.dp
         if (hasPicture) {
             val left = area.left + Inset - 2.dp
             val picture = DpRect(left, (top + bottom - side) / 2, left + side, (top + bottom + side) / 2)
-            if (trip.id == null) pixelDot(picture, ink, RoutePixel) else pixelRoute(trip.route, picture, ink, RoutePixel)
+            if (trip.isRecording) pixelDot(picture, ink, RoutePixel) else pixelRoute(trip.route, picture, ink, RoutePixel)
         }
         val left = (area.left + Inset + if (hasPicture) side + 10.dp else 0.dp).toPx()
         val room = (area.right - Inset).toPx() - left

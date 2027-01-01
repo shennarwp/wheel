@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -42,21 +43,20 @@ import com.shennarwp.wheel.WheelApplication
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.ReminderStatus
+import com.shennarwp.wheel.core.stats.Highlights
 import com.shennarwp.wheel.core.stats.MonthSummary
 import com.shennarwp.wheel.data.DeviceSync
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.ui.formatCount
 import com.shennarwp.wheel.ui.formatDay
-import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatHours
 import com.shennarwp.wheel.ui.formatMonth
 import com.shennarwp.wheel.ui.formatTime
-import com.shennarwp.wheel.ui.formatTripDate
 import com.shennarwp.wheel.ui.screens.timeLeft
 import com.shennarwp.wheel.ui.screens.title
 import com.shennarwp.wheel.ui.theme.ClusterStyle
-import com.shennarwp.wheel.ui.tripTitle
+import com.shennarwp.wheel.ui.theme.WheelIcons
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -77,8 +77,8 @@ import kotlinx.coroutines.flow.update
 internal data class Overview(
     val design: ClusterDesign,
     val month: Month,
-    /** The trip that is being recorded, or else the last one. Null without any trips. */
-    val trip: LastTrip?,
+    /** The trip that is being recorded, or else what was chosen in the settings. Null if there is nothing to show yet. */
+    val middle: Middle?,
     /** Not while driving. */
     val parked: Line?,
     val reminder: Line?,
@@ -87,7 +87,19 @@ internal data class Overview(
 ) {
     data class Month(val name: String, val distance: String, val trips: String, val time: List<String>)
 
-    data class LastTrip(val id: String?, val title: String, val date: List<String>, val figures: List<String>, val route: List<List<GeoPoint>>)
+    /** A trip or a figure. Tapping it starts the [action] of the app with the [tripId] or the [vehicleId]. A figure has an [icon] instead of a [route]. */
+    data class Middle(
+        val title: String,
+        val date: List<String>,
+        val figures: List<String>,
+        val route: List<List<GeoPoint>> = emptyList(),
+        val action: String,
+        val tripId: String? = null,
+        val vehicleId: String? = null,
+        val icon: ImageVector = WheelIcons.Car,
+    ) {
+        val isRecording get() = action == WheelActivity.ACTION_RECORDING
+    }
 
     /** The [vehicleId] is that of a reminder. */
     data class Line(val text: String, val detail: List<String>, val vehicleId: String? = null)
@@ -102,20 +114,17 @@ private suspend fun loadOverview(repository: WheelRepository, design: ClusterDes
     val month = YearMonth.from(today)
     val summary = MonthSummary.of(month, trips)
     fun km(meters: Double) = String.format(Locale.ROOT, "%.0f km", meters / 1_000)
-    val last = trips.firstOrNull()
-    val trip = when {
-        recorded != null -> Overview.LastTrip(null, "Recording", listOf("Since ${formatTime(recorded.sinceUtcMs)}"), listOf("${recorded.km} km"), emptyList())
-        last == null -> null
-        else -> Overview.LastTrip(
-            id = last.id,
-            title = tripTitle(last),
-            date = formatTripDate(last, today = today).let { listOf(it, it.substringBefore(',')) },
-            figures = listOfNotNull(last.stats?.let { formatDistance(it.distanceMeters) }, last.stats?.let { formatHours(it.durationSeconds) }),
-            route = repository.loadRoutePreview(last.id).map { segment -> segment.points.map { it.geoPoint } },
-        )
+    val vehicles = repository.listVehicles()
+    val middle = if (recorded != null) {
+        Overview.Middle("Recording", listOf("Since ${formatTime(recorded.sinceUtcMs)}"), listOf("${recorded.km} km"), action = WheelActivity.ACTION_RECORDING)
+    } else {
+        val settings = repository.loadSettings()
+        val vehicle = listOf(settings.defaultVehicleId, trips.firstOrNull()?.vehicleId).firstNotNullOfOrNull { id -> vehicles.firstOrNull { it.id == id } } ?: vehicles.singleOrNull()
+        Highlights(trips, repository.newRoadMeters(), vehicle, vehicle?.let { repository.listFuelings(it.id) }.orEmpty(), today).find(settings.widgetHighlight)
+            ?.let { found -> overviewMiddle(found, today) { trip -> repository.loadRoutePreview(trip.id).map { segment -> segment.points.map { it.geoPoint } } } }
     }
     val parked = if (recorded != null) null else repository.parkedCar()
-    val reminder = repository.listVehicles()
+    val reminder = vehicles
         .flatMap { vehicle -> ReminderStatus.of(repository.listReminders(vehicle.id), today, vehicle.odometerKm).map { vehicle.id to it } }
         .minWithOrNull(compareBy(ReminderStatus.byUrgency) { it.second })
     return Overview(
@@ -126,7 +135,7 @@ private suspend fun loadOverview(repository: WheelRepository, design: ClusterDes
             trips = formatCount(summary?.tripCount ?: 0, "trip"),
             time = formatHours(summary?.seconds ?: 0.0).let { listOf("$it driving", it) },
         ),
-        trip = trip,
+        middle = middle,
         parked = parked?.let {
             val day = Instant.ofEpochMilli(it.sinceUtcMs).atZone(ZoneId.systemDefault()).toLocalDate()
             Overview.Line(it.place ?: "Parked car", listOf(if (day == today) formatTime(it.sinceUtcMs) else formatDay(day, today).substringAfter(' ')))
@@ -149,7 +158,7 @@ class OverviewWidgetReceiver : GlanceAppWidgetReceiver() {
     }
 }
 
-/** Sums up the month, the last trip, the parked car and the next reminder. Each part opens its page. */
+/** Sums up the month, the last trip or another figure, the parked car and the next reminder. Each part opens its page. */
 class OverviewWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
@@ -211,13 +220,13 @@ private fun OverviewWidgetContent(overview: Overview) {
             modifier = GlanceModifier.fillMaxSize(),
             contentScale = ContentScale.FillBounds,
         )
-        (layout.parts.toList() + listOfNotNull(layout.monthLine?.let { OverviewPart.MONTH to it }, layout.route?.let { OverviewPart.TRIP to it })).forEach { (part, area) ->
+        (layout.parts.toList() + listOfNotNull(layout.monthLine?.let { OverviewPart.MONTH to it }, layout.route?.let { OverviewPart.MIDDLE to it })).forEach { (part, area) ->
             val (label, intent) = when (part) {
                 OverviewPart.MONTH -> with(overview.month) { listOf(name, distance, trips, time.first()).joinToString(", ") } to WheelActivity.intent(context, WheelActivity.ACTION_TRIPS)
-                OverviewPart.TRIP -> {
-                    val trip = overview.trip
-                    val action = if (trip == null) WheelActivity.ACTION_TRIPS else if (trip.id == null) WheelActivity.ACTION_RECORDING else WheelActivity.ACTION_TRIP
-                    (trip?.let { (listOf(it.title, it.date.first()) + it.figures).joinToString(", ") } ?: NO_TRIPS) to WheelActivity.intent(context, action, trip = trip?.id)
+                OverviewPart.MIDDLE -> {
+                    val middle = overview.middle
+                    (middle?.let { (listOf(it.title, it.date.first()) + it.figures).joinToString(", ") } ?: NO_TRIPS) to
+                        WheelActivity.intent(context, middle?.action ?: WheelActivity.ACTION_TRIPS, vehicle = middle?.vehicleId, trip = middle?.tripId)
                 }
                 OverviewPart.PARKED -> "Parked car, ${overview.parked?.text}" to WheelActivity.intent(context, WheelActivity.ACTION_PARKED_CAR)
                 OverviewPart.REMINDER -> with(overview.reminder) { "Reminder, ${this?.text}, ${this?.detail?.first()}" to WheelActivity.intent(context, WheelActivity.ACTION_REMINDERS, vehicle = this?.vehicleId) }

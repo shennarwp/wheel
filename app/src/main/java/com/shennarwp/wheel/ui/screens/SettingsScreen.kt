@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -38,6 +39,7 @@ import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TriggerSettings
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Vehicle
+import com.shennarwp.wheel.core.model.WidgetHighlight
 import com.shennarwp.wheel.data.AutoBackup
 import com.shennarwp.wheel.data.DeviceSync
 import com.shennarwp.wheel.data.RenameResult
@@ -50,6 +52,7 @@ import com.shennarwp.wheel.permissions.WheelPermissions
 import com.shennarwp.wheel.triggers.AndroidAutoMonitor
 import com.shennarwp.wheel.triggers.RecordingAutomation
 import com.shennarwp.wheel.ui.components.Caption
+import com.shennarwp.wheel.ui.components.ChoiceMenu
 import com.shennarwp.wheel.ui.components.ClimateHeight
 import com.shennarwp.wheel.ui.components.ConfirmDialog
 import com.shennarwp.wheel.ui.components.GlossLampStrip
@@ -85,6 +88,7 @@ import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
+import com.shennarwp.wheel.widget.label
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlinx.coroutines.launch
@@ -143,6 +147,7 @@ fun SettingsScreen(
             update { it.copy(simpleGraphics = on) }
         },
         onIconFollowsDesign = { on -> update { it.copy(iconFollowsDesign = on) } },
+        onWidgetHighlight = { highlight -> update { it.copy(widgetHighlight = highlight) } },
         onMonthlySummary = { on -> update { it.copy(monthlySummary = on) } },
         onMilestones = { on -> update { it.copy(milestones = on) } },
         onThresholdStep = { index, direction ->
@@ -200,6 +205,7 @@ internal fun SettingsContent(
     onRenameTrips: () -> Unit = {},
     onSimpleGraphics: (Boolean) -> Unit = {},
     onIconFollowsDesign: (Boolean) -> Unit = {},
+    onWidgetHighlight: (WidgetHighlight) -> Unit = {},
     onMonthlySummary: (Boolean) -> Unit = {},
     onMilestones: (Boolean) -> Unit = {},
     onWeather: (Boolean) -> Unit = {},
@@ -260,6 +266,25 @@ internal fun SettingsContent(
                     divider = false,
                 )
             }
+
+            Section("Overview widget", Modifier.padding(top = 18.dp)) {
+                var choosesHighlight by remember { mutableStateOf(false) }
+                Box {
+                    LinkRow(
+                        title = "What to show",
+                        subtitle = settings.widgetHighlight.label,
+                        onClick = { choosesHighlight = true },
+                        divider = false,
+                        icon = WheelIcons.Star,
+                        endIcon = WheelIcons.Expand,
+                    )
+                    ChoiceMenu(choosesHighlight, WidgetHighlight.entries, settings.widgetHighlight, { it.label }, onDismiss = { choosesHighlight = false }, onWidgetHighlight)
+                }
+            }
+            Caption(
+                if (settings.widgetHighlight == WidgetHighlight.DEFAULT) "New records first, then the trip of today, or else a different figure every day" else "While there is nothing to show for it, the widget shows the default",
+                Modifier.padding(top = 8.dp),
+            )
 
             // The rest belongs to the data, or to recording it.
             if (isViewer) return@WheelPage

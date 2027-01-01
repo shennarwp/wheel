@@ -233,25 +233,31 @@ internal fun <T> MenuRow(label: String, options: List<T>, selected: T, text: (T)
                 Text(text(selected), style = WheelType.BodyBold, color = ink)
                 Icon(WheelIcons.Expand, contentDescription = null, Modifier.size(18.dp), ink)
             }
-            DropdownMenu(expanded, { expanded = false }, shape = CardShape, containerColor = WheelColors.Panel) {
-                options.forEach { option ->
-                    val isSelected = option == selected
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text(option),
-                                style = if (isSelected) WheelType.BodyBold else WheelType.Body,
-                                color = if (isSelected) WheelColors.Accent else WheelColors.Ink,
-                            )
-                        },
-                        onClick = {
-                            expanded = false
-                            onSelect(option)
-                        },
-                        modifier = Modifier.semantics { if (isSelected) stateDescription = "Selected" },
+            ChoiceMenu(expanded, options, selected, text, onDismiss = { expanded = false }, onSelect)
+        }
+    }
+}
+
+/** The [options] below the row or the key that opened them. */
+@Composable
+internal fun <T> ChoiceMenu(expanded: Boolean, options: List<T>, selected: T, text: (T) -> String, onDismiss: () -> Unit, onSelect: (T) -> Unit) {
+    DropdownMenu(expanded, onDismiss, shape = CardShape, containerColor = WheelColors.Panel) {
+        options.forEach { option ->
+            val isSelected = option == selected
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text(option),
+                        style = if (isSelected) WheelType.BodyBold else WheelType.Body,
+                        color = if (isSelected) WheelColors.Accent else WheelColors.Ink,
                     )
-                }
-            }
+                },
+                onClick = {
+                    onDismiss()
+                    onSelect(option)
+                },
+                modifier = Modifier.semantics { if (isSelected) stateDescription = "Selected" },
+            )
         }
     }
 }

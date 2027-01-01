@@ -47,7 +47,7 @@ internal fun cardLayout(overview: Overview, size: DpSize, scale: Float): Overvie
     val width = (right - Edge - Gap * (extras.size - 1).coerceAtLeast(0)) / extras.size.coerceAtLeast(1)
     val parts = buildMap {
         put(OverviewPart.MONTH, month ?: DpRect(Edge, Edge, middle, upperEnd))
-        put(OverviewPart.TRIP, DpRect(if (isStacked) Edge else middle + Gap, top, right, upperEnd))
+        put(OverviewPart.MIDDLE, DpRect(if (isStacked) Edge else middle + Gap, top, right, upperEnd))
         extras.forEachIndexed { index, part ->
             val left = Edge + (width + Gap) * index
             put(part, DpRect(left, bottom - row, left + width, bottom))
@@ -74,7 +74,7 @@ internal class CardPainter(overview: Overview, layout: OverviewLayout, measurer:
                 } else {
                     month(area)
                 }
-                OverviewPart.TRIP -> trip(area)
+                OverviewPart.MIDDLE -> trip(area)
                 OverviewPart.PARKED -> overview.parked?.let { row(area, it) { side -> drawParkingSign(side) } }
                 OverviewPart.REMINDER -> overview.reminder?.let {
                     row(area, it) { side ->
@@ -124,7 +124,7 @@ internal class CardPainter(overview: Overview, layout: OverviewLayout, measurer:
         val width = area.width.toPx() - 24.dp.toPx()
         val height = area.height.toPx()
         val top = area.top.toPx()
-        val trip = overview.trip
+        val trip = overview.middle
         if (trip == null) {
             val text = measure(NO_TRIPS, WheelType.Row, width)
             drawText(text, WheelColors.Muted, Offset(x, top + (height - text.size.height) / 2))
@@ -141,7 +141,7 @@ internal class CardPainter(overview: Overview, layout: OverviewLayout, measurer:
 
         // The route is above the text, if there is room.
         val picture = height - textHeight - 2 * inset
-        val hasPicture = (trip.hasRoute || trip.id == null) && picture >= 34.dp.toPx()
+        val hasPicture = (trip.hasRoute || trip.isRecording) && picture >= 34.dp.toPx()
         var y = top + if (hasPicture) picture + inset else (height - textHeight) / 2
         if (hasPicture) {
             val band = Rect(area.left.toPx(), top, area.right.toPx(), top + picture)
@@ -149,7 +149,7 @@ internal class CardPainter(overview: Overview, layout: OverviewLayout, measurer:
             clipPath(Path().apply { addRoundRect(RoundRect(band, topLeft = corner, topRight = corner)) }) {
                 drawRect(ModernColors.Tonal, band.topLeft, band.size)
             }
-            if (trip.id == null) drawCircle(WheelColors.Red, picture * 0.22f, band.center) else route(trip.route, band)
+            if (trip.isRecording) drawCircle(WheelColors.Red, picture * 0.22f, band.center) else route(trip.route, band)
         }
         drawText(title, WheelColors.Ink, Offset(x, y))
         y += title.size.height

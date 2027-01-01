@@ -49,14 +49,14 @@ private fun listLayout(overview: Overview, size: DpSize, scale: Float): Overview
     if (size.width < 270.dp || spare < 0.dp) return null
     val extras = overview.extras()
     // A long title has the details of the trip below it. The text is not measured here, so this is about right.
-    val letters = overview.trip?.let { it.title.length + it.details().first().length + 1 } ?: 0
+    val letters = overview.middle?.let { it.title.length + it.details().first().length + 1 } ?: 0
     val second = 18.dp * scale
     val hasTwoLines = 6.4.dp * scale * letters > right - ListEdge - ListTextLeft && spare + (row + gap) * (2 - extras.size) >= second
     val trip = DpRect(ListEdge, 16.dp, right, 16.dp + row + if (hasTwoLines) second else 0.dp)
     val rowsEnd = trip.bottom + (gap + row) * extras.size
     val middle = ListEdge + (right - ListEdge) * 0.56f
     val parts = buildMap {
-        put(OverviewPart.TRIP, trip)
+        put(OverviewPart.MIDDLE, trip)
         extras.forEachIndexed { index, part ->
             val top = trip.bottom + gap + (row + gap) * index
             put(part, DpRect(ListEdge, top, right, top + row))
@@ -67,7 +67,7 @@ private fun listLayout(overview: Overview, size: DpSize, scale: Float): Overview
 }
 
 /** When the trip was and its figures on one line, and what is left of that in less room. */
-private fun Overview.LastTrip.details() =
+private fun Overview.Middle.details() =
     (date.map { listOf(it.removePrefix("Today, ")) + figures } + listOf(figures, figures.take(1))).filter { it.isNotEmpty() }.map { it.joinToString(" · ") }
 
 /** Everything is on one card: the month, below it the last trip, and then the parked car and the reminder. In a low widget, the trip is beside the month. A large one has a list. */
@@ -84,7 +84,7 @@ internal fun oneUiLayout(overview: Overview, size: DpSize, scale: Float): Overvi
     val divider = 14.dp
     if (bottom - top < month + divider + trip) {
         val middle = Edge + (right - Edge) * 0.36f
-        return OverviewLayout(size, mapOf(OverviewPart.MONTH to DpRect(Edge, top, middle, bottom), OverviewPart.TRIP to DpRect(middle + 12.dp, top, right, bottom)))
+        return OverviewLayout(size, mapOf(OverviewPart.MONTH to DpRect(Edge, top, middle, bottom), OverviewPart.MIDDLE to DpRect(middle + 12.dp, top, right, bottom)))
     }
     val extras = overview.extras().take(if (size.width < 230.dp) 1 else 2).takeIf { bottom - top >= month + divider + trip + gap + tile }.orEmpty()
     // The trip gets all the height that is left, for its route.
@@ -93,7 +93,7 @@ internal fun oneUiLayout(overview: Overview, size: DpSize, scale: Float): Overvi
     val width = (right - Edge - 8.dp * (extras.size - 1).coerceAtLeast(0)) / extras.size.coerceAtLeast(1)
     val parts = buildMap {
         put(OverviewPart.MONTH, DpRect(Edge, top, right, top + month))
-        put(OverviewPart.TRIP, DpRect(Edge, tripTop, right, tripBottom))
+        put(OverviewPart.MIDDLE, DpRect(Edge, tripTop, right, tripBottom))
         extras.forEachIndexed { index, part ->
             val left = Edge + (width + 8.dp) * index
             put(part, DpRect(left, bottom - tile, left + width, bottom))
@@ -115,7 +115,7 @@ internal class OneUiPainter(overview: Overview, layout: OverviewLayout, measurer
         layout.parts.forEach { (part, area) ->
             when (part) {
                 OverviewPart.MONTH -> month(area)
-                OverviewPart.TRIP -> trip(area)
+                OverviewPart.MIDDLE -> trip(area)
                 OverviewPart.PARKED -> overview.parked?.let { tile(area, it) { side -> drawParkingSign(side) } }
                 OverviewPart.REMINDER -> overview.reminder?.let {
                     tile(area, it) { side -> bell(side) }
@@ -123,7 +123,7 @@ internal class OneUiPainter(overview: Overview, layout: OverviewLayout, measurer
             }
         }
         if (!layout.isStacked) return
-        val y = (layout.parts.getValue(OverviewPart.MONTH).bottom.toPx() + layout.parts.getValue(OverviewPart.TRIP).top.toPx()) / 2
+        val y = (layout.parts.getValue(OverviewPart.MONTH).bottom.toPx() + layout.parts.getValue(OverviewPart.MIDDLE).top.toPx()) / 2
         drawLine(WheelColors.Divider, Offset(Edge.toPx(), y), Offset(size.width - Edge.toPx(), y), 1.dp.toPx())
     }
 
@@ -137,32 +137,32 @@ internal class OneUiPainter(overview: Overview, layout: OverviewLayout, measurer
         layout.parts.forEach { (part, area) ->
             when (part) {
                 OverviewPart.MONTH -> largeMonth(area)
-                OverviewPart.TRIP -> tripRow(area)
+                OverviewPart.MIDDLE -> tripRow(area)
                 OverviewPart.PARKED -> overview.parked?.let { row(area, it.text, it.detail) { side -> drawParkingSign(side) } }
                 OverviewPart.REMINDER -> overview.reminder?.let { row(area, it.text, it.detail) { side -> bell(side) } }
             }
         }
-        overview.trip?.takeIf { it.hasRoute }?.let {
+        overview.middle?.takeIf { it.hasRoute }?.let {
             val room = route.pixels()
             route(it, route.topLeft() + Offset(room.width / 2, room.height / 2), room, 4.5.dp, 7.5.dp)
         }
     }
 
     private fun tripRow(area: DpRect) {
-        val trip = overview.trip
+        val trip = overview.middle
         row(area, trip?.title ?: NO_TRIPS, trip?.details().orEmpty()) { side ->
             val centre = Offset(side / 2, side / 2)
             drawCircle(OneUiColors.RouteTile, side / 2, centre)
             when {
-                trip != null && trip.id == null -> drawCircle(WheelColors.Red, 5.dp.toPx(), centre)
+                trip != null && trip.isRecording -> drawCircle(WheelColors.Red, 5.dp.toPx(), centre)
                 trip != null && trip.hasRoute -> route(trip, centre, Size(side * 0.68f, side * 0.68f), 1.6.dp, 2.2.dp)
-                else -> drawIcon(WheelIcons.Car, WheelColors.Muted, side * 0.2f, side * 0.2f, side * 0.6f)
+                else -> drawIcon(trip?.icon ?: WheelIcons.Car, WheelColors.Muted, side * 0.2f, side * 0.2f, side * 0.6f)
             }
         }
     }
 
     /** With a dot of this [radius] at both ends, all within the [room] around the [middle]. */
-    private fun route(trip: Overview.LastTrip, middle: Offset, room: Size, width: Dp, radius: Dp) {
+    private fun route(trip: Overview.Middle, middle: Offset, room: Size, width: Dp, radius: Dp) {
         val dot = radius.toPx()
         val placed = placeRoute(trip.route, middle, Size(room.width - 2 * dot, room.height - 2 * dot))
         placed.forEach { segment ->
@@ -247,7 +247,7 @@ internal class OneUiPainter(overview: Overview, layout: OverviewLayout, measurer
     private fun trip(area: DpRect) {
         val middle = (area.top + area.height / 2).toPx()
         val left = area.left.toPx()
-        val trip = overview.trip
+        val trip = overview.middle
         if (trip == null) {
             val text = measure(NO_TRIPS, WheelType.Row, area.width.toPx())
             drawText(text, WheelColors.Muted, Offset(left, middle - text.size.height / 2))
@@ -257,10 +257,13 @@ internal class OneUiPainter(overview: Overview, layout: OverviewLayout, measurer
         val corner = Offset(left, middle - side / 2)
         drawRoundRect(OneUiColors.RouteTile, corner, Size(side, side), CornerRadius(minOf(side * 0.375f, 20.dp.toPx())))
         val centre = corner + Offset(side / 2, side / 2)
-        if (trip.id == null) {
+        if (trip.isRecording) {
             drawCircle(WheelColors.Red, 7.dp.toPx(), centre)
         } else if (trip.hasRoute) {
             drawRoute(placeRoute(trip.route, centre, Size(side * 0.64f, side * 0.64f)), SolidColor(OneUiColors.Teal), if (side > 60.dp.toPx()) 3.dp else 2.2.dp)
+        } else {
+            val icon = side * 0.5f
+            drawIcon(trip.icon, WheelColors.Muted, centre.x - icon / 2, centre.y - icon / 2, icon)
         }
         val x = left + side + 14.dp.toPx()
         val width = area.right.toPx() - x

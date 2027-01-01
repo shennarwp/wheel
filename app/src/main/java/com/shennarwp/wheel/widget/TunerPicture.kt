@@ -63,7 +63,7 @@ internal fun screenLayout(overview: Overview, size: DpSize, screen: DpRect, scal
     val menuTop = if (extras.isEmpty()) screen.bottom else screen.bottom - menu
     val parts = buildMap {
         put(OverviewPart.MONTH, DpRect(screen.left, screen.top, screen.right, top))
-        put(OverviewPart.TRIP, DpRect(screen.left, top, screen.right, menuTop))
+        put(OverviewPart.MIDDLE, DpRect(screen.left, top, screen.right, menuTop))
         extras.forEachIndexed { index, part -> put(part, DpRect(screen.left + width * index, menuTop, screen.left + width * (index + 1), screen.bottom)) }
     }
     return OverviewLayout(size, parts)
@@ -73,7 +73,7 @@ internal fun screenLayout(overview: Overview, size: DpSize, screen: DpRect, scal
 internal abstract class ScreenPainter(overview: Overview, layout: OverviewLayout, measurer: TextMeasurer, draw: DrawScope) : OverviewPainter(overview, layout, measurer, draw) {
     /** Below the last trip, on a [face] that gets its height. */
     protected fun menu(style: TextStyle, ink: Color, muted: Color, face: (DpRect) -> Unit) {
-        val trip = layout.parts.getValue(OverviewPart.TRIP)
+        val trip = layout.parts.getValue(OverviewPart.MIDDLE)
         val entries = overview.extras().mapNotNull { part -> layout.parts[part]?.let { part to it } }
         if (entries.isEmpty()) return
         face(DpRect(trip.left, trip.bottom, trip.right, entries.first().second.bottom))
@@ -112,7 +112,7 @@ internal class TunerPainter(overview: Overview, layout: OverviewLayout, measurer
 
     override fun paint() {
         val month = layout.parts.getValue(OverviewPart.MONTH)
-        val trip = layout.parts.getValue(OverviewPart.TRIP)
+        val trip = layout.parts.getValue(OverviewPart.MIDDLE)
         drawRect(Color(0xFF050508))
         monthInTwoLines(DpRect(month.left + 10.dp, month.top + 3.dp, month.right - 10.dp, month.bottom - 2.dp), screenStyle(18f, isBold = true))
         tuner(trip)
@@ -144,7 +144,7 @@ internal class TunerPainter(overview: Overview, layout: OverviewLayout, measurer
         val at = area.topLeft()
         val whole = area.pixels()
         drawRect(Brush.verticalGradient(listOf(Color(0xFF14162A), Color(0xFF0B0C18)), startY = at.y, endY = at.y + whole.height), at, whole)
-        val trip = overview.trip
+        val trip = overview.middle
         if (trip == null) {
             val text = measure(NO_TRIPS, screenStyle(16f), whole.width - 20.dp.toPx())
             drawText(text, WheelColors.Ink, Offset(at.x + 10.dp.toPx(), at.y + (whole.height - text.size.height) / 2))
@@ -157,12 +157,12 @@ internal class TunerPainter(overview: Overview, layout: OverviewLayout, measurer
         val titleEnd = at.y + whole.height * if (hasDate) 0.68f else 0.6f
         if (hasDate) line(firstEnd, 0.13f)
         line(titleEnd, 0.13f)
-        val hasPicture = (trip.hasRoute || trip.id == null) && area.width >= 230.dp
+        val hasPicture = (trip.hasRoute || trip.isRecording) && area.width >= 230.dp
         val needle = at.x + if (hasPicture) whole.width * 0.29f else 6.dp.toPx()
         if (hasPicture) {
             val middle = Offset((at.x + needle) / 2, at.y + whole.height / 2)
             val room = Size(needle - at.x - 24.dp.toPx(), whole.height - 24.dp.toPx())
-            if (trip.id == null) {
+            if (trip.isRecording) {
                 drawCircle(WheelColors.Red, minOf(room.width, room.height) * 0.24f, middle)
             } else {
                 val placed = placeRoute(trip.route, middle, room)

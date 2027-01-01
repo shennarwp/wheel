@@ -35,12 +35,12 @@ internal fun homeScreenLayout(overview: Overview, size: DpSize, scale: Float): O
     val line = DpRect(Frame, Frame, right, Frame + 25.dp * scale)
     val apps = 82.dp * scale
     if (bottom - line.bottom - apps < 42.dp * scale) {
-        return OverviewLayout(size, mapOf(OverviewPart.MONTH to line, OverviewPart.TRIP to DpRect(Frame, line.bottom, right, bottom)))
+        return OverviewLayout(size, mapOf(OverviewPart.MONTH to line, OverviewPart.MIDDLE to DpRect(Frame, line.bottom, right, bottom)))
     }
     val shown = (listOf(OverviewPart.MONTH) + overview.extras()).take((size.width / (78.dp * scale)).toInt().coerceAtLeast(1))
     val width = (right - Frame) / shown.size
     val parts = shown.withIndex().associate { (index, part) -> part to DpRect(Frame + width * index, bottom - apps, Frame + width * (index + 1), bottom) }
-    return OverviewLayout(size, parts + (OverviewPart.TRIP to DpRect(Frame, line.bottom, right, bottom - apps)), monthLine = line)
+    return OverviewLayout(size, parts + (OverviewPart.MIDDLE to DpRect(Frame, line.bottom, right, bottom - apps)), monthLine = line)
 }
 
 /** The coloured square behind the sign of an app. */
@@ -69,11 +69,11 @@ internal class HomeScreenPainter(overview: Overview, layout: OverviewLayout, mea
         }
         val hasApps = layout.monthLine != null
         monthLine(layout.monthLine ?: layout.parts.getValue(OverviewPart.MONTH), !hasApps)
-        trip(layout.parts.getValue(OverviewPart.TRIP))
+        trip(layout.parts.getValue(OverviewPart.MIDDLE))
         if (!hasApps) return
         layout.parts.forEach { (part, area) ->
             when (part) {
-                OverviewPart.TRIP -> Unit
+                OverviewPart.MIDDLE -> Unit
                 OverviewPart.MONTH -> app(area, Overview.Line(overview.month.distance, listOf("This month"))) { side ->
                     tile(side, Color(0xFF4A5F86), Color(0xFF16233F))
                     drawIcon(WheelIcons.Dial, Color.White, side * 0.13f, side * 0.13f, side * 0.74f)
@@ -126,13 +126,13 @@ internal class HomeScreenPainter(overview: Overview, layout: OverviewLayout, mea
         val right = size.width - Edge.toPx()
         val top = area.top.toPx()
         val height = area.height.toPx()
-        val trip = overview.trip
+        val trip = overview.middle
         if (trip == null) {
             val text = measure(NO_TRIPS, screenStyle(17f), right - left)
             drawText(text, WheelColors.Ink, Offset(left, top + (height - text.size.height) / 2))
             return
         }
-        val hasPicture = (trip.hasRoute || trip.id == null) && area.width >= 230.dp
+        val hasPicture = (trip.hasRoute || trip.isRecording) && area.width >= 230.dp
         val room = (right - left) * if (hasPicture) 0.56f else 1f
         val date = measure(fitting(trip.date, room), screenStyle(12.5f), room)
         val figureStyle = screenStyle(13.5f)
@@ -151,7 +151,7 @@ internal class HomeScreenPainter(overview: Overview, layout: OverviewLayout, mea
 
         val start = left + room + 14.dp.toPx()
         val middle = Offset((start + right) / 2, top + height / 2)
-        if (trip.id == null) {
+        if (trip.isRecording) {
             drawCircle(WheelColors.Red, minOf(right - start, height) * 0.2f, middle)
             return
         }

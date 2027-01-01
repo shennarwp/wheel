@@ -43,7 +43,7 @@ internal fun radioLayout(overview: Overview, size: DpSize, scale: Float): Overvi
     val width = (right - Edge - between * (keys.size - 1).coerceAtLeast(0)) / keys.size.coerceAtLeast(1)
     val parts = buildMap {
         put(OverviewPart.MONTH, slot)
-        put(OverviewPart.TRIP, DpRect(Edge, top, right, if (keys.isEmpty()) bottom else bottom - key - Gap))
+        put(OverviewPart.MIDDLE, DpRect(Edge, top, right, if (keys.isEmpty()) bottom else bottom - key - Gap))
         keys.forEachIndexed { index, part ->
             val left = Edge + (width + between) * index
             put(part, DpRect(left, bottom - key, left + width, bottom))
@@ -62,7 +62,7 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
         layout.parts.forEach { (part, area) ->
             when (part) {
                 OverviewPart.MONTH -> slot(area)
-                OverviewPart.TRIP -> display(area)
+                OverviewPart.MIDDLE -> display(area)
                 OverviewPart.PARKED -> overview.parked?.let { key(area, it) { side -> drawParkingSign(side) } }
                 OverviewPart.REMINDER -> overview.reminder?.let { key(area, it) { side -> drawIcon(WheelIcons.Bell, WheelColors.Accent, 0f, 0f, side) } }
             }
@@ -114,23 +114,25 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
         val inset = 10.dp
         val upper = glass.top + 5.dp
         val lower = glass.bottom - 5.dp
-        val trip = overview.trip
+        val trip = overview.middle
         if (trip == null) {
             title(NO_TRIPS, DpRect(glass.left + inset, upper, glass.right - inset, lower))
             return
         }
-        val hasPicture = (trip.id == null || trip.hasRoute) && glass.width >= 230.dp
+        val hasPicture = (trip.isRecording || trip.hasRoute) && glass.width >= 230.dp
         val side = if (hasPicture) minOf(lower - upper, 66.dp) else 0.dp
         if (hasPicture) {
             val picture = DpRect(glass.left + 6.dp, glass.top + (glass.height - side) / 2, glass.left + 6.dp + side, glass.top + (glass.height + side) / 2)
-            if (trip.id == null) pixelDot(picture, Ink, Pixel) else pixelRoute(trip.route, picture, Ink, Pixel)
+            if (trip.isRecording) pixelDot(picture, Ink, Pixel) else pixelRoute(trip.route, picture, Ink, Pixel)
             drawRect(Ink, Offset((picture.right + 6.dp).toPx(), upper.toPx()), Size(1.dp.toPx(), (lower - upper).toPx()), alpha = 0.25f)
         }
         val text = DpRect(if (hasPicture) glass.left + side + 21.dp else glass.left + inset, upper, glass.right - inset, lower)
 
         // The date and the figures have the time at the right edge. A low display leaves out the date.
         val figures = trip.figures.map { segmentCells(it, marksApart = true).orEmpty() }
-        val date = trip.date.first().split(", ", limit = 2).map { segmentCells(it, marksApart = true).orEmpty() }
+        // The first one whose letters are not too small.
+        val dates = trip.date.map { date -> date.split(", ", limit = 2).map { segmentCells(it, marksApart = true).orEmpty() } }
+        val date = dates.firstOrNull { endsSide(it, 11f, text) >= 9.sp.toPx() } ?: dates.last()
         val figuresSide = endsSide(figures, 13f, text)
         val dateSide = endsSide(date, 11f, text)
         val gap = 5.dp.toPx()
@@ -214,7 +216,7 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
 
     /** The segments of each letter in the [text], or null if they cannot show most of it. A dot is in the same cell as the letter before it, unless [marksApart]. */
     private fun segmentCells(text: String, marksApart: Boolean = false): List<String>? {
-        val spelled = text.uppercase(Locale.ROOT).replace('→', '>').replace("Ä", "AE").replace("Ö", "OE").replace("Ü", "UE").replace(',', '.').replace('–', '-').replace('’', '\'').replace('&', '+').replace('Ø', 'O').replace('Ł', 'L').replace("Æ", "AE").replace("Œ", "OE")
+        val spelled = text.uppercase(Locale.ROOT).replace('→', '>').replace("Ä", "AE").replace("Ö", "OE").replace("Ü", "UE").replace(',', '.').replace('–', '-').replace('’', '\'').replace('&', '+').replace('Ø', 'O').replace('Ł', 'L').replace("Æ", "AE").replace("Œ", "OE").replace("€", "EUR")
         val plain = Normalizer.normalize(spelled, Normalizer.Form.NFD).filter { it.category != CharCategory.NON_SPACING_MARK }.trim()
         val cells = mutableListOf<String>()
         if (plain.count { it !in Segments } * 2 > plain.length) return null
@@ -298,7 +300,7 @@ internal class RadioPainter(overview: Overview, layout: OverviewLayout, measurer
             'V' to "efkj", 'W' to "bcefkm", 'X' to "hjkm", 'Y' to "hjl", 'Z' to "adjk",
             '0' to "abcdef", '1' to "bcj", '2' to "abdegG", '3' to "abcdG", '4' to "bcfgG", '5' to "acdfgG", '6' to "acdefgG",
             '7' to "abc", '8' to "abcdefgG", '9' to "abcdfgG",
-            '>' to "hk", '-' to "gG", '/' to "jk", '+' to "gGil", '\'' to "i", '(' to "jm", ')' to "hk", '.' to ".", ':' to ":", ' ' to "",
+            '>' to "hk", '-' to "gG", '/' to "jk", '+' to "gGil", '\'' to "i", '(' to "jm", ')' to "hk", '%' to "cfjk", '°' to "abfgG", '.' to ".", ':' to ":", ' ' to "",
         )
     }
 }

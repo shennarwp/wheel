@@ -65,7 +65,7 @@ internal class MenuPainter(overview: Overview, layout: OverviewLayout, measurer:
         val month = layout.parts.getValue(OverviewPart.MONTH)
         bar(month, isLit = true)
         monthInTwoLines(DpRect(month.left + 11.dp, month.top + 2.dp, month.right - 11.dp, month.bottom - 4.dp), plain(18f).copy(fontWeight = FontWeight.Bold), muted = Color(0xFFE4EAE8))
-        trip(layout.parts.getValue(OverviewPart.TRIP))
+        trip(layout.parts.getValue(OverviewPart.MIDDLE))
         menu(plain(14.5f), Color.White, Color(0xFFC9D0D2)) { bar(it, isLit = false) }
     }
 
@@ -89,7 +89,7 @@ internal class MenuPainter(overview: Overview, layout: OverviewLayout, measurer:
         fun row(from: Float, to: Float, vararg stops: Pair<Float, Color>) = drawRect(Brush.verticalGradient(*stops, startY = from, endY = to), Offset(left, from), Size(width, to - from))
         fun line(y: Float) = drawRect(Color.White, Offset(left, y), Size(width, 1.dp.toPx()), alpha = 0.2f)
 
-        val trip = overview.trip
+        val trip = overview.middle
         val start = left + 12.dp.toPx()
         val room = width - 24.dp.toPx()
         if (trip == null) {
@@ -114,11 +114,11 @@ internal class MenuPainter(overview: Overview, layout: OverviewLayout, measurer:
             line(upper)
             drawIn(measure(fitting(trip.date, room, slanted(15.5f)), slanted(15.5f), room), start, top, upper, Color(0xFFE9EEED))
         }
-        val hasPicture = (trip.id == null || trip.hasRoute) && area.width >= 230.dp
+        val hasPicture = (trip.isRecording || trip.hasRoute) && area.width >= 230.dp
         val picture = if (hasPicture) minOf(lower - upper - 10.dp.toPx(), 40.dp.toPx()) else 0f
         if (hasPicture) {
             val middle = Offset(start + picture / 2, (upper + lower) / 2)
-            if (trip.id == null) drawCircle(WheelColors.Route, picture * 0.24f, middle) else drawRoute(placeRoute(trip.route, middle, Size(picture, picture)), SolidColor(WheelColors.Route), 2.8.dp)
+            if (trip.isRecording) drawCircle(WheelColors.Route, picture * 0.24f, middle) else drawRoute(placeRoute(trip.route, middle, Size(picture, picture)), SolidColor(WheelColors.Route), 2.8.dp)
         }
         val beside = if (hasPicture) picture + 12.dp.toPx() else 0f
         val styles = listOf(25f to 1, 22f to 1, 19f to 1, 17f to 1, 15f to 2, 13.5f to 2, 12f to 2).map { (size, lines) -> slanted(size) to lines }

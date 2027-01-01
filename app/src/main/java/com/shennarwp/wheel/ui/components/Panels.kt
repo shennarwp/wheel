@@ -420,6 +420,7 @@ fun LinkRow(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     boldTitle: Boolean = false,
+    endIcon: ImageVector = WheelIcons.Chevron,
 ) {
     Row(
         modifier = Modifier
@@ -432,7 +433,7 @@ fun LinkRow(
     ) {
         if (icon != null && ClusterStyle.isModern) IconSquare(icon)
         TitleAndSubtitle(title, subtitle, boldTitle)
-        Icon(WheelIcons.Chevron, contentDescription = null, tint = WheelColors.Muted, modifier = Modifier.size(20.dp))
+        Icon(endIcon, contentDescription = null, tint = WheelColors.Muted, modifier = Modifier.size(20.dp))
     }
 }
 

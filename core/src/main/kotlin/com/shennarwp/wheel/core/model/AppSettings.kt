@@ -126,6 +126,8 @@ data class AppSettings(
     val simpleGraphics: Boolean = false,
     /** Whether the app icon on the home screen changes with the [design]. */
     val iconFollowsDesign: Boolean = false,
+    /** What the middle of the overview widget shows. */
+    val widgetHighlight: WidgetHighlight = WidgetHighlight.DEFAULT,
     /** Whether a notification sums up each month. */
     val monthlySummary: Boolean = true,
     /** Whether a notification tells about milestones, such as every 100 trips. */

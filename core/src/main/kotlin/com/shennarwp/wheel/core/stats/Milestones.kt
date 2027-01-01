@@ -30,7 +30,7 @@ object Milestones {
     const val EVERY_TRIPS = 100
 
     /** With fewer trips before it, almost every trip would be the longest. */
-    private const val TRIPS_BEFORE_LONGEST = 10
+    internal const val TRIPS_BEFORE_LONGEST = 10
 
     private const val NEWS_MS = 3 * 24 * 60 * 60 * 1000L
 
