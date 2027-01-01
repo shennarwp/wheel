@@ -22,7 +22,7 @@ class TripLookupWorker(context: Context, parameters: WorkerParameters) : Corouti
     override suspend fun doWork(): Result {
         val tripId = inputData.getString(TRIP_ID) ?: return Result.failure()
         val isComplete = try {
-            (applicationContext as WheelApplication).repository.lookUpRecordedTrip(tripId)
+            (applicationContext as WheelApplication).repository.lookups.lookUpRecordedTrip(tripId)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

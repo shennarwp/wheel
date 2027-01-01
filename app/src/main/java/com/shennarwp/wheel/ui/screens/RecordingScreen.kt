@@ -225,7 +225,7 @@ private fun rememberSpeedLimit(repository: WheelRepository, status: RecordingSta
     val limit by produceState<Int?>(null, repository, status.isRecording) {
         value = null
         if (!status.isRecording) return@produceState
-        val limits = repository.liveSpeedLimit() ?: return@produceState
+        val limits = repository.speedLimits.live() ?: return@produceState
         snapshotFlow { latest }.filterNotNull().collect { point ->
             value = withContext(Dispatchers.Default) { limits.update(point) }
         }

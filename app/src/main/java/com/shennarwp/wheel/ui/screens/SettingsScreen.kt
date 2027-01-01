@@ -112,15 +112,15 @@ fun SettingsScreen(
     val sync by DeviceSync.state.collectAsStateWithLifecycle()
     // On a viewer, the main phone can change them while this page is open.
     LaunchedEffect(repository, if (sync.role == SyncRole.VIEWER) dataVersion else 0L) { settings = repository.loadSettings() }
-    val lookup by repository.tripLookup.collectAsStateWithLifecycle()
-    val isLookingUp by repository.isLookingUpMissing.collectAsStateWithLifecycle()
+    val lookup by repository.lookups.details.collectAsStateWithLifecycle()
+    val isLookingUp by repository.lookups.isRunning.collectAsStateWithLifecycle()
     val incomplete by produceState<Int?>(null, repository, dataVersion, isLookingUp) {
-        value = runCatching { repository.countIncompleteTrips() }.getOrNull()
+        value = runCatching { repository.lookups.countIncompleteTrips() }.getOrNull()
     }
 
-    val weatherLookup by repository.weatherLookup.collectAsStateWithLifecycle()
+    val weatherLookup by repository.lookups.weather.collectAsStateWithLifecycle()
     val withoutWeather by produceState<Int?>(null, repository, dataVersion, isLookingUp) {
-        value = runCatching { repository.countTripsWithoutWeather() }.getOrNull()
+        value = runCatching { repository.lookups.countTripsWithoutWeather() }.getOrNull()
     }
 
     fun update(change: (AppSettings) -> AppSettings) {
@@ -161,7 +161,7 @@ fun SettingsScreen(
         incompleteTrips = incomplete,
         lookup = lookup,
         isLookingUp = isLookingUp,
-        onLookup = repository::lookUpMissing,
+        onLookup = repository.lookups::lookUpMissing,
         onWeather = { on -> update { it.copy(weather = on) } },
         withoutWeather = withoutWeather,
         weatherLookup = weatherLookup,

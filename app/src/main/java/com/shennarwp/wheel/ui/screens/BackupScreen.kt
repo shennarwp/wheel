@@ -110,7 +110,7 @@ fun BackupScreen(repository: WheelRepository, onBack: () -> Unit) {
         if (uris.isNotEmpty()) {
             run("Importing", "Could not import the files") { directory ->
                 val result = repository.importGpxFiles(uris.map { copy(context, it, directory) })
-                importSummary(result) + if (repository.hasLookup && result.imported.isNotEmpty()) LOOKUP_NOTE else ""
+                importSummary(result) + if (repository.lookups.isAvailable && result.imported.isNotEmpty()) LOOKUP_NOTE else ""
             }
         }
     }
@@ -118,7 +118,7 @@ fun BackupScreen(repository: WheelRepository, onBack: () -> Unit) {
         if (uri != null) {
             run("Importing", "Could not import the Fuelio backup") { directory ->
                 val result = repository.importFuelioBackup(copy(context, uri, directory))
-                fuelioSummary(result) + if (repository.hasLookup && result.importedTrips.isNotEmpty()) LOOKUP_NOTE else ""
+                fuelioSummary(result) + if (repository.lookups.isAvailable && result.importedTrips.isNotEmpty()) LOOKUP_NOTE else ""
             }
         }
     }

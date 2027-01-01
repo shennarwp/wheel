@@ -1,6 +1,5 @@
 package com.shennarwp.wheel.data
 
-import android.os.SystemClock
 import android.util.Log
 import com.shennarwp.wheel.BuildConfig
 import com.shennarwp.wheel.core.geo.CountryOutline
@@ -15,21 +14,13 @@ import com.shennarwp.wheel.core.model.NamedPlace
 import com.shennarwp.wheel.core.model.Reminder
 import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
-import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.model.at
-import com.shennarwp.wheel.core.overspeed.LiveSpeedLimit
-import com.shennarwp.wheel.core.overspeed.OverspeedAnalyzer
-import com.shennarwp.wheel.core.overspeed.RoadSpeedIndex
 import com.shennarwp.wheel.core.provider.GoogleGeocodingProvider
 import com.shennarwp.wheel.core.provider.GoogleRoutesProvider
 import com.shennarwp.wheel.core.provider.LuxembourgFuelProvider
-import com.shennarwp.wheel.core.provider.OpenMeteoProvider
-import com.shennarwp.wheel.core.provider.WeatherLimitException
 import com.shennarwp.wheel.core.recording.CountryDetector
-import com.shennarwp.wheel.core.recording.LookupTries
-import com.shennarwp.wheel.core.recording.TripEnricher
 import com.shennarwp.wheel.core.recording.TripNamer
 import com.shennarwp.wheel.core.stats.FuelLog
 import com.shennarwp.wheel.core.stats.FuelUse
@@ -52,22 +43,12 @@ import com.shennarwp.wheel.core.storage.SyncResult
 import com.shennarwp.wheel.core.storage.TripChangeRecord
 import com.shennarwp.wheel.core.storage.TripStore
 import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URI
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import java.time.LocalDate
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,17 +61,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-/** Progress of looking up what [total] trips are missing. */
-data class TripLookup(val total: Int, val done: Int = 0, val changed: Int = 0, val isRunning: Boolean = true)
-
-enum class WeatherStop { NO_CONNECTION, LIMIT }
-
-/** Progress of looking up the weather of past trips. With [stop], it ended early. */
-data class WeatherLookup(val total: Int, val done: Int = 0, val added: Int = 0, val isRunning: Boolean = true, val stop: WeatherStop? = null)
-
-/** What the lookup needs to know if nobody asked for it. */
-class AutomaticLookup(val tries: LookupTries, val isOnline: () -> Boolean)
 
 /** Of the trips that were renamed, [unknown] ones lack an address and keep their name. */
 data class RenameResult(val named: Int, val unknown: Int)
@@ -126,29 +96,11 @@ class WheelRepository(
     private val database = AndroidSqliteConnection.open(rootDir)
     private val store = TripStore(rootDir, database)
     private val checkpoints = RecordingCheckpointStore(rootDir, database)
-    private val maxspeedIndexFile = File(rootDir, "maxspeed/wheel_maxspeed_de.idx.gz")
     private val settingsDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val settingsScope = CoroutineScope(SupervisorJob() + settingsDispatcher)
-    private val lookupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val indexMutex = Mutex()
-    private val missingMutex = Mutex()
-    private var cachedIndex: RoadSpeedIndex? = null
-    private var indexLoaded = false
+    private val figuresScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _dataVersion = MutableStateFlow(0L)
     val dataVersion: StateFlow<Long> = _dataVersion.asStateFlow()
-    private val _tripLookup = MutableStateFlow<TripLookup?>(null)
-
-    /** The lookup that is running or ran last since the app started. */
-    val tripLookup: StateFlow<TripLookup?> = _tripLookup.asStateFlow()
-    private val weatherProvider = OpenMeteoProvider()
-    private val _weatherLookup = MutableStateFlow<WeatherLookup?>(null)
-
-    /** The lookup of missing weather that is running or ran last since the app started. */
-    val weatherLookup: StateFlow<WeatherLookup?> = _weatherLookup.asStateFlow()
-    private val _isLookingUpMissing = MutableStateFlow(false)
-
-    /** Whether [lookUpMissing] is at work, with [tripLookup] first and [weatherLookup] after that. */
-    val isLookingUpMissing: StateFlow<Boolean> = _isLookingUpMissing.asStateFlow()
     private val figuresMutex = Mutex()
     private val withoutDriveFigures = mutableSetOf<String>()
     private val _driveFigures = MutableStateFlow<TripLookup?>(null)
@@ -159,28 +111,26 @@ class WheelRepository(
 
     /** The progress of [workOutFigures] with new roads, or null. */
     val roadFigures: StateFlow<TripLookup?> = _roadFigures.asStateFlow()
-    private val _lookingUp = MutableStateFlow(emptySet<String>())
-
-    /** The ids of recorded trips whose details are being looked up. */
-    val lookingUp: StateFlow<Set<String>> = _lookingUp.asStateFlow()
     @Volatile
     private var cachedSummaries: List<Trip>? = null
     private val tripCache = ConcurrentHashMap<String, Trip>()
     private val routePreviews = ConcurrentHashMap<String, List<TrackSegment>>()
     private val drivenRoads = ConcurrentHashMap<List<Any>, DrivenRoads>()
 
-    private fun notifyDataChanged() {
+    internal fun notifyDataChanged() {
         cachedSummaries = null
         tripCache.clear()
         routePreviews.clear()
         _dataVersion.update { it + 1 }
     }
+
     private val countryDetector: CountryDetector? by lazy {
         runCatching { countryPolygonsProvider() }
             .onFailure { Log.w(TAG, "Could not load offline country polygons", it) }
             .getOrNull()
             ?.let { CountryDetector(it) }
     }
+
     /** The prices of petrol stations. */
     val fuelPrices = FuelPriceFinder(
         // Without the outlines, both services are asked.
@@ -190,17 +140,12 @@ class WheelRepository(
         geocoder = mapsApiKey.takeIf { it.isNotBlank() }?.let { GoogleGeocodingProvider(it) },
         routes = mapsApiKey.takeIf { it.isNotBlank() }?.let { GoogleRoutesProvider(it) },
     )
-    private val enricher: TripEnricher? = if (mapsApiKey.isNotBlank()) {
-        TripEnricher(
-            routingProvider = GoogleRoutesProvider(mapsApiKey),
-            geocodingProvider = GoogleGeocodingProvider(mapsApiKey),
-        )
-    } else {
-        null
-    }
 
-    /** Whether addresses and ETAs can be looked up. */
-    val hasLookup: Boolean get() = enricher != null
+    /** The downloaded speed limits of Germany. */
+    val speedLimits = SpeedLimits(rootDir)
+
+    /** Looks up on the internet and in the downloaded data what trips are missing. */
+    val lookups = TripLookups(this, store, speedLimits, mapsApiKey) { countryDetector }
 
     suspend fun listTrips(): List<Trip> = withContext(Dispatchers.IO) { store.listTrips() }
 
@@ -334,11 +279,7 @@ class WheelRepository(
         val renamed = results.map { if (it.title in routeNames) it.copy(title = "") else it }
         val change = store.replaceTrips(originalIds, renamed)
         notifyDataChanged()
-        lookupScope.launch {
-            runCatching { if (renamed.count { enrichPendingTrip(it, names = it.title.isBlank()) } > 0) notifyDataChanged() }
-                .onFailure { Log.w(TAG, "Could not look up the changed trips", it) }
-            if (renamed.count { addWeatherIfWanted(it.id) == true } > 0) notifyDataChanged()
-        }
+        lookups.lookUpChanged(renamed)
         change
     }
 
@@ -455,7 +396,7 @@ class WheelRepository(
      * the new roads of each trip, also after earlier trips have changed. Goes on when the calling screen closes.
      */
     fun workOutFigures() {
-        lookupScope.launch {
+        figuresScope.launch {
             figuresMutex.withLock {
                 addDriveFigures()
                 runCatching {
@@ -546,189 +487,6 @@ class WheelRepository(
 
     fun recordingCheckpointStore(): RecordingCheckpointStore = checkpoints
 
-    /** Looks up the details of a trip that was just recorded, and names it after its route. Returns whether nothing is missing. */
-    suspend fun lookUpRecordedTrip(id: String): Boolean = withContext(Dispatchers.IO) {
-        _lookingUp.update { it + id }
-        try {
-            val trip = loadTrip(id) ?: return@withContext true
-            if (enrichPendingTrip(trip)) notifyDataChanged()
-            val weatherAdded = addWeatherIfWanted(id)
-            if (weatherAdded == true) notifyDataChanged()
-            weatherAdded != null && loadTrip(id)?.let(::isIncomplete) != true
-        } finally {
-            _lookingUp.update { it - id }
-        }
-    }
-
-    private fun applyCountryDetection(
-        trip: Trip,
-        detector: CountryDetector? = countryDetector,
-    ): Trip {
-        if (trip.segments.isEmpty() || detector == null) return trip
-        val detected = detector.detect(trip.segments)
-        if (detected.isEmpty()) return trip
-        val merged = (detected + trip.countries).distinct()
-        return if (merged == trip.countries) trip else trip.copy(countries = merged)
-    }
-
-    fun hasMaxspeedIndex(): Boolean = maxspeedIndexFile.exists() && maxspeedIndexFile.length() > 0L
-
-    fun maxspeedIndexBytes(): Long = if (maxspeedIndexFile.exists()) maxspeedIndexFile.length() else 0L
-
-    private suspend fun roadSpeedIndex(): RoadSpeedIndex? {
-        if (!hasMaxspeedIndex()) return null
-        return indexMutex.withLock {
-            if (!indexLoaded) {
-                cachedIndex = withContext(Dispatchers.IO) {
-                    runCatching { RoadSpeedIndex.load(maxspeedIndexFile) }
-                        .onFailure { Log.w(TAG, "Could not load offline maxspeed index", it) }
-                        .getOrNull()
-                }
-                indexLoaded = true
-            }
-            cachedIndex
-        }
-    }
-
-    /** The speed limits for a drive, or null without downloaded data. */
-    suspend fun liveSpeedLimit(): LiveSpeedLimit? = roadSpeedIndex()?.let(::LiveSpeedLimit)
-
-    private suspend fun invalidateIndexCache() {
-        indexMutex.withLock {
-            cachedIndex = null
-            indexLoaded = false
-        }
-    }
-
-    suspend fun downloadMaxspeedIndex(onProgress: (Float?) -> Unit = {}): Long = withContext(Dispatchers.IO) {
-        val directory = maxspeedIndexFile.parentFile ?: throw IOException("Invalid maxspeed directory")
-        directory.mkdirs()
-        val tempFile = File(directory, "${maxspeedIndexFile.name}.part")
-        tempFile.delete()
-        val digest = MessageDigest.getInstance("SHA-256")
-
-        var redirects = 0
-        var currentUrl = MAXSPEED_INDEX_URL
-        var connection: HttpURLConnection? = null
-        while (connection == null) {
-            if (redirects++ >= 6) throw IOException("Too many redirects while downloading maxspeed data")
-            val candidate = URI(currentUrl).toURL().openConnection() as HttpURLConnection
-            candidate.instanceFollowRedirects = false
-            candidate.connectTimeout = 20_000
-            candidate.readTimeout = 60_000
-            candidate.setRequestProperty("Accept", "application/octet-stream")
-            candidate.setRequestProperty("User-Agent", "Wheel-Android")
-            val status = candidate.responseCode
-            if (status in 300..399) {
-                val location = candidate.getHeaderField("Location")
-                candidate.disconnect()
-                if (location.isNullOrBlank()) {
-                    throw IOException("Maxspeed download redirect missing Location header")
-                }
-                currentUrl = URI(currentUrl).resolve(location).toString()
-            } else {
-                if (status !in 200..299) {
-                    candidate.disconnect()
-                    throw IOException("Maxspeed download failed: HTTP $status")
-                }
-                connection = candidate
-            }
-        }
-
-        try {
-            val activeConnection = connection
-            val totalBytes = activeConnection.contentLengthLong
-            activeConnection.inputStream.use { input ->
-                tempFile.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var downloaded = 0L
-                    var lastReported = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        digest.update(buffer, 0, read)
-                        downloaded += read
-                        if (downloaded - lastReported >= 256 * 1024 ||
-                            (totalBytes > 0 && downloaded >= totalBytes)
-                        ) {
-                            lastReported = downloaded
-                            onProgress(
-                                if (totalBytes > 0) {
-                                    (downloaded.toDouble() / totalBytes).toFloat()
-                                } else {
-                                    null
-                                },
-                            )
-                        }
-                    }
-                    if (totalBytes > 0 && downloaded != totalBytes) {
-                        throw IOException("Incomplete maxspeed download ($downloaded of $totalBytes bytes)")
-                    }
-                }
-            }
-        } catch (error: Exception) {
-            tempFile.delete()
-            throw error
-        } finally {
-            connection.disconnect()
-        }
-
-        val actualHash = digest.digest().joinToString("") { byte ->
-            String.format(Locale.ROOT, "%02x", byte)
-        }
-        if (!actualHash.equals(MAXSPEED_INDEX_SHA256, ignoreCase = true)) {
-            tempFile.delete()
-            throw IOException("Maxspeed data checksum mismatch (got $actualHash)")
-        }
-        try {
-            Files.move(
-                tempFile.toPath(),
-                maxspeedIndexFile.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(tempFile.toPath(), maxspeedIndexFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-        invalidateIndexCache()
-        onProgress(1f)
-        maxspeedIndexFile.length()
-    }
-
-    suspend fun deleteMaxspeedIndex() = withContext(Dispatchers.IO) {
-        maxspeedIndexFile.delete()
-        maxspeedIndexFile.parentFile?.let { dir ->
-            File(dir, "${maxspeedIndexFile.name}.part").delete()
-        }
-        invalidateIndexCache()
-    }
-
-    suspend fun analyzePendingOverspeed() {
-        if (!hasMaxspeedIndex()) return
-        val summaries = listTripSummaries()
-        var changed = false
-        for (summary in summaries) {
-            if (summary.overspeed != null) continue
-            val trip = loadTrip(summary.id) ?: continue
-            if (trip.segments.isEmpty()) continue
-            val updated = analyzeOverspeed(trip)
-            if (updated != trip && saveLookup(trip, updated)) changed = true
-        }
-        if (changed) notifyDataChanged()
-    }
-
-    private suspend fun saveLookup(before: Trip, updated: Trip): Boolean =
-        withContext(Dispatchers.IO) { store.saveIfUnchanged(before, updated) }
-
-    private suspend fun analyzeOverspeed(trip: Trip): Trip {
-        if (trip.segments.isEmpty() || trip.overspeed != null) return trip
-        val index = roadSpeedIndex() ?: return trip
-        return withContext(Dispatchers.Default) {
-            trip.copy(overspeed = OverspeedAnalyzer.analyze(trip.segments, index))
-        }
-    }
-
     suspend fun exportBackup(file: File): BackupExportResult = withContext(Dispatchers.IO) {
         store.exportBackup(file)
     }
@@ -736,7 +494,7 @@ class WheelRepository(
     suspend fun importBackup(file: File, mode: BackupImportMode): BackupImportResult = withContext(Dispatchers.IO) {
         store.importBackup(file, mode).also {
             notifyDataChanged()
-            lookUpMissing()
+            lookups.lookUpMissing()
         }
     }
 
@@ -749,7 +507,7 @@ class WheelRepository(
         store.importGpxFiles(files).also {
             if (it.imported.isNotEmpty()) {
                 notifyDataChanged()
-                lookUpMissing()
+                lookups.lookUpMissing()
             }
         }
     }
@@ -758,163 +516,9 @@ class WheelRepository(
         store.importFuelioBackup(file).also {
             if (it.importedTrips.isNotEmpty() || it.vehiclesAdded > 0 || it.vehiclesUpdated > 0) {
                 notifyDataChanged()
-                lookUpMissing()
+                lookups.lookUpMissing()
             }
         }
-    }
-
-    /** How many trips lack an address, an ETA or anything else that can be looked up. */
-    suspend fun countIncompleteTrips(): Int = withContext(Dispatchers.IO) { listTripSummaries().count(::isIncomplete) }
-
-    /** Looks up what trips are missing, and their weather if wanted. Goes on when the calling screen closes, because many trips can take minutes. */
-    fun lookUpMissing() {
-        lookupScope.launch { lookUpMissing(null) }
-    }
-
-    /** Like [lookUpMissing], but quietly and without the trips that were tried in vain. Returns whether the connection lasted. */
-    suspend fun lookUpMissingDaily(automatic: AutomaticLookup): Boolean = withContext(Dispatchers.IO) {
-        lookUpMissing(automatic).also {
-            if (!missingMutex.isLocked) {
-                _tripLookup.value = null
-                _weatherLookup.value = null
-            }
-        }
-    }
-
-    private suspend fun lookUpMissing(automatic: AutomaticLookup?): Boolean = missingMutex.withLock {
-        _isLookingUpMissing.value = true
-        try {
-            // The recorder looks up its last trip itself.
-            fun trips(all: List<Trip>, kind: LookupTries.Kind, isMissing: (Trip) -> Boolean) =
-                all.filter { isMissing(it) && it.id !in _lookingUp.value && automatic?.tries?.isWorthIt(kind, it.id) != false }
-            _weatherLookup.value = null
-            var isDone = lookUpDetails(trips(listTripSummaries(), LookupTries.Kind.DETAILS, ::isIncomplete), automatic)
-            if (isDone && loadSettings().weather) {
-                isDone = addPastWeather(trips(listTripSummaries(), LookupTries.Kind.WEATHER, ::lacksWeather), automatic?.tries)
-            }
-            isDone
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            Log.w(TAG, "Could not look up what trips are missing", error)
-            _tripLookup.update { it?.copy(isRunning = false) }
-            _weatherLookup.update { it?.copy(isRunning = false) }
-            false
-        } finally {
-            _isLookingUpMissing.value = false
-        }
-    }
-
-    /** Returns false if an [automatic] lookup ended early without a connection. */
-    private suspend fun lookUpDetails(trips: List<Trip>, automatic: AutomaticLookup?): Boolean {
-        var lookup = TripLookup(total = trips.size)
-        var isOnline = true
-        var isShown = true
-        var shownAt = SystemClock.elapsedRealtime()
-        for (trip in trips) {
-            _tripLookup.value = lookup
-            val isChanged = enrichPendingTrip(trip)
-            lookup = lookup.copy(done = lookup.done + 1, changed = lookup.changed + if (isChanged) 1 else 0)
-            if (isChanged) isShown = false
-            if (automatic != null) {
-                isOnline = automatic.isOnline()
-                if (isChanged) {
-                    automatic.tries.foundSomething(LookupTries.Kind.DETAILS, trip.id)
-                } else if (isOnline) {
-                    automatic.tries.foundNothing(LookupTries.Kind.DETAILS, trip.id)
-                }
-                if (!isOnline) break
-            }
-            // Results show up on the way, but not so often that the pages keep reloading.
-            if (!isShown && SystemClock.elapsedRealtime() - shownAt > 5_000) {
-                notifyDataChanged()
-                isShown = true
-                shownAt = SystemClock.elapsedRealtime()
-            }
-        }
-        if (!isShown) notifyDataChanged()
-        _tripLookup.value = lookup.copy(isRunning = false)
-        return isOnline
-    }
-
-    /** Whether the weather of a new trip was added, or null if the lookup failed and can be tried again. */
-    private suspend fun addWeatherIfWanted(id: String): Boolean? {
-        if (!loadSettings().weather) return false
-        return runCatching { addWeather(id) }.onFailure { Log.w(TAG, "Could not look up the weather", it) }.getOrNull()
-    }
-
-    private suspend fun addWeather(id: String): Boolean {
-        val trip = loadTrip(id) ?: return false
-        if (trip.weather != null) return false
-        return withContext(Dispatchers.IO) { weatherProvider.weatherOf(trip)?.let { store.saveWeather(trip, it) } == true }
-    }
-
-    private fun lacksWeather(summary: Trip) = summary.weather == null && (summary.stats?.pointCount ?: 0) > 0
-
-    suspend fun countTripsWithoutWeather(): Int = withContext(Dispatchers.IO) { listTripSummaries().count(::lacksWeather) }
-
-    /** Returns false if it ended early without a connection. */
-    private suspend fun addPastWeather(trips: List<Trip>, tries: LookupTries?): Boolean {
-        var lookup = WeatherLookup(total = trips.size)
-        var failuresInARow = 0
-        var isShown = true
-        var shownAt = SystemClock.elapsedRealtime()
-        for (trip in trips) {
-            _weatherLookup.value = lookup
-            val result = runCatching { addWeather(trip.id) }
-            val error = result.exceptionOrNull()
-            if (error != null) Log.w(TAG, "Could not look up the weather of a past trip", error)
-            failuresInARow = if (error == null) 0 else failuresInARow + 1
-            val isAdded = result.getOrNull() == true
-            lookup = lookup.copy(done = lookup.done + 1, added = lookup.added + if (isAdded) 1 else 0)
-            if (isAdded) isShown = false
-            if (error == null && !isAdded) tries?.foundNothing(LookupTries.Kind.WEATHER, trip.id)
-            val stop = when {
-                error is WeatherLimitException -> WeatherStop.LIMIT
-                failuresInARow >= 3 || (error != null && lookup.done == trips.size && lookup.added == 0) -> WeatherStop.NO_CONNECTION
-                else -> null
-            }
-            if (stop != null) {
-                lookup = lookup.copy(stop = stop)
-                break
-            }
-            // Results show up on the way, but not so often that the pages keep reloading.
-            if (!isShown && SystemClock.elapsedRealtime() - shownAt > 5_000) {
-                notifyDataChanged()
-                isShown = true
-                shownAt = SystemClock.elapsedRealtime()
-            }
-            delay(WEATHER_PAUSE_MS)
-        }
-        if (!isShown) notifyDataChanged()
-        _weatherLookup.value = lookup.copy(isRunning = false)
-        return lookup.stop != WeatherStop.NO_CONNECTION
-    }
-
-    private fun lacksPlaces(summary: Trip) = enricher != null &&
-        (summary.etaSeconds == null || summary.startAddress == null || summary.endAddress == null)
-
-    private fun lacksCountries(summary: Trip) = countryDetector != null && summary.countries.isEmpty()
-
-    private fun isIncomplete(summary: Trip) =
-        lacksPlaces(summary) || lacksCountries(summary) || (summary.overspeed == null && hasMaxspeedIndex())
-
-    /** Looks up what [summary] is missing. With [names], it also gets a name if it has none. Returns whether the trip changed. */
-    private suspend fun enrichPendingTrip(
-        summary: Trip,
-        names: Boolean = summary.title.isBlank() && summary.triggerSource != TriggerSource.IMPORT,
-    ): Boolean {
-        val needsMeta = enricher != null && lacksPlaces(summary)
-        val needsOverspeed = summary.overspeed == null
-        val needsCountries = lacksCountries(summary)
-        if (!needsMeta && !needsOverspeed && !needsCountries && !names) return false
-        val trip = loadTrip(summary.id) ?: return false
-        if (trip.segments.isEmpty() || trip.allPoints.isEmpty()) return false
-        var updated = if (needsMeta) enricher.enrich(trip) else trip
-        if (needsCountries) updated = applyCountryDetection(updated)
-        if (needsOverspeed) updated = analyzeOverspeed(updated)
-        if (names) updated = TripNamer.nameUntitled(updated, loadSettings().places)
-        return updated != trip && saveLookup(trip, updated)
     }
 
     private companion object {
@@ -923,13 +527,6 @@ class WheelRepository(
 
         /** For so long, the map of all roads shows a road as new. */
         const val RECENT_MS = 30L * 24 * 60 * 60 * 1_000
-
-        /** Keeps the up to three places of each trip below the 600 a minute that Open-Meteo allows. */
-        const val WEATHER_PAUSE_MS = 350L
         const val TAG = "WheelRepository"
-        const val MAXSPEED_INDEX_URL =
-            "https://github.com/shennarwp/wheel/releases/download/maxspeed-de-v1/wheel_maxspeed_de.idx.gz"
-        const val MAXSPEED_INDEX_SHA256 =
-            "e9d2b557a28924aa91ff0072f3b7fd7017d7115b3964be751399950c99ef7707"
     }
 }

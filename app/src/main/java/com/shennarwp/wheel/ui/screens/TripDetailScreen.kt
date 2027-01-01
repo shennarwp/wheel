@@ -141,7 +141,7 @@ fun TripDetailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dataVersion by repository.dataVersion.collectAsStateWithLifecycle()
-    val lookingUp by repository.lookingUp.collectAsStateWithLifecycle()
+    val lookingUp by repository.lookups.lookingUp.collectAsStateWithLifecycle()
     // Joining with an earlier trip keeps the id of that one.
     var shownId by rememberSaveable(tripId) { mutableStateOf(tripId) }
     LaunchedEffect(shownId) { onShown(shownId) }

@@ -63,7 +63,7 @@ fun GpsScreen(repository: WheelRepository, onBack: () -> Unit) {
     var data by remember { mutableStateOf(SpeedLimitData()) }
 
     suspend fun downloadedBytes(): Long? = withContext(Dispatchers.IO) {
-        repository.maxspeedIndexBytes().takeIf { repository.hasMaxspeedIndex() }
+        repository.speedLimits.sizeBytes().takeIf { repository.speedLimits.isDownloaded() }
     }
     LaunchedEffect(repository) {
         settings = repository.loadSettings()
@@ -84,11 +84,11 @@ fun GpsScreen(repository: WheelRepository, onBack: () -> Unit) {
             scope.launch {
                 data = data.copy(busy = true, progress = 0f, message = null)
                 val message = try {
-                    repository.downloadMaxspeedIndex { fraction ->
+                    repository.speedLimits.download { fraction ->
                         scope.launch { if (data.busy) data = data.copy(progress = fraction) }
                     }
                     data = data.copy(bytes = downloadedBytes(), progress = null, message = "Checking your saved trips")
-                    repository.analyzePendingOverspeed()
+                    repository.lookups.analyzePendingOverspeed()
                     "Saved trips checked"
                 } catch (error: Exception) {
                     "Could not finish: ${error.message}"
@@ -98,7 +98,7 @@ fun GpsScreen(repository: WheelRepository, onBack: () -> Unit) {
         },
         onDeleteData = {
             scope.launch {
-                val message = runCatching { repository.deleteMaxspeedIndex() }
+                val message = runCatching { repository.speedLimits.delete() }
                     .fold({ null }, { "Could not delete the data: ${it.message}" })
                 data = SpeedLimitData(bytes = downloadedBytes(), message = message)
             }

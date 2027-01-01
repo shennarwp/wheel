@@ -22,7 +22,7 @@ object DailyLookup {
             if (preferences.getString(DAY, null) == today || !isOnline(context)) return
             val tries = LookupTries({ preferences.getInt(it, 0) }, { key, count -> preferences.edit { putInt(key, count) } })
             // Without a connection until the end, the next opening tries again.
-            if (repository.lookUpMissingDaily(AutomaticLookup(tries) { isOnline(context) })) preferences.edit { putString(DAY, today) }
+            if (repository.lookups.lookUpMissingDaily(AutomaticLookup(tries) { isOnline(context) })) preferences.edit { putString(DAY, today) }
         } finally {
             mutex.unlock()
         }

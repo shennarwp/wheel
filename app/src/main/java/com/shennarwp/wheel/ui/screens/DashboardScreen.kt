@@ -139,7 +139,7 @@ fun DashboardScreen(
         value = repository.listTripSummaries()
     }
     val suggestsLimits by produceState(initialValue = false, repository, dataVersion) {
-        value = !repository.hasMaxspeedIndex() && runCatching { !repository.loadSettings().speedLimitHintClosed }.getOrDefault(false)
+        value = !repository.speedLimits.isDownloaded() && runCatching { !repository.loadSettings().speedLimitHintClosed }.getOrDefault(false)
     }
     val isParked by produceState(initialValue = false, repository, dataVersion) {
         value = runCatching { repository.parkedCar() }.getOrNull() != null
