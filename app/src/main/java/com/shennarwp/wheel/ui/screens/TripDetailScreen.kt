@@ -48,6 +48,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -61,7 +63,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -86,6 +91,7 @@ import com.shennarwp.wheel.core.geo.Sun
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.NamedPlace
+import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
@@ -170,6 +176,7 @@ import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.photoFade
 import com.shennarwp.wheel.ui.components.replayFrameAt
 import com.shennarwp.wheel.ui.components.replayHeadingAt
+import com.shennarwp.wheel.ui.components.replaySecondsAt
 import com.shennarwp.wheel.ui.components.speedChartSeries
 import com.shennarwp.wheel.ui.components.wide
 import com.shennarwp.wheel.ui.components.wideCard
@@ -373,6 +380,22 @@ fun TripDetailScreen(
     )
 }
 
+/** A small map over the page while a finger is on a chart and the map of the page is out of view. It is above the chart, whose upper edge is at [chartTop] in the window, or else below it. */
+@Composable
+private fun MomentMap(isShown: Boolean, segments: List<TrackSegment>, position: () -> LatLng?, chartTop: Float) = BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+    val height = minOf(170.dp, maxHeight / 3)
+    val isAbove = with(LocalDensity.current) { chartTop.toDp() } > height + 100.dp
+    AnimatedVisibility(
+        isShown,
+        // Above the chart, it is below the keys of the page.
+        if (isAbove) Modifier.align(Alignment.TopCenter).padding(top = 64.dp) else Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        RouteMap(segments, startLabel = null, endLabel = null, Modifier.padding(horizontal = 20.dp).widthIn(max = 520.dp).fillMaxWidth().height(height).mapPanel(), position)
+    }
+}
+
 private enum class TripPanel { Share, Edit, Cut, Delete }
 
 @Composable
@@ -428,6 +451,29 @@ internal fun TripDetailContent(
         }
         playing = false
     }
+
+    // A finger on a chart moves the replay there, with its marker on the map. At the very start, there would be no marker.
+    var isMapInView by remember { mutableStateOf(true) }
+    var moments by remember(trip.id) { mutableIntStateOf(0) }
+    var showsMoment by remember(trip.id) { mutableStateOf(false) }
+    var chartTop by remember { mutableFloatStateOf(0f) }
+    val showMoment = { seconds: Double ->
+        replaySeconds = replaySecondsAt(timeline, seconds).coerceIn(minOf(0.1, totalReplaySeconds), totalReplaySeconds)
+        moments++
+        showsMoment = true
+    }
+    val momentChart = @Composable { content: @Composable (Modifier, (Double) -> Unit) -> Unit ->
+        var top by remember { mutableFloatStateOf(0f) }
+        content(Modifier.onGloballyPositioned { top = it.positionInWindow().y }) { seconds ->
+            chartTop = top
+            showMoment(seconds)
+        }
+    }
+    LaunchedEffect(moments) {
+        delay(4_000)
+        showsMoment = false
+    }
+    val noticesView = Modifier.onGloballyPositioned { isMapInView = it.boundsInWindow().height > it.size.height / 2 }
 
     val scrollState = rememberScrollState()
     val hasHero = ClusterStyle.isW206 && !isLandscape()
@@ -524,7 +570,7 @@ internal fun TripDetailContent(
         scrollState = scrollState,
         holdsContent = holdsMap,
         hero = if (hasHero) {
-            { map(Modifier.fillMaxWidth().height(heroHeight).photoFade(), PaddingValues(start = 12.dp, end = 12.dp, top = 84.dp, bottom = 26.dp), null) }
+            { map(noticesView.fillMaxWidth().height(heroHeight).photoFade(), PaddingValues(start = 12.dp, end = 12.dp, top = 84.dp, bottom = 26.dp), null) }
         } else {
             null
         },
@@ -549,10 +595,12 @@ internal fun TripDetailContent(
             }
             Section("Speed, km/h", Modifier.padding(top = 12.dp, bottom = 4.dp), titleOnCard = true) {
                 if (ClusterStyle.isOneUi) Caption("Maximum ${formatSpeed(stats.maxSpeedKmh)}, average ${formatSpeed(stats.avgSpeedKmh)}", Modifier.padding(bottom = 8.dp))
-                TimeChart(speedSeries, "Speed over trip time", fixedMinY = 0.0, average = stats.avgSpeedKmh.takeIf { ClusterStyle.isOneUi }, cursorX = { frame()?.realSeconds })
+                momentChart { chart, onTouch ->
+                    TimeChart(speedSeries, "Speed over trip time", chart, fixedMinY = 0.0, average = stats.avgSpeedKmh.takeIf { ClusterStyle.isOneUi }, unitName = "km/h", cursorX = { frame()?.realSeconds }, onTouch = onTouch)
+                }
             }
             Section("Elevation, m", Modifier.padding(top = 16.dp, bottom = 4.dp), titleOnCard = true) {
-                TimeChart(elevationSeries, "Elevation over trip time", cursorX = { frame()?.realSeconds })
+                momentChart { chart, onTouch -> TimeChart(elevationSeries, "Elevation over trip time", chart, unitName = "m", cursorX = { frame()?.realSeconds }, onTouch = onTouch) }
             }
             if (!ClusterStyle.isOneUi) Section("Time by speed, km/h", Modifier.padding(top = 16.dp), titleOnCard = true) {
                 SpeedBuckets(stats.timeInSpeedBuckets, Modifier.padding(top = 4.dp))
@@ -612,13 +660,13 @@ internal fun TripDetailContent(
 
         if (ClusterStyle.isW220) {
             Column(Modifier.then(if (holdsMap) Modifier.weight(1f) else Modifier).padding(top = 14.dp).wide().fillMaxWidth().bezel()) {
-                map(Modifier.fillMaxWidth().then(if (holdsMap) Modifier.weight(1f) else Modifier.height(if (isLarge) 420.dp else 180.dp)).clip(FrameScreenShape), PaddingValues(), null)
+                map(noticesView.fillMaxWidth().then(if (holdsMap) Modifier.weight(1f) else Modifier.height(if (isLarge) 420.dp else 180.dp)).clip(FrameScreenShape), PaddingValues(), null)
                 if (!replayBeside) replayControls()
             }
         } else if (!hasHero) {
             val mapShape = if (ClusterStyle.isModern) CardShape else RoundedCornerShape(10.dp)
             map(
-                Modifier
+                noticesView
                     .then(if (holdsMap) Modifier.weight(1f) else Modifier)
                     .padding(top = 12.dp)
                     .then(if (hasWideCards()) Modifier.overMargins() else Modifier)
@@ -632,6 +680,13 @@ internal fun TripDetailContent(
         if (!ClusterStyle.isW220 && !replayBeside && !replaysOnMap) replayControls()
         if (!holdsMap) speedPanel()
     }
+
+    if (!holdsMap) MomentMap(
+        isShown = showsMoment && !isMapInView && !scrollState.isScrollInProgress,
+        segments = trip.segments,
+        position = { frame()?.let { LatLng(it.lat, it.lng) } },
+        chartTop = chartTop,
+    )
 
     editingPlace?.let { place ->
         PlaceEditor(

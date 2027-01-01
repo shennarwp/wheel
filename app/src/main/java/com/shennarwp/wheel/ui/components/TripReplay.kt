@@ -94,6 +94,15 @@ fun replayFrameAt(timeline: List<ReplayPoint>, replaySeconds: Double): ReplayFra
     )
 }
 
+/** When the replay is at the point of the trip that is [realSeconds] after its start. */
+fun replaySecondsAt(timeline: List<ReplayPoint>, realSeconds: Double): Double {
+    val index = timeline.binarySearchBy(realSeconds) { it.realSeconds }
+    if (index >= 0) return timeline[index].replaySeconds
+    val next = timeline.getOrNull(-index - 1) ?: return timeline.lastOrNull()?.replaySeconds ?: 0.0
+    // The replay skips a pause, which has no time of its own.
+    return (next.replaySeconds - (next.realSeconds - realSeconds)).coerceAtLeast(timeline.getOrNull(-index - 2)?.replaySeconds ?: 0.0)
+}
+
 /** The direction of the route from [replaySeconds] to a point about [meters] ahead, or where it ends, from one behind. Null if the car did not move there. */
 fun replayHeadingAt(timeline: List<ReplayPoint>, replaySeconds: Double, meters: Double): Float? {
     val here = replayFrameAt(timeline, replaySeconds) ?: return null

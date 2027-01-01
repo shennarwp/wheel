@@ -147,7 +147,10 @@ private fun Modifier.chartTouch(axis: Float, onTouch: (at: Offset, width: Float)
     }
 }
 
-/** A line over trip time in seconds, with a ruler of minutes below it and a dashed line for the [average]. */
+/**
+ * A line over trip time in seconds, with a ruler of minutes below it and a dashed line for the [average].
+ * At the [cursorX], it shows its value with the [unitName]. A tap or a finger that slides over it does [onTouch] with the seconds there.
+ */
 @Composable
 fun TimeChart(
     series: List<List<ChartPoint>>,
@@ -155,7 +158,9 @@ fun TimeChart(
     modifier: Modifier = Modifier,
     fixedMinY: Double? = null,
     average: Double? = null,
+    unitName: String = "",
     cursorX: () -> Double? = { null },
+    onTouch: ((Double) -> Unit)? = null,
 ) {
     val points = remember(series) { series.flatten() }
     if (points.isEmpty()) {
@@ -216,9 +221,24 @@ fun TimeChart(
             draw.drawLine(OneUiColors.Average, Offset(36f * unit, y(average) * unit), Offset((width - 6f) * unit, y(average) * unit), 1.5f * unit, pathEffect = dashes)
         }
     }
-    Chart(142f + stretch, description, modifier, face = chart, axis = 36f) {
-        val cursor = cursorX()?.takeIf { it in 0.0..maxX }?.let { x(it) } ?: return@Chart
+    val touch = if (onTouch == null) modifier else modifier.chartTouch(36f) { at, width ->
+        onTouch(((at.x - 36f) / (width - 42f)).coerceIn(0f, 1f) * maxX)
+    }
+    Chart(142f + stretch, description, touch, face = chart, axis = 36f) {
+        val seconds = cursorX()?.takeIf { it in 0.0..maxX } ?: return@Chart
+        val cursor = x(seconds)
         draw.drawLine(ChartColors.Ink, Offset(cursor * unit, 10f * unit), Offset(cursor * unit, bottom * unit), 1.5f * unit)
+        val index = points.binarySearchBy(seconds) { it.x }.let { if (it < 0) -it - 2 else it }.coerceIn(points.indices)
+        val value = points[index].y
+        val at = Offset(cursor * unit, (bottom - (106f + stretch) * ((value - minY) / (maxY - minY)).toFloat()) * unit)
+        draw.drawCircle(ChartColors.Ink, 5.5f * unit, at)
+        draw.drawCircle(ChartColors.Line, 3.5f * unit, at)
+        // Beside the line, on the side that has room.
+        val text = "${value.roundToInt()} $unitName"
+        val textWidth = textWidth(text, 13f) + 12f
+        val left = if (cursor + 8f + textWidth <= width - 6f) cursor + 8f else cursor - 8f - textWidth
+        draw.drawRoundRect(ChartColors.Ink, Offset(left * unit, 8f * unit), Size(textWidth * unit, 20f * unit), CornerRadius(5f * unit))
+        label(text, left + textWidth / 2f, 22.5f, 13f, bold = true, color = if (ClusterStyle.isW220) Color(0xFF24292B) else WheelColors.Background)
     }
 }
 
