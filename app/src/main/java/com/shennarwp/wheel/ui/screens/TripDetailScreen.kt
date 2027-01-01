@@ -455,6 +455,8 @@ internal fun TripDetailContent(
         }
     }
     // The keys to zoom and the weather belong to the expanded map. A tap on the small one expands it.
+    // Once for each trip that is opened.
+    var hasOpened by rememberSaveable(trip.id) { mutableStateOf(false) }
     val map = @Composable { modifier: Modifier, padding: PaddingValues, keysModifier: Modifier? ->
         RouteMap(
             segments = trip.segments,
@@ -473,6 +475,8 @@ internal fun TripDetailContent(
             weather = if (keysModifier == null) emptyList() else weather,
             isPlaying = playing,
             chaseView = if (keysModifier == null || totalReplaySeconds <= 0.0) null else ({ chaseView(timeline, replaySeconds, replayRate) }),
+            drawsIn = keysModifier == null && !hasOpened,
+            onDrawn = { hasOpened = true },
         )
     }
 

@@ -1,8 +1,10 @@
 package com.shennarwp.wheel.ui.components
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -35,6 +37,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -50,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -70,10 +74,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.core.graphics.createBitmap
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.maps.CameraUpdate
@@ -105,6 +114,7 @@ import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import com.shennarwp.wheel.core.geo.CountryOutline
 import com.shennarwp.wheel.core.geo.Geodesic
+import com.shennarwp.wheel.core.geo.ScreenBox
 import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.FuelOffer
 import com.shennarwp.wheel.core.model.GeoPoint
@@ -131,7 +141,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val DARK_MAP_STYLE = """[
 {"elementType":"geometry","stylers":[{"color":"#17191b"}]},
@@ -303,6 +315,7 @@ private fun DarkMap(
     modifier: Modifier,
     padding: PaddingValues = PaddingValues(),
     onClick: (() -> Unit)? = null,
+    onLoaded: (() -> Unit)? = null,
     content: @Composable @GoogleMapComposable () -> Unit,
 ) {
     val style = mapStyle(isNight = LocalBacklight.current > 0.5f)
@@ -316,6 +329,7 @@ private fun DarkMap(
         properties = properties,
         uiSettings = hiddenControls,
         contentPadding = LocalMapSpace.current?.free ?: padding,
+        onMapLoaded = onLoaded,
         onMapClick = (onClick ?: LocalMapSpace.current?.onTap)?.let { action -> { action() } },
         content = content,
     )
@@ -457,6 +471,7 @@ private fun markerClick(onClick: (() -> Unit)?): (MapMarker) -> Boolean = {
  * With [speeds], a key colours the route by them, as long as [showSpeeds] is on. [weather] is in the order of the route.
  * While the replay [isPlaying], a map that shows only a part of the route follows the marker, until it is dragged away from it. Without a value, it never does.
  * With a [chaseView], a key tilts the map and lets it drive along behind the marker.
+ * A route that [drawsIn] draws itself once, and then does [onDrawn]. Names without room are hidden until the map is closer.
  */
 @Composable
 internal fun RouteMap(
@@ -477,6 +492,8 @@ internal fun RouteMap(
     weather: List<MapWeather> = emptyList(),
     isPlaying: Boolean? = null,
     chaseView: (() -> ChaseView?)? = null,
+    drawsIn: Boolean = false,
+    onDrawn: () -> Unit = {},
 ) {
     val points = remember(segments) { segments.flatMap { it.points }.map { LatLng(it.lat, it.lng) } }
     if (points.isEmpty()) {
@@ -526,12 +543,51 @@ internal fun RouteMap(
         }
         LaunchedEffect(follower, bounds) { snapshotFlow { replayPosition() }.collectLatest { if (it != null) follower.follow(it, bounds) } }
     }
+    var mapSize by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val covered = LocalMapSpace.current?.free ?: padding
+    val labels = routeLabels(start.takeIf { startLabel != null }, startLabel.orEmpty(), end.takeIf { endLabel != null }, endLabel.orEmpty(), fastest, fastestLabel, bounds)
+    val places = rememberLabelPlaces(camera, labels.map { it.label }, takenByMarkers(start, end, weather)) {
+        if (mapSize == IntSize.Zero) null else with(density) {
+            val visible = ScreenBox(
+                covered.calculateLeftPadding(LayoutDirection.Ltr).toPx(),
+                covered.calculateTopPadding().toPx(),
+                mapSize.width - covered.calculateRightPadding(LayoutDirection.Ltr).toPx(),
+                mapSize.height - covered.calculateBottomPadding().toPx(),
+            )
+            // The key for the speed colours. An expanded map has room around its keys.
+            val key = visible.copy(left = visible.right - 64.dp.toPx(), bottom = visible.top + 64.dp.toPx())
+            MapArea(visible, if (speeds != null && keysModifier == null) listOf(key) else emptyList())
+        }
+    }
+    val isStill = ClusterStyle.isSimple || !ValueAnimator.areAnimatorsEnabled()
+    val drawn = remember(segments) { mutableFloatStateOf(if (drawsIn && !isStill) 0f else 1f) }
+    val isDrawn by remember(drawn) { derivedStateOf { drawn.floatValue >= 1f } }
+    var isLoaded by remember { mutableStateOf(false) }
+    if (drawsIn) {
+        val currentOnDrawn by rememberUpdatedState(onDrawn)
+        LaunchedEffect(drawn) {
+            if (drawn.floatValue < 1f) {
+                // Without a connection, the map never finishes.
+                withTimeoutOrNull(1_500) { snapshotFlow { isLoaded }.first { it } }
+                animate(0f, 1f, animationSpec = tween(1_400, easing = FastOutSlowInEasing)) { part, _ -> drawn.floatValue = part }
+            }
+            currentOnDrawn()
+        }
+    }
     Box(modifier.then(expandable("Map of the trip", onClick))) {
-        DarkMap(camera, Modifier.matchParentSize().freeHeight(mapHeight, padding).then(if (isPlaying != null) follower.touches else Modifier), padding, onClick) {
+        val mapModifier = Modifier.matchParentSize().onSizeChanged { mapSize = it }.freeHeight(mapHeight, padding)
+        DarkMap(camera, mapModifier.then(if (isPlaying != null) follower.touches else Modifier), padding, onClick, onLoaded = { isLoaded = true }) {
             if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
-            if (showSpeeds && speeds != null) SpeedLines(segments, speeds, width = 12f) else RouteLines(kept ?: segments, width = 12f)
+            if (!isDrawn) {
+                GrowingLines(segments) { drawn.floatValue }
+            } else if (showSpeeds && speeds != null) {
+                SpeedLines(segments, speeds, width = 12f)
+            } else {
+                RouteLines(kept ?: segments, width = 12f)
+            }
             StartMarker(start, onClick)
-            MarkerComposable(
+            if (isDrawn) MarkerComposable(
                 state = rememberUpdatedMarkerState(end),
                 anchor = Offset(0.5f, if (ClusterStyle.isModern && !ClusterStyle.isOneUi) 1f else 0.5f),
                 title = "End",
@@ -547,22 +603,11 @@ internal fun RouteMap(
                     Box(Modifier.size(14.dp).background(WheelColors.Ink, CircleShape))
                 }
             }
-            startLabel?.let { PlaceLabel(it, start, bounds, onClick) }
-            endLabel?.let { PlaceLabel(it, end, bounds, onClick) }
-            if (fastest != null) {
-                MarkerComposable(
-                    fastestLabel,
-                    state = rememberUpdatedMarkerState(fastest),
-                    anchor = Offset(0.5f, 1f),
-                    title = "Maximum speed",
-                    onClick = markerClick(onClick),
-                    zIndex = 0.5f,
-                ) {
-                    SpeedPin(fastestLabel)
-                }
+            if (isDrawn) labels.forEachIndexed { index, label ->
+                val place = places.getOrNull(index) ?: return@forEachIndexed
+                key(label.kind) { if (label.kind == LabelKind.Fastest) FastestMarker(label, isBelow = place == 1, onClick) else PlaceLabel(label, place, onClick) }
             }
-            // The last one is below its point, since a round trip ends where it started.
-            weather.forEachIndexed { index, it -> key(index) { WeatherMarker(it, below = index > 0 && index == weather.lastIndex, onClick) } }
+            weather.forEachIndexed { index, it -> key(index) { WeatherMarker(it, below = isWeatherBelow(index, weather), onClick) } }
             ReplayMarker(replayPosition, onClick, heading = if (chase.isOn) ({ chase.heading }) else null)
         }
         if (speeds != null) {
@@ -769,25 +814,26 @@ internal fun speedPinColor(): Color = when (ClusterStyle.design) {
     ClusterDesign.R50, ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN, ClusterDesign.ONE_UI_DARK -> ModernColors.Second
 }
 
-/** A pin that carries a speed. The picture of a trip draws the same one. */
+/** A pin that carries a speed, above its point or [isBelow] it. The picture of a trip draws the same one. */
 @Composable
-internal fun SpeedPin(text: String) {
+private fun SpeedPin(text: String, isBelow: Boolean) {
     val color = speedPinColor()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (isBelow) PinTip(color, Modifier.rotate(180f))
         Box(
             Modifier
                 .background(WheelColors.Panel, CircleShape)
                 .border(2.dp, color, CircleShape)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         ) {
-            Text(text, style = WheelType.Lamp.copy(fontWeight = FontWeight.Bold), color = WheelColors.Ink, maxLines = 1)
+            Text(text, style = mapTextStyle(), color = WheelColors.Ink, maxLines = 1)
         }
-        PinTip(color)
+        if (!isBelow) PinTip(color)
     }
 }
 
 @Composable
-private fun PinTip(color: Color) = Canvas(Modifier.size(12.dp, 9.dp)) {
+private fun PinTip(color: Color, modifier: Modifier = Modifier) = Canvas(modifier.size(12.dp, 9.dp)) {
     val tip = Path().apply {
         lineTo(size.width, 0f)
         lineTo(size.width / 2f, size.height)
@@ -796,19 +842,108 @@ private fun PinTip(color: Color) = Canvas(Modifier.size(12.dp, 9.dp)) {
     drawPath(tip, color)
 }
 
-/** A street name beside its point, on the side that has more room. */
+@Composable
+private fun mapTextStyle() = WheelType.Lamp.copy(fontWeight = FontWeight.Bold)
+
+private enum class LabelKind { Fastest, Start, End }
+
+/** A name or a speed on the map of a trip. A name can be at its [spots]. */
+private class RouteLabel(val kind: LabelKind, val text: String, val label: MapLabel, val spots: List<LabelSpot> = emptyList())
+
+/** The empty space around a name on a map, which keeps it clear of its point. */
+private val NameMargin = DpSize(14.dp, 12.dp)
+
+/** The labels of a route, the most important one first. The names are in the title of the trip as well. */
+@Composable
+private fun routeLabels(start: LatLng?, startText: String, end: LatLng?, endText: String, fastest: LatLng?, fastestText: String, bounds: LatLngBounds): List<RouteLabel> {
+    val measurer = rememberTextMeasurer()
+    val style = mapTextStyle()
+    val density = LocalDensity.current
+    return remember(start, startText, end, endText, fastest, fastestText, bounds, style, density) {
+        with(density) {
+            // Two names side by side would read as one.
+            val gap = 4.dp.toPx()
+            fun name(kind: LabelKind, text: String, at: LatLng): RouteLabel {
+                val spots = LabelSpot.order(isOnRightHalf = at.longitude > bounds.center.longitude)
+                val size = measurer.measure(text, style, maxLines = 1).size.toSize()
+                return RouteLabel(kind, text, MapLabel(at, spots.map { spot -> anchoredBox(size, spot.anchor, NameMargin.toSize()).let { it.copy(left = it.left - gap, right = it.right + gap) } }), spots)
+            }
+            listOfNotNull(
+                fastest?.let {
+                    val text = measurer.measure(fastestText, style, maxLines = 1).size
+                    val size = Size(text.width + 20.dp.toPx(), text.height + 8.dp.toPx())
+                    // The tip is between the speed and its point.
+                    val above = anchoredBox(size, Offset(0.5f, 1f), Size(0f, 9.dp.toPx()))
+                    val below = anchoredBox(size, Offset(0.5f, 0f), Size(0f, 9.dp.toPx()))
+                    RouteLabel(LabelKind.Fastest, fastestText, MapLabel(it, listOf(above, below)))
+                },
+                start?.let { name(LabelKind.Start, startText, it) },
+                end?.let { name(LabelKind.End, endText, it) },
+            )
+        }
+    }
+}
+
+/** What the ends of a route and the [weather] along it cover. */
+@Composable
+private fun takenByMarkers(start: LatLng, end: LatLng, weather: List<MapWeather>): List<MapLabel> {
+    val measurer = rememberTextMeasurer()
+    val style = mapTextStyle()
+    val density = LocalDensity.current
+    val hasPin = ClusterStyle.isModern && !ClusterStyle.isOneUi
+    return remember(start, end, weather, style, density, hasPin) {
+        with(density) {
+            val dot = anchoredBox(Size(18.dp.toPx(), 18.dp.toPx()), Offset(0.5f, 0.5f))
+            val pin = anchoredBox(Size(26.dp.toPx(), 34.dp.toPx()), Offset(0.5f, 1f))
+            listOf(MapLabel(start, listOf(dot)), MapLabel(end, listOf(if (hasPin) pin else dot))) + weather.mapIndexed { index, it ->
+                val text = measurer.measure(it.temperature, style, maxLines = 1).size
+                val size = Size(text.width + 45.dp.toPx(), maxOf(text.height.toFloat(), 22.dp.toPx()) + 8.dp.toPx())
+                MapLabel(it.position, listOf(anchoredBox(size, Offset(0.5f, if (isWeatherBelow(index, weather)) 0f else 1f), Size(0f, 14.dp.toPx()))))
+            }
+        }
+    }
+}
+
+/** The last one is below its point, since a round trip ends where it started. */
+private fun isWeatherBelow(index: Int, weather: List<MapWeather>) = index > 0 && index == weather.lastIndex
+
+/** The part of a route that is [drawn] so far. Only these lines are made again while it grows. */
 @Composable
 @GoogleMapComposable
-private fun PlaceLabel(text: String, position: LatLng, bounds: LatLngBounds, onClick: (() -> Unit)?) {
-    val onRightHalf = position.longitude > bounds.center.longitude
+private fun GrowingLines(segments: List<TrackSegment>, drawn: () -> Float) {
+    val route = remember(segments) { GrowingRoute(segments) }
+    RouteLines(route.upTo(drawn()), width = 12f)
+}
+
+@Composable
+@GoogleMapComposable
+private fun FastestMarker(label: RouteLabel, isBelow: Boolean, onClick: (() -> Unit)?) {
+    MarkerComposable(
+        label.text,
+        isBelow,
+        state = rememberUpdatedMarkerState(label.label.position),
+        anchor = Offset(0.5f, if (isBelow) 0f else 1f),
+        title = "Maximum speed",
+        onClick = markerClick(onClick),
+        zIndex = 0.5f,
+    ) {
+        SpeedPin(label.text, isBelow)
+    }
+}
+
+/** A street name beside its point, at one of its spots. */
+@Composable
+@GoogleMapComposable
+private fun PlaceLabel(label: RouteLabel, place: Int, onClick: (() -> Unit)?) {
+    val text = label.text
     MarkerComposable(
         text,
-        state = rememberUpdatedMarkerState(position),
-        anchor = Offset(if (onRightHalf) 1f else 0f, 0.5f),
+        state = rememberUpdatedMarkerState(label.label.position),
+        anchor = label.spots[place].anchor,
         onClick = markerClick(onClick),
     ) {
-        Box(Modifier.padding(horizontal = 14.dp)) {
-            val style = WheelType.Lamp.copy(fontWeight = FontWeight.Bold)
+        Box(Modifier.padding(NameMargin.width, NameMargin.height)) {
+            val style = mapTextStyle()
             if (ClusterStyle.isModern || ClusterStyle.isW220) {
                 val halo = with(LocalDensity.current) { Stroke(4.dp.toPx(), join = StrokeJoin.Round) }
                 Text(text, Modifier.clearAndSetSemantics {}, style = style.copy(drawStyle = halo), color = WheelColors.Tile, maxLines = 1)

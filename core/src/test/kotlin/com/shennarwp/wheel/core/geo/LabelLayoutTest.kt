@@ -1,0 +1,44 @@
+package com.shennarwp.wheel.core.geo
+
+import kotlin.test.assertEquals
+import org.junit.Test
+
+class LabelLayoutTest {
+    private val area = ScreenBox(0f, 0f, 100f, 100f)
+
+    private fun box(left: Int, top: Int, width: Int = 20, height: Int = 10) =
+        ScreenBox(left.toFloat(), top.toFloat(), (left + width).toFloat(), (top + height).toFloat())
+
+    @Test
+    fun `labels with room take their first place`() {
+        assertEquals(listOf<Int?>(0, 0), LabelLayout.choose(listOf(listOf(box(0, 0), box(0, 50)), listOf(box(40, 0), box(40, 50))), emptyList(), area))
+    }
+
+    @Test
+    fun `a label makes room for another one`() {
+        val places = listOf(listOf(box(0, 0), box(0, 50)), listOf(box(10, 5)))
+        assertEquals(listOf<Int?>(1, 0), LabelLayout.choose(places, emptyList(), area))
+    }
+
+    @Test
+    fun `without room the last label is hidden`() {
+        assertEquals(listOf(0, null), LabelLayout.choose(listOf(listOf(box(0, 0)), listOf(box(10, 5))), emptyList(), area))
+    }
+
+    @Test
+    fun `no label covers what is there already`() {
+        assertEquals(listOf<Int?>(1), LabelLayout.choose(listOf(listOf(box(0, 0), box(0, 50))), listOf(box(5, 5)), area))
+    }
+
+    @Test
+    fun `places outside are the last choice`() {
+        assertEquals(listOf<Int?>(1), LabelLayout.choose(listOf(listOf(box(90, 0), box(50, 0))), emptyList(), area))
+        assertEquals(listOf<Int?>(0), LabelLayout.choose(listOf(listOf(box(90, 0))), emptyList(), area))
+    }
+
+    @Test
+    fun `a label stays where it is`() {
+        val places = listOf(listOf(box(0, 0), box(0, 50)))
+        assertEquals(listOf<Int?>(1), LabelLayout.choose(places, emptyList(), area, current = listOf(1)))
+    }
+}
