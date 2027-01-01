@@ -50,13 +50,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
+import com.shennarwp.wheel.ui.breakableTitle
 import com.shennarwp.wheel.ui.formatDistance
 import com.shennarwp.wheel.ui.formatHours
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
-import com.shennarwp.wheel.ui.tripTitle
 import kotlin.math.cos
 import kotlin.math.max
 import kotlinx.coroutines.delay
@@ -144,7 +144,7 @@ fun TripRow(
         ) {
             RouteThumbnail(route, trip.isStarred, isLit)
             Column(Modifier.weight(1f).padding(vertical = if (isLow) 5.dp else 9.dp)) {
-                Text(tripTitle(trip), color = ink, style = if (ClusterStyle.isOneUi) WheelType.Body else WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(breakableTitle(trip), color = ink, style = if (ClusterStyle.isOneUi) WheelType.Body else WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Caption(date, color = muted)
                 if (note != null) RowNote(note, ink)
             }
@@ -163,7 +163,7 @@ fun TripRow(
         ) {
             RouteThumbnail(route, trip.isStarred)
             Column(Modifier.weight(1f).padding(vertical = if (note != null && !ClusterStyle.isW220) 7.dp else 0.dp)) {
-                Text(tripTitle(trip), style = WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(breakableTitle(trip), style = WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Caption(date)
                 if (note != null) RowNote(note)
             }
@@ -194,7 +194,7 @@ fun TripRow(
             MenuCursor(isFirst)
             RouteThumbnail(route, trip.isStarred)
             Column(Modifier.weight(1f).padding(vertical = if (note != null && !ClusterStyle.isW220) 7.dp else 0.dp)) {
-                Text(tripTitle(trip), style = WheelType.BodyBold.onSurface(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(breakableTitle(trip), style = WheelType.BodyBold.onSurface(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Caption(date, color = if (isFirst) Color(0xFFDDEBF2) else ScreenColors.Muted)
                 if (note != null) RowNote(note, if (isFirst) Color.White else ScreenColors.Ink)
             }
@@ -221,7 +221,7 @@ fun TripRow(
     ) {
         RouteThumbnail(route, trip.isStarred)
         Column(Modifier.weight(1f).padding(vertical = if (note != null && !ClusterStyle.isW220) 7.dp else 0.dp)) {
-            Text(tripTitle(trip), style = WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(breakableTitle(trip), style = WheelType.BodyBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Caption(date)
             if (note != null) RowNote(note)
         }
@@ -250,7 +250,7 @@ internal fun TripTile(trip: Trip, date: String, loadRoute: suspend (String) -> L
     ) {
         RouteThumbnail(route, trip.isStarred)
         Text(
-            tripTitle(trip),
+            breakableTitle(trip),
             Modifier.padding(top = 2.dp),
             style = WheelType.Row.copy(fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
             maxLines = 2,

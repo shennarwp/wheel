@@ -76,7 +76,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -106,6 +108,7 @@ import com.shennarwp.wheel.data.SharedFiles
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.ui.MapPicture
 import com.shennarwp.wheel.ui.PICTURE_MAP_SIDE
+import com.shennarwp.wheel.ui.breakableTitle
 import com.shennarwp.wheel.ui.components.BackHeader
 import com.shennarwp.wheel.ui.components.BackKey
 import com.shennarwp.wheel.ui.components.BarPart
@@ -396,6 +399,16 @@ private fun MomentMap(isShown: Boolean, segments: List<TrackSegment>, position: 
     }
 }
 
+/** Text whose longest word fits on a line. The letters get smaller for it, down to two thirds. */
+@Composable
+private fun WholeWords(text: String, style: TextStyle) = BoxWithConstraints {
+    val measurer = rememberTextMeasurer()
+    val longest = remember(text, style, measurer) { text.split(' ', '\u200B').maxOf { measurer.measure(it, style).size.width } }
+    val part = (constraints.maxWidth / longest.coerceAtLeast(1).toFloat()).coerceIn(0.66f, 1f)
+    // A little less, as letters do not shrink evenly.
+    Text(text, style = if (part == 1f) style else style.copy(fontSize = style.fontSize * part * 0.98f))
+}
+
 private enum class TripPanel { Share, Edit, Cut, Delete }
 
 @Composable
@@ -548,7 +561,7 @@ internal fun TripDetailContent(
 
     val titleAndDate = @Composable { modifier: Modifier ->
         Column(modifier) {
-            Text(tripTitle(trip), style = WheelType.TripTitle, maxLines = if (holdsMap) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+            if (holdsMap) Text(tripTitle(trip), style = WheelType.TripTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) else WholeWords(breakableTitle(trip), WheelType.TripTitle)
             val tags = trip.tags.joinToString(", ")
             // The star lines up with the title. The space around it to touch reaches into the margin.
             Row(Modifier.offset(x = if (isViewer && !trip.isStarred) 0.dp else (-9).dp), verticalAlignment = Alignment.CenterVertically) {

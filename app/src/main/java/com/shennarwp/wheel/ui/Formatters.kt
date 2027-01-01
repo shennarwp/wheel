@@ -91,6 +91,9 @@ fun tripTitle(trip: Trip): String = trip.title.ifBlank {
     }
 }
 
+/** The title with a place to break the line after each hyphen. Android splits long street names anywhere else. */
+fun breakableTitle(trip: Trip): String = tripTitle(trip).replace(Regex("(?<=\\w)-(?=\\w)"), "-\u200B")
+
 fun tripStart(trip: Trip): LocalDateTime = Instant.ofEpochMilli(trip.startUtcMs)
     .atOffset(ZoneOffset.ofTotalSeconds(trip.startUtcOffsetMinutes * 60))
     .toLocalDateTime()
