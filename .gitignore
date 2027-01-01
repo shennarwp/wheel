@@ -13,3 +13,4 @@ keystore/
 
 __pycache__/
 *.pyc
+AGENTS.md
