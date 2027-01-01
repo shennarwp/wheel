@@ -10,6 +10,7 @@ import java.sql.Types
 class JdbcSqliteConnection(private val file: File) : SqliteConnection {
     private val connection: Connection
     private var depth = 0
+    private var nestedFailed = false
 
     init {
         file.parentFile?.mkdirs()
@@ -61,14 +62,17 @@ class JdbcSqliteConnection(private val file: File) : SqliteConnection {
     }
 
     /**
-     * Nested calls join the outermost transaction, like Android does:
-     * only the outermost block commits, and a failure anywhere rolls back everything.
+     * Nested calls join the outermost transaction, like Android does: only the outermost block
+     * commits. If a nested block fails, everything rolls back, even when the outer block catches the error.
      */
     override fun <T> transaction(block: SqliteConnection.() -> T): T {
         if (depth > 0) {
             depth++
             try {
                 return block(this)
+            } catch (error: Throwable) {
+                nestedFailed = true
+                throw error
             } finally {
                 depth--
             }
@@ -76,9 +80,10 @@ class JdbcSqliteConnection(private val file: File) : SqliteConnection {
         val previousAutoCommit = connection.autoCommit
         connection.autoCommit = false
         depth = 1
+        nestedFailed = false
         try {
             val result = block(this)
-            connection.commit()
+            if (nestedFailed) connection.rollback() else connection.commit()
             return result
         } catch (error: Throwable) {
             runCatching { connection.rollback() }

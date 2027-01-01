@@ -59,6 +59,13 @@ class RecordingService : Service() {
     private var stationaryTicks = 0
     private var isPinned = true
 
+    /** True while the settings and the unfinished trip are read, before the trip starts. */
+    private var starting = false
+    private var stopRequestedWhileStarting = false
+
+    /** Whether the trip is still being set up in the background. */
+    internal val isStarting: Boolean get() = starting
+
     private val repository by lazy {
         (application as WheelApplication).repository
     }
@@ -103,12 +110,7 @@ class RecordingService : Service() {
                     val source = intent.getStringExtra(EXTRA_SOURCE)
                         ?.let { name -> TriggerSource.entries.firstOrNull { it.name == name } }
                         ?: TriggerSource.MANUAL
-                    val started = beginSession(requestedSource = source, allowCreateNew = true)
-                    if (!started) {
-                        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                        stopSelf()
-                        return START_NOT_STICKY
-                    }
+                    startInBackground(requestedSource = source, allowCreateNew = true)
                 } else {
                     startTicker()
                 }
@@ -116,6 +118,10 @@ class RecordingService : Service() {
             }
 
             ACTION_STOP -> {
+                if (starting) {
+                    stopRequestedWhileStarting = true
+                    return START_NOT_STICKY
+                }
                 if (!finalizing) {
                     // Also comes from the automatic stop, but by then the car has been away long enough.
                     RecordingAutomation.onStoppedByHand(this)
@@ -125,6 +131,8 @@ class RecordingService : Service() {
             }
 
             ACTION_ASSIGN_VEHICLE -> {
+                // The trip is still being set up: the vehicle is already chosen from the settings then.
+                if (starting) return START_STICKY
                 val vehicleId = intent.getStringExtra(EXTRA_VEHICLE)
                 val current = engine
                 if (current == null || finalizing) {
@@ -140,6 +148,10 @@ class RecordingService : Service() {
             }
 
             ACTION_DISCARD -> {
+                if (starting) {
+                    stopRequestedWhileStarting = true
+                    return START_NOT_STICKY
+                }
                 if (!finalizing) {
                     RecordingAutomation.onStoppedByHand(this)
                     discardRecording()
@@ -148,6 +160,10 @@ class RecordingService : Service() {
             }
 
             ACTION_UNPIN -> {
+                if (starting) {
+                    isPinned = false
+                    return START_STICKY
+                }
                 if (engine == null && !finalizing) {
                     stopSelf(startId)
                     return START_NOT_STICKY
@@ -160,12 +176,7 @@ class RecordingService : Service() {
                 startForegroundCompat(buildNotification())
                 if (finalizing) return START_STICKY
                 if (engine == null) {
-                    val resumed = beginSession(requestedSource = TriggerSource.MANUAL, allowCreateNew = false)
-                    if (!resumed) {
-                        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                        stopSelf()
-                        return START_NOT_STICKY
-                    }
+                    startInBackground(requestedSource = TriggerSource.MANUAL, allowCreateNew = false)
                 } else {
                     startTicker()
                 }
@@ -190,11 +201,39 @@ class RecordingService : Service() {
         super.onDestroy()
     }
 
-    private fun beginSession(requestedSource: TriggerSource, allowCreateNew: Boolean): Boolean {
-        if (!RecordingController.canStart(this)) {
-            RecordingController.onError("Location permission is required to record")
-            return false
+    /** The settings and the trip to continue or start, read in the background so that the main thread doesn't wait. */
+    private class PreparedSession(val active: ActiveRecording, val settings: AppSettings)
+
+    /**
+     * Prepares a trip on a background thread, then starts it on the main thread. Without a trip to
+     * start, the service stops itself.
+     */
+    private fun startInBackground(requestedSource: TriggerSource, allowCreateNew: Boolean) {
+        if (starting) return
+        starting = true
+        stopRequestedWhileStarting = false
+        ioScope.launch {
+            val session = try {
+                prepareSession(requestedSource, allowCreateNew)
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not prepare the trip", error)
+                RecordingController.onError("Could not save the unfinished trip: ${error.message ?: "unknown reason"}")
+                null
+            }
+            withContext(Dispatchers.Main.immediate) {
+                starting = false
+                val started = session != null && !stopRequestedWhileStarting &&
+                    beginSession(session.active, session.settings)
+                if (!started) {
+                    ServiceCompat.stopForeground(this@RecordingService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
         }
+    }
+
+    /** The trip to continue, or a new one if [allowCreateNew]. A trip left open for long is saved as its own trip first. */
+    private suspend fun prepareSession(requestedSource: TriggerSource, allowCreateNew: Boolean): PreparedSession? {
         val settings = try {
             tripStore.loadSettings()
         } catch (error: Exception) {
@@ -208,17 +247,47 @@ class RecordingService : Service() {
             checkpointStore.clear()
             null
         }
-        val active = checkpoint ?: if (allowCreateNew) {
-            val startUtcMs = System.currentTimeMillis()
-            ActiveRecording(
-                tripId = UUID.randomUUID().toString(),
-                startUtcMs = startUtcMs,
-                startUtcOffsetMinutes = TimeZone.getDefault().getOffset(startUtcMs) / 60_000,
-                triggerSource = requestedSource,
-                vehicleId = RecordingAutomation.vehicleForNewTrip(this, settings),
-                rawPoints = emptyList(),
-            )
+        val unfinished = if (checkpoint != null && isStale(checkpoint)) {
+            Log.i(TAG, "Saving the trip that was left open long ago")
+            saveUnfinished(checkpoint, settings)
+            null
         } else {
+            checkpoint
+        }
+        val active = unfinished ?: if (allowCreateNew) newRecording(requestedSource, settings) else return null
+        return PreparedSession(active, settings)
+    }
+
+    /** A trip with no fix for a long time is not continued: a new drive would be joined to an old one. */
+    private fun isStale(recording: ActiveRecording): Boolean {
+        val lastMs = recording.rawPoints.maxOfOrNull { it.timestampMs } ?: recording.startUtcMs
+        return System.currentTimeMillis() - lastMs > STALE_CHECKPOINT_MS
+    }
+
+    /** Saves [recording] as a trip of its own. If that fails, the checkpoint stays, so nothing is lost. */
+    private suspend fun saveUnfinished(recording: ActiveRecording, settings: AppSettings) {
+        if (recording.rawPoints.isNotEmpty()) {
+            val trip = TripFinalizer.finalize(recording, settings.gpsFilter.toConfig(), settings.speedThresholds)
+            repository.saveRecordedTrip(trip)
+        }
+        checkpointStore.clear()
+    }
+
+    private fun newRecording(requestedSource: TriggerSource, settings: AppSettings): ActiveRecording {
+        val startUtcMs = System.currentTimeMillis()
+        return ActiveRecording(
+            tripId = UUID.randomUUID().toString(),
+            startUtcMs = startUtcMs,
+            startUtcOffsetMinutes = TimeZone.getDefault().getOffset(startUtcMs) / 60_000,
+            triggerSource = requestedSource,
+            vehicleId = RecordingAutomation.vehicleForNewTrip(this, settings),
+            rawPoints = emptyList(),
+        )
+    }
+
+    private fun beginSession(active: ActiveRecording, settings: AppSettings): Boolean {
+        if (!RecordingController.canStart(this)) {
+            RecordingController.onError("Location permission is required to record")
             return false
         }
         val newEngine = RecordingEngine(active, settings.gpsFilter.toConfig())
@@ -461,6 +530,7 @@ class RecordingService : Service() {
         private const val CHECKPOINT_EVERY_SECONDS = 10
         private const val STATIONARY_SPEED_KMH = 1.0
         private const val SAVE_LIMIT_MS = 2 * 60_000L
+        private const val STALE_CHECKPOINT_MS = 30 * 60_000L
     }
 }
 

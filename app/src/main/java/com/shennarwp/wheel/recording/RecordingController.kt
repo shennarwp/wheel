@@ -36,7 +36,12 @@ object RecordingController {
 
     fun start(context: Context, source: TriggerSource): Boolean {
         val current = _status.value
-        if (current.isRecording || current.isFinalizing) return true
+        if (current.isFinalizing) {
+            // The last trip is still being saved. Say so, instead of pretending that a new one started.
+            _status.update { it.copy(lastError = "The last trip is still being saved. Try again in a moment.") }
+            return false
+        }
+        if (current.isRecording) return true
         if (DeviceSync.isViewer || !canStart(context)) return false
         val appContext = context.applicationContext
         val intent = Intent(appContext, RecordingService::class.java)

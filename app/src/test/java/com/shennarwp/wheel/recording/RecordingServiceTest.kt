@@ -11,6 +11,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.shennarwp.wheel.WheelApplication
+import com.shennarwp.wheel.core.model.ActiveRecording
 import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.Vehicle
@@ -64,6 +65,8 @@ class RecordingServiceTest {
     /** A new service, as Android makes one. Without an [intent], it starts again after the app was closed. */
     private fun create(intent: Intent?) {
         service = Robolectric.buildService(RecordingService::class.java, intent).create().startCommand(0, 1)
+        // The settings and the unfinished trip are read in the background first.
+        waitUntil("the service has decided to start or stop") { !service!!.get().isStarting }
     }
 
     private fun start(source: TriggerSource = TriggerSource.MANUAL) =
@@ -198,6 +201,17 @@ class RecordingServiceTest {
         shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS)
         assertEquals(20, savedTrip().allPoints.size)
+    }
+
+    @Test
+    fun aTripLeftOpenLongAgoIsNotContinued() {
+        val longAgo = startMs - 2 * 60 * 60_000L
+        checkpoints.save(ActiveRecording(tripId = "old", startUtcMs = longAgo))
+        start()
+        assertTrue(RecordingController.status.value.isRecording)
+        assertTrue(RecordingController.status.value.startedAtUtcMs != longAgo)
+        assertNotNull(checkpoints.load())
+        assertTrue(checkpoints.load()!!.tripId != "old")
     }
 
     @Test
