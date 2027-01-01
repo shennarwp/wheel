@@ -9,6 +9,7 @@ import java.sql.Types
 
 class JdbcSqliteConnection(private val file: File) : SqliteConnection {
     private val connection: Connection
+    private var depth = 0
 
     init {
         file.parentFile?.mkdirs()
@@ -59,9 +60,22 @@ class JdbcSqliteConnection(private val file: File) : SqliteConnection {
         }
     }
 
+    /**
+     * Nested calls join the outermost transaction, like Android does:
+     * only the outermost block commits, and a failure anywhere rolls back everything.
+     */
     override fun <T> transaction(block: SqliteConnection.() -> T): T {
+        if (depth > 0) {
+            depth++
+            try {
+                return block(this)
+            } finally {
+                depth--
+            }
+        }
         val previousAutoCommit = connection.autoCommit
         connection.autoCommit = false
+        depth = 1
         try {
             val result = block(this)
             connection.commit()
@@ -70,6 +84,7 @@ class JdbcSqliteConnection(private val file: File) : SqliteConnection {
             runCatching { connection.rollback() }
             throw error
         } finally {
+            depth = 0
             connection.autoCommit = previousAutoCommit
         }
     }

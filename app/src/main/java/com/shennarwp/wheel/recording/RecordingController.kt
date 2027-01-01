@@ -59,7 +59,9 @@ object RecordingController {
             appContext.startService(
                 Intent(appContext, RecordingService::class.java).setAction(RecordingService.ACTION_STOP),
             )
-        } catch (_: IllegalStateException) {
+        } catch (error: IllegalStateException) {
+            // Android refuses a background stop; the trip keeps recording, so say so in the log.
+            Log.w(TAG, "Could not stop the recording service", error)
         }
     }
 
