@@ -132,4 +132,8 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.androidx.work.testing)
+    // The storage tests of the core run here too, with the database of Android.
+    testImplementation(project(path = ":core", configuration = "tests"))
+    testImplementation(kotlin("test-junit"))
 }

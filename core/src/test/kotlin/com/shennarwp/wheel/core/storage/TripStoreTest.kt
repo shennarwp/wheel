@@ -30,14 +30,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class TripStoreTest {
+open class TripStoreTest : DatabaseTest() {
     @get:Rule
     val temp = TemporaryFolder()
 
     private fun newStore(dirName: String): TripStore =
         TripStore(
             File(temp.root, dirName),
-            JdbcSqliteConnection(File(File(temp.root, dirName), "wheel.db")),
+            openDatabase(File(temp.root, dirName)),
             offsetProvider = { 120 },
         )
 
@@ -339,7 +339,7 @@ class TripStoreTest {
         File(rootDir, "vehicles.json").writeText(JsonCodec.encodeVehicles(listOf(Vehicle(id = "veh-legacy", make = "VW"))))
         File(rootDir, "settings.json").writeText(JsonCodec.encodeSettings(AppSettings(defaultVehicleId = "veh-legacy")))
 
-        val store = TripStore(rootDir, JdbcSqliteConnection(File(rootDir, "wheel.db")), offsetProvider = { 120 })
+        val store = TripStore(rootDir, openDatabase(rootDir), offsetProvider = { 120 })
 
         val loaded = assertNotNull(store.loadTrip("legacy-1"))
         assertEquals(trip.title, loaded.title)
@@ -500,7 +500,7 @@ class TripStoreTest {
 
     private fun odometerStore(name: String, now: () -> Long = { 0L }): TripStore {
         val dir = File(temp.root, name)
-        val store = TripStore(dir, JdbcSqliteConnection(File(dir, "wheel.db")), offsetProvider = { 120 }, clock = now)
+        val store = TripStore(dir, openDatabase(dir), offsetProvider = { 120 }, clock = now)
         store.saveVehicles(listOf(Vehicle(id = "a", odometerKm = 100.0), Vehicle(id = "b", odometerKm = 500.0), Vehicle(id = "c")))
         return store
     }
@@ -540,7 +540,7 @@ class TripStoreTest {
         val dir = File(temp.root, "odometer-old").apply { mkdirs() }
         // A database from before trips were counted.
         odometerStore("odometer-old").saveTrip(drive("old", 10.0, null))
-        JdbcSqliteConnection(File(dir, "wheel.db")).use { it.execute("ALTER TABLE trips DROP COLUMN odometer_meters") }
+        openDatabase(dir).use { it.execute("ALTER TABLE trips DROP COLUMN odometer_meters") }
         val store = newStore("odometer-old")
         store.saveTrip(store.loadTrip("old")!!.copy(vehicleId = "a"))
         assertOdometers(store, 100.0, 500.0, null)
@@ -794,7 +794,7 @@ class TripStoreTest {
             saveTrip(sampleTrip("b", startSeconds = 1_700_001_000.0))
             deleteTrip("b")
         }
-        JdbcSqliteConnection(File(dir, "wheel.db")).use { db ->
+        openDatabase(dir).use { db ->
             for (table in listOf("trips", "removed_trips")) db.execute("ALTER TABLE $table DROP COLUMN is_starred")
         }
         val store = newStore("stars-old")

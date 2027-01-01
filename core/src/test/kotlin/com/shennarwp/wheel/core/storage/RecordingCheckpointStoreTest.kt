@@ -13,13 +13,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class RecordingCheckpointStoreTest {
+open class RecordingCheckpointStoreTest : DatabaseTest() {
     @get:Rule
     val temp = TemporaryFolder()
 
     private fun newStore(dirName: String = "checkpoint"): Pair<RecordingCheckpointStore, SqliteConnection> {
         val dir = File(temp.root, dirName)
-        val db = JdbcSqliteConnection(File(dir, "wheel.db"))
+        val db = openDatabase(dir)
         return RecordingCheckpointStore(dir, db) to db
     }
 
@@ -78,7 +78,7 @@ class RecordingCheckpointStoreTest {
         )
         legacyFile.writeText(wheelJson.encodeToString(ActiveRecording.serializer(), recording))
 
-        val store = RecordingCheckpointStore(dir, JdbcSqliteConnection(File(dir, "wheel.db")))
+        val store = RecordingCheckpointStore(dir, openDatabase(dir))
 
         assertEquals(recording, store.load())
         assertFalse(legacyFile.exists())

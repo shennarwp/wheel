@@ -12,12 +12,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class FuelStoreTest {
+open class FuelStoreTest : DatabaseTest() {
     @get:Rule
     val temp = TemporaryFolder()
 
     private fun newStore(name: String): TripStore =
-        TripStore(File(temp.root, name), JdbcSqliteConnection(File(File(temp.root, name), "wheel.db")), offsetProvider = { 0 })
+        TripStore(File(temp.root, name), openDatabase(File(temp.root, name)), offsetProvider = { 0 })
 
     private val header = "\uFEFFDate;Odometer;Trip;Quantity;Total price;Currency;Type;Tires;Roads;Driving style;Fuel;Note;Consumption;" +
         "BC-Consumption;BC-Quantity;BC-Speed;Company;Country;Area;Location;Latitude;Longitude"
@@ -72,7 +72,7 @@ class FuelStoreTest {
     fun addsTheTankToAnOlderDatabase() {
         val car = Vehicle("car", make = "VW", odometerKm = 5_000.0, notes = "Blue", guid = "g")
         newStore("tank-old").saveVehicles(listOf(car))
-        JdbcSqliteConnection(File(temp.root, "tank-old/wheel.db")).use { it.execute("ALTER TABLE vehicles DROP COLUMN tank_liters") }
+        openDatabase(File(temp.root, "tank-old")).use { it.execute("ALTER TABLE vehicles DROP COLUMN tank_liters") }
         assertEquals(listOf(car), newStore("tank-old").loadVehicles())
         newStore("tank-old").saveVehicles(listOf(car.copy(tankLiters = 66.0)))
         assertEquals(listOf(car.copy(tankLiters = 66.0)), newStore("tank-old").loadVehicles())

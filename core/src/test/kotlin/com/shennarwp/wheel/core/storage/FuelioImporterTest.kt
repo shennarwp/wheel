@@ -12,13 +12,13 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class FuelioImporterTest {
+open class FuelioImporterTest : DatabaseTest() {
     @get:Rule
     val temp = TemporaryFolder()
 
     private fun newStore(offset: Int = 60): TripStore {
         val dir = File(temp.root, "store")
-        return TripStore(dir, JdbcSqliteConnection(File(dir, "wheel.db")), offsetProvider = { offset })
+        return TripStore(dir, openDatabase(dir), offsetProvider = { offset })
     }
 
     @Test

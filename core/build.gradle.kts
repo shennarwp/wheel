@@ -22,6 +22,14 @@ dependencies {
     testImplementation(libs.sqlite.jdbc)
 }
 
+/** The tests, for the app to run those of the storage again. */
+val testJar = tasks.register<Jar>("testJar") {
+    archiveClassifier = "tests"
+    from(sourceSets.test.map { it.output })
+}
+configurations.consumable("tests")
+artifacts.add("tests", testJar)
+
 tasks.test {
     useJUnit()
 }

@@ -24,7 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class SyncFileTest {
+open class SyncFileTest : DatabaseTest() {
     @get:Rule
     val temp = TemporaryFolder()
 
@@ -37,7 +37,7 @@ class SyncFileTest {
         viewer = newStore("viewer")
     }
 
-    private fun newStore(name: String): TripStore = File(temp.root, name).let { TripStore(it, JdbcSqliteConnection(File(it, "wheel.db")), { 60 }) }
+    private fun newStore(name: String): TripStore = File(temp.root, name).let { TripStore(it, openDatabase(it), { 60 }) }
 
     private fun trip(id: String, start: Double = 1_700_000_000.0) = Trip(
         id = id,

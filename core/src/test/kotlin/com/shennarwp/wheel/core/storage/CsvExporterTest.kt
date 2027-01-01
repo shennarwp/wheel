@@ -13,7 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class CsvExporterTest {
+open class CsvExporterTest : DatabaseTest() {
     @get:Rule
     val temp = TemporaryFolder()
 
@@ -53,7 +53,7 @@ class CsvExporterTest {
 
     @Test
     fun isPartOfBackupsAndDoesNotDisturbRestoring() {
-        fun store(name: String) = File(temp.root, name).let { TripStore(it, JdbcSqliteConnection(File(temp.root, "$name.db"))) }
+        fun store(name: String) = File(temp.root, name).let { TripStore(it, openDatabase(it)) }
         val source = store("source")
         source.saveVehicles(listOf(Vehicle("car", nickname = "Käfer"), Vehicle("other", nickname = "Unused")))
         fuelings.forEach { source.saveFueling(it) }

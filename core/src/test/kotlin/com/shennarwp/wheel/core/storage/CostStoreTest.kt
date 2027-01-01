@@ -12,14 +12,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class CostStoreTest {
+open class CostStoreTest : DatabaseTest() {
     @get:Rule
     val temp = TemporaryFolder()
 
     private val today = LocalDate.of(2025, 2, 20)
 
     private fun newStore(name: String): TripStore =
-        TripStore(File(temp.root, name), JdbcSqliteConnection(File(File(temp.root, name), "wheel.db")), offsetProvider = { 0 })
+        TripStore(File(temp.root, name), openDatabase(File(temp.root, name)), offsetProvider = { 0 })
             .apply { saveVehicles(listOf(Vehicle("car", odometerKm = 10_000.0))) }
 
     private val header = "\uFEFFDate;Odometer;Cost type;Total price;Currency;Note;Repetition"
