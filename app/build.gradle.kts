@@ -77,6 +77,21 @@ android {
         compose = true
         buildConfig = true
     }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                // The pictures in src/test/screenshots are compared, or drawn again with -PrecordScreenshots.
+                val records = providers.gradleProperty("recordScreenshots").isPresent
+                it.systemProperty(if (records) "roborazzi.test.record" else "roborazzi.test.verify", "true")
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                it.inputs.dir(layout.projectDirectory.dir("src/test/screenshots")).withPropertyName("screenshots").withPathSensitivity(PathSensitivity.RELATIVE).optional()
+                it.outputs.upToDateWhen { !records }
+                it.maxHeapSize = "2g"
+            }
+        }
+    }
 }
 
 kotlin {
@@ -113,4 +128,8 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
 }
