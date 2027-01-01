@@ -6,6 +6,69 @@ The whole look is an instrument cluster, in one of nine designs: the dials of fi
 
 Your data stays on your phone. Only routing, address and fuel-price lookups, and optional weather lookups, leave the device. Backups are open ZIP files you can read yourself.
 
+## Screens
+
+Home and recording screens of the designs. W201, W204 and W206 are shown; the others are folded below.
+
+**W201**
+
+| Home | Recording |
+|:---:|:---:|
+| <img src="docs/screenshots/w201-home.png" width="260" alt="W201 home screen"> | <img src="docs/screenshots/w201-recording.png" width="260" alt="W201 recording screen"> |
+
+**W204**
+
+| Home | Recording |
+|:---:|:---:|
+| <img src="docs/screenshots/w204-home.png" width="260" alt="W204 home screen"> | <img src="docs/screenshots/w204-recording.png" width="260" alt="W204 recording screen"> |
+
+**W206**
+
+| Home | Recording |
+|:---:|:---:|
+| <img src="docs/screenshots/w206-home.png" width="260" alt="W206 home screen"> | <img src="docs/screenshots/w206-recording.png" width="260" alt="W206 recording screen"> |
+
+<details>
+<summary>More designs: W212, W220, Mini R50, Dark green, Light blue, One UI Dark</summary>
+
+**W212**
+
+| Home | Recording |
+|:---:|:---:|
+| <img src="docs/screenshots/w212-home.png" width="260" alt="W212 home screen"> | <img src="docs/screenshots/w212-recording.png" width="260" alt="W212 recording screen"> |
+
+**W220**
+
+| Home | Recording |
+|:---:|:---:|
+| <img src="docs/screenshots/w220-home.png" width="260" alt="W220 home screen"> | <img src="docs/screenshots/w220-recording.png" width="260" alt="W220 recording screen"> |
+
+**Mini R50**
+
+| Home | Recording |
+|:---:|:---:|
+| <img src="docs/screenshots/r50-home.png" width="260" alt="Mini R50 home screen"> | <img src="docs/screenshots/r50-recording.png" width="260" alt="Mini R50 recording screen"> |
+
+**Dark green**
+
+| Home | Recording |
+|:---:|:---:|
+| <img src="docs/screenshots/dark-green-home.png" width="260" alt="Dark green home screen"> | <img src="docs/screenshots/dark-green-recording.png" width="260" alt="Dark green recording screen"> |
+
+**Light blue**
+
+| Home | Recording |
+|:---:|:---:|
+| <img src="docs/screenshots/light-blue-home.png" width="260" alt="Light blue home screen"> | <img src="docs/screenshots/light-blue-recording.png" width="260" alt="Light blue recording screen"> |
+
+**One UI Dark**
+
+| Home | Recording |
+|:---:|:---:|
+| <img src="docs/screenshots/one-ui-dark-home.png" width="260" alt="One UI Dark home screen"> | <img src="docs/screenshots/one-ui-dark-recording.png" width="260" alt="One UI Dark recording screen"> |
+
+</details>
+
 ## Features
 
 - **Recording:** start by hand, from a notification, a widget, a shortcut, a quick settings tile, or automatically when your car's Bluetooth or Android Auto connects. A GPS filter removes jumps and spikes.
