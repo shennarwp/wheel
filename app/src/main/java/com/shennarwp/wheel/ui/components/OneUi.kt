@@ -357,10 +357,6 @@ internal fun mapLampColor(light: TellTaleLight): Color = when (light) {
 
 private val SidePanelWidth = 340.dp
 
-/** The distance of the keys on a map from the side of the screen, clear of a sheet at the side. */
-@Composable
-internal fun keysBesideSheet(): Dp = if (isLandscape()) SidePanelWidth + 26.dp else 16.dp
-
 /** A map on the whole screen, with a [sheet] that floats over its lower end, or over its right side when held sideways. [corner] is at the top left. */
 @Composable
 internal fun MapWithSheet(corner: @Composable () -> Unit, map: @Composable (Modifier) -> Unit, sheet: @Composable ColumnScope.() -> Unit) {

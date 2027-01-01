@@ -115,30 +115,21 @@ internal fun W212RecordingPage(
             Box(Modifier.weight(1.75f)) { details() }
         }
     }
-    val keys = @Composable { RecordingKeys(status, showsMap, onToggleMap, onStart, onStop) }
+    val keys = @Composable { W212Keys(status, showsMap, onToggleMap, onStart, onStop) }
     val mapLamps = @Composable { ModernLamps(with(lamps) { listOf(recording, gps, start, lowBeam) }, raised = true) }
 
     Box(Modifier.fillMaxSize().pageBackground()) {
         if (isLandscape()) {
             Row(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) {
-                    if (showsMap) {
-                        LiveMap(status.liveTrack, Modifier.fillMaxSize(), Modifier.padding(end = 16.dp, bottom = 40.dp))
-                        Box(Modifier.align(Alignment.TopCenter).padding(12.dp)) { mapLamps() }
-                    } else {
-                        dial(Modifier.padding(start = 16.dp, top = 6.dp, bottom = 10.dp))
-                        if (status.isRecording) CornerLamps(lamps, Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 16.dp, top = 6.dp))
-                    }
+                    dial(Modifier.padding(start = 16.dp, top = 6.dp, bottom = 10.dp))
+                    if (status.isRecording) CornerLamps(lamps, Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 16.dp, top = 6.dp))
                 }
                 Column(Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp)) {
                     header(Modifier)
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 10.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
-                        if (showsMap) {
-                            dialAndDetails()
-                        } else {
-                            gauges()
-                            details()
-                        }
+                        gauges()
+                        details()
                     }
                     keys()
                 }
@@ -235,7 +226,7 @@ private fun FigureLine(left: Pair<String, String>?, right: Pair<String, String>?
     }
 
 @Composable
-private fun RecordingKeys(status: RecordingStatus, showsMap: Boolean, onToggleMap: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) = KeyTray(Modifier.fillMaxWidth()) {
+internal fun W212Keys(status: RecordingStatus, showsMap: Boolean, onToggleMap: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) = KeyTray(Modifier.fillMaxWidth()) {
     if (!status.isRecording) {
         LabelKey("Start trip", onStart, Modifier.weight(1f), WheelIcons.Play, KeyTone.Primary, height = 58.dp, textStyle = ModernKeyText)
         return@KeyTray

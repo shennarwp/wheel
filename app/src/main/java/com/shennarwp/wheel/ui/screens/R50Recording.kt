@@ -118,17 +118,12 @@ internal fun R50RecordingPage(
         if (landscape) {
             Row(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) {
-                    if (showsMap) {
-                        LiveMap(status.liveTrack, Modifier.fillMaxSize(), Modifier.padding(end = 16.dp, bottom = 40.dp))
-                        Box(Modifier.align(Alignment.TopCenter).padding(12.dp)) { mapLamps() }
-                    } else {
-                        dial(Modifier.padding(start = 16.dp, top = 10.dp, bottom = 12.dp))
-                    }
+                    dial(Modifier.padding(start = 16.dp, top = 10.dp, bottom = 12.dp))
                 }
                 Column(Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp)) {
                     header(Modifier)
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
-                        if (showsMap) MapDisplay(speedKmh, distance, elapsed, limitKmh) else SpeedDisplay(speedKmh, limitKmh)
+                        SpeedDisplay(speedKmh, limitKmh)
                         details()
                     }
                     keys()
@@ -217,7 +212,7 @@ private fun MapDisplay(speedKmh: Double, distance: Double, elapsed: Long, limitK
 }
 
 @Composable
-private fun R50Keys(status: RecordingStatus, showsMap: Boolean, onToggleMap: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
+internal fun R50Keys(status: RecordingStatus, showsMap: Boolean, onToggleMap: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
     if (!status.isRecording) {
         LabelKey("Start trip", onStart, Modifier.fillMaxWidth(), WheelIcons.Play, KeyTone.Primary, height = 60.dp, textStyle = ModernKeyText)
         return

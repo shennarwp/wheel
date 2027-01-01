@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shennarwp.wheel.core.geo.Sun
+import com.shennarwp.wheel.core.model.ClusterDesign
 import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.SpeedThresholds
 import com.shennarwp.wheel.core.model.TriggerSource
@@ -416,6 +417,10 @@ private fun RecordingPage(
         SmallRecording(status, if (hasGps) status.liveSpeedKmh else 0.0, distance, showMap)
         return
     }
+    if (showMap && status.isRecording && isLandscape()) {
+        DrivingView(status, setup, hasGps, distance, elapsed, limitKmh, message) { DrivingKeys(status, { showMap = false }, onStop) }
+        return
+    }
     val w204 = ClusterStyle.isW204
     if (ClusterStyle.isW212) {
         W212RecordingPage(
@@ -454,20 +459,11 @@ private fun RecordingPage(
                 Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val mapVisible = showMap && status.isRecording
-                if (mapVisible) {
-                    LiveMap(
-                        track = status.liveTrack,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        keysModifier = Modifier.padding(end = 20.dp, bottom = 40.dp),
-                    )
-                } else {
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, top = 8.dp, bottom = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MainSpeedometer(status, setup, hasGps, distance, limitKmh)
-                    }
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, top = 8.dp, bottom = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MainSpeedometer(status, setup, hasGps, distance, limitKmh)
                 }
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp)) {
                     Box(Modifier.padding(horizontal = 20.dp)) {
@@ -477,19 +473,7 @@ private fun RecordingPage(
                         }
                     }
                     message?.let { Caption(it, Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), WheelColors.RedInk) }
-                    if (mapVisible) {
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.Center) {
-                            if (w204) {
-                                Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                                    MapInstruments(status, hasGps, distance, elapsed, limitKmh)
-                                }
-                            } else {
-                                MapReadout(status, distance, elapsed, limitKmh)
-                            }
-                        }
-                    } else {
-                        SmallDials(status, hasGps, elapsed, Modifier.weight(1f).padding(horizontal = 20.dp), shrink = true)
-                    }
+                    SmallDials(status, hasGps, elapsed, Modifier.weight(1f).padding(horizontal = 20.dp), shrink = true)
                     Footer(status, showMap, { showMap = !showMap }, onStart, onStop)
                 }
             }
@@ -579,7 +563,7 @@ private fun W206RecordingPage(
     }
     val mapFigures = @Composable {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            val isNarrow = LocalConfiguration.current.screenWidthDp.let { if (landscape) it / 2 else it } < 350
+            val isNarrow = LocalConfiguration.current.screenWidthDp < 350
             FigureStack(tripKm, odometerKm, 26f, 17f, Modifier.width(if (isNarrow) 84.dp else 104.dp), tripDescription(tripKm, odometerKm))
             W206CompactSpeedometer(speedKmh, Modifier.size(if (isNarrow) 100.dp else 128.dp), showsSpeed = false, limitKmh)
             Column(
@@ -604,22 +588,14 @@ private fun W206RecordingPage(
     Box(Modifier.fillMaxSize().pageBackground()) {
         if (landscape) {
             Row(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                if (showsMap) {
-                    LiveMap(
-                        status.liveTrack,
-                        Modifier.weight(1f).fillMaxHeight(),
-                        Modifier.padding(end = 20.dp, bottom = 24.dp),
-                    )
-                } else {
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, top = 10.dp, bottom = 12.dp).horizon(),
-                        contentAlignment = Alignment.Center,
-                    ) { dial(Modifier) }
-                }
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, top = 10.dp, bottom = 12.dp).horizon(),
+                    contentAlignment = Alignment.Center,
+                ) { dial(Modifier) }
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp)) {
                     Box(Modifier.padding(horizontal = 20.dp)) { header() }
                     Box(Modifier.weight(1f).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
-                        if (showsMap) mapFigures() else figures(Modifier)
+                        figures(Modifier)
                     }
                     footer()
                 }
@@ -727,13 +703,11 @@ private fun W220RecordingPage(
                 Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
                 Arrangement.spacedBy(20.dp),
             ) {
-                val left = Modifier.weight(1f).fillMaxHeight()
-                if (showsMap) map(left) else WithHoodLamps(SPEEDOMETER_UNITS, besideDial, left) { W220Speedometer(figures, Modifier) }
+                WithHoodLamps(SPEEDOMETER_UNITS, besideDial, Modifier.weight(1f).fillMaxHeight()) { W220Speedometer(figures, Modifier) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     if (!status.isRecording) Box(Modifier.padding(bottom = 10.dp)) { BackKey(onBack) }
                     error()
-                    val right = Modifier.weight(1f).fillMaxWidth()
-                    if (showsMap) compactDial(right) else W220Gauges(figures, right)
+                    W220Gauges(figures, Modifier.weight(1f).fillMaxWidth())
                     Box(Modifier.padding(top = 12.dp)) { keys() }
                 }
             }
@@ -771,6 +745,21 @@ private fun W220RecordingKeys(status: RecordingStatus, showsMap: Boolean, onTogg
         LampKey("Map", WheelIcons.Map, showsMap, { if (!showsMap) onToggleMap() }, key)
     }
 }
+
+/** The keys of each design on the sideways map. */
+@Composable
+private fun DrivingKeys(status: RecordingStatus, onShowDials: () -> Unit, onStop: () -> Unit) = when (ClusterStyle.design) {
+    ClusterDesign.W212 -> KeySpace { W212Keys(status, showsMap = true, onShowDials, onStart = {}, onStop) }
+    ClusterDesign.R50 -> KeySpace { R50Keys(status, showsMap = true, onShowDials, onStart = {}, onStop) }
+    ClusterDesign.ONE_UI_DARK -> KeySpace { OneUiKeys(status, showsMap = true, onShowDials, onStart = {}, onStop) }
+    ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> ModernFooter(status, showsMap = true, onShowDials, onStart = {}, onStop)
+    ClusterDesign.W220 -> KeySpace { W220RecordingKeys(status, showsMap = true, onShowDials, onStart = {}, onStop) }
+    ClusterDesign.W201, ClusterDesign.W204, ClusterDesign.W206 -> Footer(status, showMap = true, onShowDials, onStart = {}, onStop)
+}
+
+/** The space around keys that have none of their own. */
+@Composable
+private fun KeySpace(keys: @Composable () -> Unit) = Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { keys() }
 
 private fun tripDescription(tripKm: String, odometerKm: String?) =
     listOfNotNull("Trip $tripKm km", odometerKm?.let { "odometer $it km" }).joinToString(", ")

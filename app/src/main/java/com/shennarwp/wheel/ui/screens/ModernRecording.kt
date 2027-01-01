@@ -79,7 +79,7 @@ internal fun ModernRecordingPage(
         Column {
             if (status.isRecording) {
                 with(statusTellTales(status, hasGps)) {
-                    ModernLamps(listOf(recording, gps, start, lowBeam), raised = showsMap && !landscape)
+                    ModernLamps(listOf(recording, gps, start, lowBeam), raised = showsMap)
                 }
             } else {
                 BackKey(onBack)
@@ -93,25 +93,21 @@ internal fun ModernRecordingPage(
     Box(Modifier.fillMaxSize().pageBackground()) {
         if (landscape) {
             Row(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                if (showsMap) {
-                    LiveMap(status.liveTrack, Modifier.weight(1f).fillMaxHeight(), Modifier.padding(end = 16.dp, bottom = 40.dp))
-                } else {
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, top = 12.dp, bottom = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { dial(Modifier) }
-                }
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, top = 12.dp, bottom = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) { dial(Modifier) }
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = 12.dp)) {
                     Box(Modifier.padding(horizontal = 20.dp)) { header() }
                     Column(
-                        // The map or the dial keeps its place.
+                        // The dial keeps its place.
                         Modifier
                             .weight(1f)
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 20.dp, vertical = 8.dp),
                         Arrangement.Center,
                     ) {
-                        if (showsMap) MapFigures(speedKmh, distance, elapsed, limitKmh) else DialFigures(status, setup, hasGps, distance, elapsed)
+                        DialFigures(status, setup, hasGps, distance, elapsed)
                     }
                     footer()
                 }
@@ -200,7 +196,7 @@ private fun MapFigures(speedKmh: Double, distance: Double, elapsed: Long, limitK
 }
 
 @Composable
-private fun ModernFooter(status: RecordingStatus, showsMap: Boolean, onToggleMap: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
+internal fun ModernFooter(status: RecordingStatus, showsMap: Boolean, onToggleMap: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
     Row(
         Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp).fillMaxWidth(),
         Arrangement.spacedBy(12.dp),
@@ -210,7 +206,7 @@ private fun ModernFooter(status: RecordingStatus, showsMap: Boolean, onToggleMap
             return@Row
         }
         LabelKey(
-            if (hasNarrowColumns() || LocalConfiguration.current.screenWidthDp < 350) { if (showsMap) "Dials" else "Map" } else if (showsMap) "Show dials" else "Show map",
+            if (hasNarrowColumns() || LocalConfiguration.current.screenWidthDp < 350 || (showsMap && isLandscape())) { if (showsMap) "Dials" else "Map" } else if (showsMap) "Show dials" else "Show map",
             onToggleMap,
             Modifier.weight(1f),
             if (showsMap) WheelIcons.Dial else WheelIcons.Map,

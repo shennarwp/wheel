@@ -125,6 +125,7 @@ import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.LocalMapSpace
 import com.shennarwp.wheel.ui.components.MapCamera
+import com.shennarwp.wheel.ui.components.MapDrive
 import com.shennarwp.wheel.ui.components.MapSpace
 import com.shennarwp.wheel.ui.components.MapSpeedometer
 import com.shennarwp.wheel.ui.components.MapWeather
@@ -859,7 +860,7 @@ private fun ReplayingDial(stats: TripStats, replayKmh: () -> Double?, modifier: 
 @Composable
 private fun ReplayingSpeedometer(frame: () -> ReplayFrame?, startUtcMs: Long, thresholdsKmh: List<Double>, isFull: Boolean, modifier: Modifier) {
     val now = frame()
-    if (isFull) FullMapSpeedometer(now, startUtcMs, thresholdsKmh, modifier) else MapSpeedometer(now?.speedKmh ?: 0.0, now?.meters ?: 0.0, modifier)
+    if (isFull) FullMapSpeedometer(MapDrive(now, startUtcMs), thresholdsKmh, modifier) else MapSpeedometer(now?.speedKmh ?: 0.0, now?.meters ?: 0.0, modifier)
 }
 
 /** The view of a camera behind the marker. A fast replay looks further ahead and from higher up, and turns more slowly. */
@@ -884,15 +885,18 @@ private fun ReplaySpeed(speedKmh: () -> Double?, rate: Int) =
 
 /** How large the whole speedometer of the recording page can be on an expanded map. Null where only the small one fits. */
 @Composable
-private fun fullSpeedometerSize(): Dp? {
+private fun fullSpeedometerSize(): Dp? = fullSpeedometerSize(above = 84.dp, beside = 400.dp)
+
+/** The same with room for what is [above] the dial and [beside] it, next to the keys of the map. */
+@Composable
+internal fun fullSpeedometerSize(above: Dp, beside: Dp): Dp? {
     if (isLargeScreen()) return FullSpeedometer
     if (!isLandscape()) return null
     val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.toSize().toDpSize() }
     val bars = WindowInsets.safeDrawing.asPaddingValues()
-    // The title is above the dial, and the keys and the controls are beside it.
-    val height = window.height - bars.calculateTopPadding() - bars.calculateBottomPadding() - 84.dp
+    val height = window.height - bars.calculateTopPadding() - bars.calculateBottomPadding() - above
     val sides = bars.calculateLeftPadding(LayoutDirection.Ltr) + bars.calculateRightPadding(LayoutDirection.Ltr)
-    val width = window.width - sides - 108.dp - 400.dp
+    val width = window.width - sides - 108.dp - beside
     return minOf(height, width, FullSpeedometer).takeIf { it >= 220.dp }
 }
 
@@ -1083,13 +1087,13 @@ internal fun SidewaysMap(
 /** What a route leaves free around itself on a map, for its labels. */
 private val RouteMargin = 110.dp
 
-private val SmallSpeedometer = 112.dp
+internal val SmallSpeedometer = 112.dp
 
 private val ControlsWidth = 720.dp
 
 /** A panel over a map, which gets no touches from it. */
 @Composable
-private fun Modifier.mapPanel(): Modifier {
+internal fun Modifier.mapPanel(): Modifier {
     if (ClusterStyle.isOneUi) return floating().pointerInput(Unit) {}
     val shape = RoundedCornerShape(if (ClusterStyle.isModern) 24.dp else 16.dp)
     return clip(shape).pageBackground().border(1.dp, WheelColors.PanelBorder, shape).pointerInput(Unit) {}

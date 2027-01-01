@@ -277,6 +277,12 @@ private fun mapStyle(isNight: Boolean = false): String = when (ClusterStyle.desi
     ClusterDesign.ONE_UI_DARK -> BLACK_MAP_STYLE
 }
 
+/** The same with brighter roads, since the recording page is dimmed at night. Light maps stay clear enough. */
+private fun nightMapStyle(): String = if (ClusterStyle.isLight) mapStyle() else mapStyle(isNight = true).removeSuffix("\n]") + """,
+{"featureType":"road","elementType":"geometry","stylers":[{"lightness":25}]},
+{"elementType":"labels.text.fill","stylers":[{"lightness":25}]}
+]"""
+
 /** The map for a picture, which cannot be zoomed: with the names of towns and clearer roads. */
 internal fun detailedMapStyle(): String {
     val lightness = if (ClusterStyle.isLight || ClusterStyle.isW212) -15 else 15
@@ -318,7 +324,7 @@ private fun DarkMap(
     onLoaded: (() -> Unit)? = null,
     content: @Composable @GoogleMapComposable () -> Unit,
 ) {
-    val style = mapStyle(isNight = LocalBacklight.current > 0.5f)
+    val style = if (LocalBacklight.current > 0.5f) nightMapStyle() else mapStyle()
     val background = WheelColors.Tile.toArgb()
     val properties = remember(style) { MapProperties(mapStyleOptions = MapStyleOptions(style)) }
     GoogleMap(
@@ -1460,13 +1466,15 @@ fun LiveMap(
         following = true
     }
 
+    val onTap = LocalMapSpace.current?.onTap
+
     val map = @Composable { mapModifier: Modifier ->
         DarkMap(camera, mapModifier.freeHeight(mapHeight, padding).then(touches), padding) {
             LiveLines(if (isTilted) car.passed else track, width = 16f)
             if (isTilted) NewestLine(car, width = 16f)
-            StartMarker(first)
+            StartMarker(first, onTap)
             // Only the marker is drawn again for each step of the car.
-            if (isTilted) CarMarker({ car.position }) { chase.heading.takeIf { chase.isOn } ?: car.heading } else CarMarker({ position }) { track.bearingDegrees ?: 0f }
+            if (isTilted) CarMarker({ car.position }, onTap) { chase.heading.takeIf { chase.isOn } ?: car.heading } else CarMarker({ position }, onTap) { track.bearingDegrees ?: 0f }
         }
     }
     if (bar != null) {
@@ -1548,13 +1556,14 @@ private fun NewestLine(car: LiveCar, width: Float) {
 
 @Composable
 @GoogleMapComposable
-private fun CarMarker(position: () -> LatLng, heading: () -> Float) {
+private fun CarMarker(position: () -> LatLng, onClick: (() -> Unit)?, heading: () -> Float) {
     MarkerComposable(
         state = rememberUpdatedMarkerState(position()),
         anchor = Offset(0.5f, 0.5f),
         rotation = heading(),
         flat = true,
         title = "Your position",
+        onClick = markerClick(onClick),
         zIndex = 1f,
     ) {
         PositionArrow()

@@ -41,7 +41,6 @@ import com.shennarwp.wheel.ui.components.OneUiLamps
 import com.shennarwp.wheel.ui.components.OneUiSpeedometer
 import com.shennarwp.wheel.ui.components.bottomDivider
 import com.shennarwp.wheel.ui.components.isLandscape
-import com.shennarwp.wheel.ui.components.keysBesideSheet
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.components.wideCard
 import com.shennarwp.wheel.ui.formatDistance
@@ -69,11 +68,11 @@ internal fun OneUiRecordingPage(
     onBack: () -> Unit,
 ) {
     val lamps = statusTellTales(status, hasGps)
-    val keys = @Composable { RecordingKeys(status, showsMap, onToggleMap, onStart, onStop) }
+    val keys = @Composable { OneUiKeys(status, showsMap, onToggleMap, onStart, onStop) }
     if (showsMap) {
         MapWithSheet(
             corner = { ModernLamps(with(lamps) { listOf(recording, gps, start, lowBeam) }, Arrangement.spacedBy(10.dp), raised = true) },
-            map = { LiveMap(status.liveTrack, it, Modifier.padding(end = keysBesideSheet(), bottom = 16.dp)) },
+            map = { LiveMap(status.liveTrack, it, Modifier.padding(end = 16.dp, bottom = 16.dp)) },
         ) {
             Column(Modifier.padding(18.dp), Arrangement.spacedBy(16.dp)) {
                 message?.let { Caption(it, color = WheelColors.RedInk) }
@@ -160,7 +159,7 @@ internal fun OneUiRecordingPage(
 }
 
 @Composable
-private fun RecordingKeys(status: RecordingStatus, showsMap: Boolean, onToggleMap: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
+internal fun OneUiKeys(status: RecordingStatus, showsMap: Boolean, onToggleMap: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
         if (!status.isRecording) {
             LabelKey("Start trip", onStart, Modifier.weight(1f), WheelIcons.Play, KeyTone.Primary)

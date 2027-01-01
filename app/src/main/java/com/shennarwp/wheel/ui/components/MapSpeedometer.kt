@@ -17,32 +17,48 @@ import com.shennarwp.wheel.ui.formatTime
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 
-/** The whole speedometer of the recording page on a map, with the figures of a replay that is at [frame]. */
+/** What the whole speedometer on a map shows, of a recording or of a replay. */
+internal class MapDrive(
+    val speedKmh: Double,
+    val meters: Double,
+    val seconds: Long,
+    val accuracyMeters: Double?,
+    val startUtcMs: Long,
+    val limitKmh: Int? = null,
+    val odometerKm: Double? = null,
+    val tankLeft: Double? = null,
+    val state: String = "Replay",
+    val isReplay: Boolean = true,
+    /** Only the R50 has lamps on its speedometer. */
+    val lamps: R50Lamps? = null,
+) {
+    /** A replay that is at [frame]. */
+    constructor(frame: ReplayFrame?, startUtcMs: Long) :
+        this(frame?.speedKmh ?: 0.0, frame?.meters ?: 0.0, frame?.realSeconds?.toLong() ?: 0L, frame?.accuracyMeters, startUtcMs)
+}
+
+/** The whole speedometer of the recording page on a map. */
 @Composable
-internal fun FullMapSpeedometer(frame: ReplayFrame?, startUtcMs: Long, thresholdsKmh: List<Double>, modifier: Modifier = Modifier) {
-    val speedKmh = frame?.speedKmh ?: 0.0
-    val meters = frame?.meters ?: 0.0
-    val seconds = frame?.realSeconds?.toLong() ?: 0L
-    val accuracy = frame?.accuracyMeters
+internal fun FullMapSpeedometer(drive: MapDrive, thresholdsKmh: List<Double>, modifier: Modifier = Modifier) = with(drive) {
     val elapsed = formatDuration(seconds.toDouble())
     // The open dials have no face of their own.
     val disc = modifier.background(WheelColors.Background, CircleShape).border(1.dp, WheelColors.PanelBorder, CircleShape).padding(14.dp)
     when (ClusterStyle.design) {
-        ClusterDesign.W201, ClusterDesign.W204 -> Speedometer(speedKmh, meters, odometerKm = null, thresholdsKmh, modifier)
-        ClusterDesign.W206 -> W206SpeedDial(speedKmh, accuracy, thresholdsKmh, limitKmh = null, modifier, showsSpeed = true)
+        ClusterDesign.W201, ClusterDesign.W204 -> Speedometer(speedKmh, meters, odometerKm, thresholdsKmh, modifier, limitKmh = limitKmh)
+        ClusterDesign.W206 -> W206SpeedDial(speedKmh, accuracyMeters, thresholdsKmh, limitKmh, modifier, showsSpeed = true)
         ClusterDesign.W220 -> {
-            val figures = DriveFigures(speedKmh, meters, null, thresholdsKmh, null, accuracy, seconds, elapsed, note = null)
+            val figures = DriveFigures(speedKmh, meters, odometerKm, thresholdsKmh, limitKmh, accuracyMeters, seconds, elapsed, note = null)
             W220Speedometer(figures, modifier, isRounded = true)
         }
-        ClusterDesign.W212 -> W212Speedometer(speedKmh, W212Drive(meters, elapsed, "Replay", isRecording = false), limitKmh = null, modifier)
+        ClusterDesign.W212 -> W212Speedometer(speedKmh, W212Drive(meters, elapsed, state, isRecording = !isReplay), limitKmh, modifier)
         ClusterDesign.R50 -> {
             // The time of day at this moment of the trip.
             var showsClock by rememberSaveable { mutableStateOf(false) }
             val clock = if (showsClock) formatTime(startUtcMs + seconds * 1_000) else null
-            R50Speedometer(speedKmh, R50Drive(seconds, meters, accuracy, tankLeft = null), lamps = null, clock, { showsClock = !showsClock }, modifier)
+            R50Speedometer(speedKmh, R50Drive(seconds, meters, accuracyMeters, tankLeft), lamps, clock, { showsClock = !showsClock }, modifier)
         }
-        ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> ModernSpeedometer(speedKmh, thresholdsKmh, limitKmh = null, disc)
-        ClusterDesign.ONE_UI_DARK -> OneUiSpeedometer(speedKmh, limitKmh = null, accuracy, seconds, disc, isReplay = true)
+        ClusterDesign.LIGHT_BLUE, ClusterDesign.DARK_GREEN -> ModernSpeedometer(speedKmh, thresholdsKmh, limitKmh, disc)
+        ClusterDesign.ONE_UI_DARK -> OneUiSpeedometer(speedKmh, limitKmh, accuracyMeters, seconds, disc, isReplay)
     }
 }
 
