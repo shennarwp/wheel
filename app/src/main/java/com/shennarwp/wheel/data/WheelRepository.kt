@@ -378,6 +378,9 @@ class WheelRepository(
         listTripSummaries().firstNotNullOfOrNull { loadRoutePreview(it.id).lastOrNull()?.points?.lastOrNull()?.geoPoint }
     }
 
+    /** When a trip really ended, or null without a route. Its duration lacks the gaps. */
+    suspend fun tripEndUtcMs(id: String): Long? = loadRoutePreview(id).lastOrNull()?.points?.lastOrNull()?.timestampMs
+
     /** Where the car is, going by the end of the latest trip. */
     suspend fun parkedCar(): ParkedCar? = withContext(Dispatchers.IO) {
         val trip = listTripSummaries().firstOrNull() ?: return@withContext null

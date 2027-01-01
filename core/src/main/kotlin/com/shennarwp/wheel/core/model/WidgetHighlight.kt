@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 /** What the overview widget shows between the month and the parked car. */
 @Serializable
 enum class WidgetHighlight {
-    /** A new record, the trip of today, or else something different every day. */
+    /** A new record, a trip that has just ended, or else another figure every hour. */
     DEFAULT,
     LAST_TRIP,
     LONGEST_TRIP,

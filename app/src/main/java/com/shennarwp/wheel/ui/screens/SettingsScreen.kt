@@ -282,7 +282,7 @@ internal fun SettingsContent(
                 }
             }
             Caption(
-                if (settings.widgetHighlight == WidgetHighlight.DEFAULT) "New records first, then the trip of today, or else a different figure every day" else "While there is nothing to show for it, the widget shows the default",
+                if (settings.widgetHighlight == WidgetHighlight.DEFAULT) "New records and the latest trip first, then another figure about every hour" else "While there is nothing to show for it, the widget shows the default",
                 Modifier.padding(top = 8.dp),
             )
 

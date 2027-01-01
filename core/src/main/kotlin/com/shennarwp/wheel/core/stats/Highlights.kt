@@ -45,13 +45,22 @@ sealed interface Highlight {
     data class OnThisDay(val trip: Trip, val years: Int) : Highlight
 }
 
-/** Finds highlights in all [trips] as of [today]. The fuel is that of one [vehicle]. */
+/** The latest trip that had started by [nowUtcMs]. An import or a wrong clock can bring trips with a date in the future. */
+fun List<Trip>.latestStarted(nowUtcMs: Long): Trip? = filter { it.startUtcMs <= nowUtcMs }.maxByOrNull { it.startUtcMs }
+
+/**
+ * Finds highlights in all [trips] as of [today] and [nowUtcMs]. The fuel is that of one [vehicle]. The default goes on to the next one
+ * with every [turn]. The [latestStarted] trip ended at [lastEndUtcMs], if that is known.
+ */
 class Highlights(
     private val trips: List<Trip>,
     private val newRoadMeters: Map<String, Double>,
     private val vehicle: Vehicle?,
     private val fuelings: List<Fueling>,
     private val today: LocalDate,
+    private val nowUtcMs: Long,
+    private val turn: Int,
+    private val lastEndUtcMs: Long? = null,
 ) {
     private val records by lazy { TripRecords.of(trips) }
     private val thisMonth = trips.filter { YearMonth.from(it.localDate) == YearMonth.from(today) }
@@ -60,10 +69,39 @@ class Highlights(
     /** The [wanted] one, or the default if there is nothing to show for it. Null only without trips and fuel. */
     fun find(wanted: WidgetHighlight): Highlight? = of(wanted) ?: default()
 
+    /** A record of today and a trip that has just ended stay for a while. Later, they take turns with the other figures. */
     private fun default(): Highlight? {
-        val last = of(WidgetHighlight.LAST_TRIP)
-        return news() ?: last.takeIf { (it as? Highlight.OfTrip)?.trip?.localDate == today } ?: ofTheDay() ?: last
+        val allNews = news()
+        allNews.firstOrNull(::isOfToday)?.let { return it }
+        val news = allNews.firstOrNull()
+        val last = trips.latestStarted(nowUtcMs)?.let { Highlight.OfTrip(WidgetHighlight.LAST_TRIP, it) }
+        if (last != null && nowUtcMs - endUtcMs(last.trip) < JUST_ENDED_MS) return last
+        val figures = listOfNotNull(news, last?.takeIf { it.trip.localDate == today }) + CHANGING.mapNotNull(::of)
+        val records = if (trips.size > Milestones.TRIPS_BEFORE_LONGEST) (RECORDS - setOfNotNull(news?.let(::recordOf))).mapNotNull(::of) else emptyList()
+        val count = figures.size + if (records.isEmpty()) 0 else 1
+        if (count == 0) return last ?: of(WidgetHighlight.LAST_TRIP)
+        // One of the records comes after the other figures, and the next one in the next round.
+        return figures.getOrNull(turn.mod(count)) ?: records[turn.floorDiv(count).mod(records.size)]
     }
+
+    /** A week can be the longest for days, so that one never stays. */
+    private fun isOfToday(news: Highlight): Boolean = when (news) {
+        is Highlight.News -> news.milestone.trip.localDate == today
+        is Highlight.OfTrip -> news.trip.localDate == today
+        is Highlight.OfPeriod -> news.kind == WidgetHighlight.LONGEST_DAY && news.period.from == today
+        else -> false
+    }
+
+    /** The record that [news] is about, which would otherwise be shown twice in a row. */
+    private fun recordOf(news: Highlight): WidgetHighlight? = when (news) {
+        is Highlight.News -> WidgetHighlight.LONGEST_TRIP.takeIf { news.milestone is Milestone.LongestTrip }
+        is Highlight.OfTrip -> news.kind
+        is Highlight.OfPeriod -> news.kind
+        else -> null
+    }
+
+    /** The duration of a trip lacks the time of gaps in its route. */
+    private fun endUtcMs(trip: Trip) = maxOf(lastEndUtcMs ?: 0L, trip.startUtcMs + ((trip.stats?.durationSeconds ?: 0.0) * 1_000).toLong())
 
     /** Null if there is nothing useful to show. */
     private fun of(kind: WidgetHighlight): Highlight? = when (kind) {
@@ -94,33 +132,19 @@ class Highlights(
 
     private fun ofTrip(kind: WidgetHighlight, trip: Trip?) = trip?.let { Highlight.OfTrip(kind, it) }
 
-    /** A milestone or a record of the last days. With few trips, almost every one of them would be a record. */
-    private fun news(): Highlight? {
-        fun isRecent(trip: Trip) = trip.localDate > today.minusDays(NEWS_DAYS)
-        Milestones.of(trips).firstOrNull { isRecent(it.trip) }?.let { return Highlight.News(it) }
-        if (trips.size <= Milestones.TRIPS_BEFORE_LONGEST) return null
+    /** The milestones and records of the last days. With few trips, almost every one of them would be a record. */
+    private fun news(): List<Highlight> {
+        fun isRecent(trip: Trip) = trip.localDate > today.minusDays(NEWS_DAYS) && trip.localDate <= today
+        val milestones = Milestones.of(trips).filter { isRecent(it.trip) }.map { Highlight.News(it) }
+        if (trips.size <= Milestones.TRIPS_BEFORE_LONGEST) return milestones
         val hasWeather = trips.count { it.weather != null } > Milestones.TRIPS_BEFORE_LONGEST
-        return RECORDS.filter { hasWeather || it !in WEATHER }.firstNotNullOfOrNull { kind ->
+        return milestones + RECORDS.filter { hasWeather || it !in WEATHER }.mapNotNull { kind ->
             when (val record = of(kind)) {
                 is Highlight.OfTrip -> if (isRecent(record.trip)) record.copy(isNew = true) else null
                 is Highlight.OfPeriod -> if (record.period.trips.any(::isRecent)) record.copy(isNew = true) else null
                 else -> null
             }
         }
-    }
-
-    /** A different one every day. If there is nothing for it, the next one takes its place. */
-    private fun ofTheDay(): Highlight? {
-        val day = today.toEpochDay().toInt()
-        val kinds = DAILY.indices.map { DAILY[(day + it) % DAILY.size] }
-        return kinds.firstNotNullOfOrNull { kind -> if (kind == null) recordOfTheDay(day) else of(kind) }
-    }
-
-    private fun recordOfTheDay(day: Int): Highlight? {
-        if (trips.size <= Milestones.TRIPS_BEFORE_LONGEST) return null
-        val found = RECORDS.mapNotNull(::of)
-        // Goes on by one with each round, and by one if it takes the place of the day before.
-        return if (found.isEmpty()) null else found[(day / DAILY.size + day % DAILY.size) % found.size]
     }
 
     private fun monthComparison(): Highlight? {
@@ -174,6 +198,9 @@ class Highlights(
     private companion object {
         const val NEWS_DAYS = 3L
 
+        /** So long after its end, a trip is still shown. */
+        const val JUST_ENDED_MS = 2 * 60 * 60 * 1000L
+
         /** Less than this would be shown as 0 km. */
         const val LEAST_METERS = 1_000.0
 
@@ -186,7 +213,6 @@ class Highlights(
             WidgetHighlight.MOST_COUNTRIES,
         ) + WEATHER
 
-        /** One after the other. Null stands for one of the [RECORDS]. */
-        val DAILY = listOf(WidgetHighlight.MONTH_COMPARISON, WidgetHighlight.NEXT_MILESTONE, WidgetHighlight.NEW_ROADS, WidgetHighlight.ON_THIS_DAY, null)
+        val CHANGING = listOf(WidgetHighlight.MONTH_COMPARISON, WidgetHighlight.NEXT_MILESTONE, WidgetHighlight.NEW_ROADS, WidgetHighlight.ON_THIS_DAY)
     }
 }

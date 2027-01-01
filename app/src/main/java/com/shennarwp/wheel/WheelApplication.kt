@@ -111,6 +111,7 @@ class WheelApplication : Application() {
         appScope.launch { repository.dataVersion.drop(1).collect { DeviceSync.saveSoon(this@WheelApplication) } }
         appScope.launch { WidgetLight.keepUpdated(this@WheelApplication, repository) }
         appScope.launch { WheelWidget.keepUpdated(this@WheelApplication) }
+        OverviewWidget.changeWithUnlocking(this)
         appScope.launch { OverviewWidget.keepUpdated(this@WheelApplication, repository) }
         appScope.launch {
             RecordingController.status.map { it.isRecording || it.isFinalizing }.distinctUntilChanged().drop(1).collect { updateIcon() }

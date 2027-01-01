@@ -29,16 +29,22 @@ class HighlightsTest {
     /** Far back, and the first of them is the longest. */
     private val old = List(20) { trip(LocalDate.of(2024, 5, 1).plusDays(it * 9L), km = 200.0 - it) }
 
-    private fun find(wanted: WidgetHighlight, trips: List<Trip>, newRoads: Map<String, Double> = emptyMap(), fuelings: List<Fueling> = emptyList(), on: LocalDate = today) =
-        Highlights(trips, newRoads, car, fuelings, on).find(wanted)
+    private fun find(wanted: WidgetHighlight, trips: List<Trip>, newRoads: Map<String, Double> = emptyMap(), fuelings: List<Fueling> = emptyList(), on: LocalDate = today, hour: Int = 13, turn: Int = 0, lastEnd: Long? = null) =
+        Highlights(trips, newRoads, car, fuelings, on, on.atTime(hour, 0).toInstant(ZoneOffset.UTC).toEpochMilli(), turn, lastEnd).find(wanted)
+
+    private fun turns(trips: List<Trip>, on: LocalDate = today, hour: Int = 20) = List(40) { find(WidgetHighlight.DEFAULT, trips, on = on, hour = hour, turn = it) }
 
     @Test
-    fun aRecordIsShownForThreeDays() {
-        val record = trip(today.minusDays(2), km = 612.0)
-        val trips = old + record + trip(today)
-        val news = assertIs<Highlight.News>(find(WidgetHighlight.DEFAULT, trips))
-        assertEquals(Milestone.LongestTrip(record, 612_000.0), news.milestone)
-        assertTrue(find(WidgetHighlight.DEFAULT, trips, on = today.plusDays(1)) !is Highlight.News)
+    fun aRecordStaysForADayAndThenTakesTurnsForTwo() {
+        val record = trip(today, km = 612.0)
+        val news = Highlight.News(Milestone.LongestTrip(record, 612_000.0))
+        assertEquals(setOf<Highlight?>(news), turns(old + record).toSet())
+        listOf(1L, 2L).forEach { days ->
+            val later = turns(old + record, on = today.plusDays(days))
+            assertTrue(news in later)
+            assertTrue(later.toSet().size > 3)
+        }
+        assertTrue(news !in turns(old + record, on = today.plusDays(3)))
     }
 
     @Test
@@ -50,23 +56,76 @@ class HighlightsTest {
     }
 
     @Test
-    fun theTripOfTodayComesBeforeOtherFigures() {
+    fun aTripStaysForTwoHoursAndThenTakesTurnsUntilMidnight() {
         val last = trip(today)
-        assertEquals(Highlight.OfTrip(WidgetHighlight.LAST_TRIP, last), find(WidgetHighlight.DEFAULT, old + last))
+        val shown = Highlight.OfTrip(WidgetHighlight.LAST_TRIP, last)
+        assertEquals(setOf<Highlight?>(shown), turns(old + last, hour = 14).toSet())
+        val later = turns(old + last, hour = 15)
+        assertTrue(shown in later)
+        assertTrue(later.toSet().size > 3)
+        assertTrue(shown !in turns(old + last, on = today.plusDays(1)))
     }
 
     @Test
-    fun theDefaultChangesEveryDay() {
-        val days = List(40) { find(WidgetHighlight.DEFAULT, old, on = today.plusDays(it.toLong())) }
-        days.zipWithNext { one, next -> if (one !is Highlight.NextDistance && one !is Highlight.NextTripCount) assertNotEquals(one, next) }
-        assertTrue(days.filterIsInstance<Highlight.OfTrip>().map { it.kind }.distinct().size + days.filterIsInstance<Highlight.OfPeriod>().map { it.kind }.distinct().size >= 3)
+    fun aLongestWeekTakesTurnsFromTheStart() {
+        // Three trips from Wednesday to Friday, none of which is a record of its own.
+        val week = List(3) { trip(LocalDate.of(2026, 3, 25).plusDays(it.toLong()), km = 150.0) }
+        val shown = turns(old + week, on = LocalDate.of(2026, 3, 27))
+        assertTrue(shown.any { it is Highlight.OfPeriod && it.kind == WidgetHighlight.LONGEST_WEEK && it.isNew })
+        assertTrue(shown.toSet().size > 3)
+    }
+
+    @Test
+    fun aRecordOfTodayStaysDespiteOtherNews() {
+        // The trip of yesterday passes the first 10,000 km.
+        val milestone = trip(today.minusDays(1), km = 10_000.0 - old.sumOf { it.stats!!.distanceMeters } / 1_000)
+        val day = List(70) { trip(today, km = 100.0, id = "part$it") }
+        val shown = turns(old + milestone + day).toSet()
+        assertEquals(WidgetHighlight.LONGEST_DAY, assertIs<Highlight.OfPeriod>(shown.single()).kind)
+    }
+
+    @Test
+    fun aNewRecordIsNotShownTwiceInARow() {
+        val shown = turns(old + trip(today.minusDays(1), km = 612.0))
+        fun tripOf(highlight: Highlight?) = when (highlight) {
+            is Highlight.News -> highlight.milestone.trip
+            is Highlight.OfTrip -> highlight.trip
+            else -> null
+        }
+        shown.zipWithNext { one, next -> assertTrue(tripOf(one) == null || tripOf(one) != tripOf(next)) }
+    }
+
+    @Test
+    fun aTripInTheFutureDoesNotStay() {
+        val future = trip(today.plusYears(1), km = 900.0)
+        assertTrue(turns(old + future).toSet().size > 3)
+        assertTrue(turns(old + future).none { it is Highlight.News })
+        val last = trip(today)
+        assertEquals(Highlight.OfTrip(WidgetHighlight.LAST_TRIP, last), find(WidgetHighlight.DEFAULT, old + future + last))
+    }
+
+    @Test
+    fun aTripWithAGapStaysForTwoHoursAfterItsEnd() {
+        val last = trip(today)
+        val end = last.startUtcMs + 5 * 60 * 60 * 1_000
+        fun shown(hour: Int) = List(10) { find(WidgetHighlight.DEFAULT, old + last, hour = hour, turn = it, lastEnd = end) }.toSet()
+        assertEquals(setOf<Highlight?>(Highlight.OfTrip(WidgetHighlight.LAST_TRIP, last)), shown(18))
+        assertTrue(shown(19).size > 3)
+    }
+
+    @Test
+    fun everyTurnShowsAnotherFigure() {
+        val shown = turns(old)
+        shown.zipWithNext { one, next -> assertNotEquals(one, next) }
+        // All records have their turn: the longest trip, day and week, and the next milestone between them.
+        assertEquals(4, shown.toSet().size)
     }
 
     @Test
     fun fewTripsShowTheLastOneOrTheNextMilestone() {
         assertNull(find(WidgetHighlight.DEFAULT, emptyList()))
         val trips = old.take(2)
-        List(10) { find(WidgetHighlight.DEFAULT, trips, on = today.plusDays(it.toLong())) }.forEach { assertIs<Highlight.NextDistance>(it) }
+        turns(trips).forEach { assertIs<Highlight.NextDistance>(it) }
     }
 
     @Test

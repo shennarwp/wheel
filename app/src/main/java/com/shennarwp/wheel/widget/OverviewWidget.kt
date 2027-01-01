@@ -1,7 +1,10 @@
 package com.shennarwp.wheel.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -11,6 +14,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -45,6 +50,7 @@ import com.shennarwp.wheel.core.model.GeoPoint
 import com.shennarwp.wheel.core.model.ReminderStatus
 import com.shennarwp.wheel.core.stats.Highlights
 import com.shennarwp.wheel.core.stats.MonthSummary
+import com.shennarwp.wheel.core.stats.latestStarted
 import com.shennarwp.wheel.data.DeviceSync
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.recording.RecordingController
@@ -108,7 +114,7 @@ internal data class Overview(
 /** Changes when a recording starts or ends and with every kilometre, but not with every GPS fix. */
 private data class Recorded(val sinceUtcMs: Long, val km: Int)
 
-private suspend fun loadOverview(repository: WheelRepository, design: ClusterDesign, isLit: Boolean, recorded: Recorded?): Overview {
+private suspend fun loadOverview(repository: WheelRepository, design: ClusterDesign, isLit: Boolean, recorded: Recorded?, turn: Int): Overview {
     val today = LocalDate.now()
     val trips = repository.listTripSummaries()
     val month = YearMonth.from(today)
@@ -119,8 +125,10 @@ private suspend fun loadOverview(repository: WheelRepository, design: ClusterDes
         Overview.Middle("Recording", listOf("Since ${formatTime(recorded.sinceUtcMs)}"), listOf("${recorded.km} km"), action = WheelActivity.ACTION_RECORDING)
     } else {
         val settings = repository.loadSettings()
+        val now = System.currentTimeMillis()
         val vehicle = listOf(settings.defaultVehicleId, trips.firstOrNull()?.vehicleId).firstNotNullOfOrNull { id -> vehicles.firstOrNull { it.id == id } } ?: vehicles.singleOrNull()
-        Highlights(trips, repository.newRoadMeters(), vehicle, vehicle?.let { repository.listFuelings(it.id) }.orEmpty(), today).find(settings.widgetHighlight)
+        val lastEnd = trips.latestStarted(now)?.let { repository.tripEndUtcMs(it.id) }
+        Highlights(trips, repository.newRoadMeters(), vehicle, vehicle?.let { repository.listFuelings(it.id) }.orEmpty(), today, now, turn, lastEnd).find(settings.widgetHighlight)
             ?.let { found -> overviewMiddle(found, today) { trip -> repository.loadRoutePreview(trip.id).map { segment -> segment.points.map { it.geoPoint } } } }
     }
     val parked = if (recorded != null) null else repository.parkedCar()
@@ -173,9 +181,13 @@ class OverviewWidget : GlanceAppWidget() {
     companion object {
         private const val TAG = "OverviewWidget"
         private const val SYNC_WORK = "widget-sync"
+        private const val HOUR_MS = 60 * 60 * 1000L
 
         private val overviews = MutableStateFlow<Overview?>(null)
         private val refreshes = MutableStateFlow(0)
+
+        private const val PREFERENCES = "overview-widget"
+        private const val UNLOCKS = "unlocks"
 
         /** Loads everything again. A viewer looks for new trips of the main phone too, which it otherwise does when the app opens. */
         internal fun refresh(context: Context) {
@@ -183,6 +195,23 @@ class OverviewWidget : GlanceAppWidget() {
             if (!DeviceSync.isViewer) return
             WorkManager.getInstance(context).enqueueUniqueWork(SYNC_WORK, ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<WidgetSyncWorker>().build())
         }
+
+        /** Goes on to the next figure when the phone is unlocked. Android tells this only to apps that are running, so otherwise the next hour does. */
+        fun changeWithUnlocking(context: Context) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    val preferences = preferences(context)
+                    preferences.edit { putInt(UNLOCKS, preferences.getInt(UNLOCKS, 0) + 1) }
+                    refreshes.update { it + 1 }
+                }
+            }
+            ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+
+        private fun preferences(context: Context) = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+
+        /** Counts hours and unlocks. The unlocks are kept, or the widget would go back to earlier figures after Android has closed the app. */
+        internal fun turn(context: Context, nowUtcMs: Long): Int = (nowUtcMs / HOUR_MS).toInt() + preferences(context).getInt(UNLOCKS, 0)
 
         /** Loads what the widgets show whenever it may have changed, as long as there are any. */
         suspend fun keepUpdated(context: Context, repository: WheelRepository) {
@@ -195,7 +224,7 @@ class OverviewWidget : GlanceAppWidget() {
                     delay(500)
                     try {
                         if (GlanceAppWidgetManager(context).getGlanceIds(OverviewWidget::class.java).isEmpty()) return@collectLatest
-                        overviews.value = loadOverview(repository, design, isLit, trip)
+                        overviews.value = loadOverview(repository, design, isLit, trip, turn(context, System.currentTimeMillis()))
                         OverviewWidget().updateAll(context)
                     } catch (error: CancellationException) {
                         throw error
