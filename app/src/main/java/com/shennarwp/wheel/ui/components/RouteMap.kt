@@ -103,17 +103,26 @@ private fun speedColor(range: Int, count: Int): Color {
 
 @Composable
 @GoogleMapComposable
-private fun SpeedLines(segments: List<TrackSegment>, speeds: RouteSpeeds, width: Float) {
+private fun SpeedLines(segments: List<TrackSegment>, speeds: RouteSpeeds, width: Float, highlightedRange: Int? = null) {
     // An outline, so that every colour stands out from every map.
     RouteLines(segments, width * 1.6f, Color(0xFF14181A))
+    val muted = WheelColors.Muted.copy(alpha = 0.45f).toArgb()
+    val rangeCount = speeds.thresholdsKmh.size + 1
     segments.zip(speeds.runs).forEach { (segment, runs) ->
         if (runs.isEmpty()) {
             RouteLines(listOf(segment), width, WheelColors.Muted)
         } else {
             Polyline(
                 points = remember(segment) { segment.points.map { LatLng(it.lat, it.lng) } },
-                spans = remember(runs) {
-                    runs.map { StyleSpan(speedColor(it.range, speeds.thresholdsKmh.size + 1).toArgb(), it.steps.toDouble()) }
+                spans = remember(runs, highlightedRange) {
+                    runs.map {
+                        val color = if (highlightedRange == null || it.range == highlightedRange) {
+                            speedColor(it.range, rangeCount).toArgb()
+                        } else {
+                            muted
+                        }
+                        StyleSpan(color, it.steps.toDouble())
+                    }
                 },
                 width = width,
                 jointType = JointType.ROUND,
@@ -171,6 +180,7 @@ internal fun RouteMap(
     speeds: RouteSpeeds? = null,
     showSpeeds: Boolean = false,
     onShowSpeeds: (Boolean) -> Unit = {},
+    highlightedSpeedRange: Int? = null,
     weather: List<MapWeather> = emptyList(),
     isPlaying: Boolean? = null,
     chaseView: (() -> ChaseView?)? = null,
@@ -263,8 +273,8 @@ internal fun RouteMap(
             if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
             if (!isDrawn) {
                 GrowingLines(segments) { drawn.floatValue }
-            } else if (showSpeeds && speeds != null) {
-                SpeedLines(segments, speeds, width = 12f)
+            } else if ((showSpeeds || highlightedSpeedRange != null) && speeds != null) {
+                SpeedLines(segments, speeds, width = 12f, highlightedRange = highlightedSpeedRange)
             } else {
                 RouteLines(kept ?: segments, width = 12f)
             }

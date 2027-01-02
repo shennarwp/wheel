@@ -421,6 +421,7 @@ internal fun TripDetailContent(
     val thresholds = stats.timeInSpeedBuckets.thresholdsKmh
     val speeds = remember(trip.segments, thresholds) { RouteSpeeds(trip.segments, thresholds).takeIf { it.isKnown } }
     var showSpeeds by rememberSaveable(trip.id) { mutableStateOf(false) }
+    var selectedSpeedBucket by rememberSaveable(trip.id) { mutableStateOf<Int?>(null) }
     val weather = remember(trip) {
         trip.weatherAlongRoute().map { (point, reading) ->
             val temperature = formatTemperature(reading.temperatureC)
@@ -446,6 +447,7 @@ internal fun TripDetailContent(
             speeds = speeds,
             showSpeeds = showSpeeds,
             onShowSpeeds = { showSpeeds = it },
+            highlightedSpeedRange = selectedSpeedBucket,
             weather = if (keysModifier == null) emptyList() else weather,
             isPlaying = playing,
             chaseView = if (keysModifier == null || totalReplaySeconds <= 0.0) null else ({ chaseView(timeline, replaySeconds, replayRate) }),
@@ -530,7 +532,12 @@ internal fun TripDetailContent(
                 momentChart { chart, onTouch -> TimeChart(elevationSeries, "Elevation over trip time", chart, unitName = "m", cursorX = { frame()?.realSeconds }, onTouch = onTouch) }
             }
             if (!ClusterStyle.isOneUi) Section("Time by speed, km/h", Modifier.padding(top = 16.dp), titleOnCard = true) {
-                SpeedBuckets(stats.timeInSpeedBuckets, Modifier.padding(top = 4.dp))
+                SpeedBuckets(
+                    stats.timeInSpeedBuckets,
+                    Modifier.padding(top = 4.dp),
+                    selectedBucket = selectedSpeedBucket,
+                    onSelectBucket = { selectedSpeedBucket = it },
+                )
             }
             stats.drive?.standingSeconds?.let { standing ->
                 Section("Moving and standing", Modifier.padding(top = 16.dp), titleOnCard = true) {

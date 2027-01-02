@@ -298,7 +298,12 @@ class RecordingService : Service() {
             active.triggerSource == TriggerSource.ANDROID_AUTO
         stationaryTicks = 0
         isPinned = true
-        RecordingController.onStarted(active.triggerSource, active.startUtcMs, active.vehicleId)
+        val discardUntil = if (sessionAutoStarted && discardWindowSeconds > 0) {
+            active.startUtcMs + discardWindowSeconds * 1_000L
+        } else {
+            null
+        }
+        RecordingController.onStarted(active.triggerSource, active.startUtcMs, active.vehicleId, discardUntil)
         RecordingController.onLiveSpeed(newEngine.liveSpeedKmh ?: 0.0)
         RecordingController.onLiveTrack(newEngine.liveTrack)
         startTicker()

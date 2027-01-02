@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -61,14 +64,17 @@ import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.LocalBacklight
 import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.LocalSharedWheelPanel
+import com.shennarwp.wheel.ui.components.MapSpeedometer
 import com.shennarwp.wheel.ui.components.ModernLamps
 import com.shennarwp.wheel.ui.components.PageSection
 import com.shennarwp.wheel.ui.components.PageTitle
 import com.shennarwp.wheel.ui.components.R50LampStrip
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.SelectorKeys
+import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.SwitchKey
 import com.shennarwp.wheel.ui.components.SwitchRow
 import com.shennarwp.wheel.ui.components.TellTale
@@ -78,6 +84,7 @@ import com.shennarwp.wheel.ui.components.ThresholdBar
 import com.shennarwp.wheel.ui.components.Thumbwheel
 import com.shennarwp.wheel.ui.components.WheelPage
 import com.shennarwp.wheel.ui.components.WheelSheet
+import com.shennarwp.wheel.ui.components.card
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.sharedPanel
 import com.shennarwp.wheel.ui.components.wideCard
@@ -221,25 +228,12 @@ internal fun SettingsContent(
         scrollsApart = true,
         second = {
             PageSection("Design", Modifier.padding(top = 8.dp, bottom = 10.dp))
+            DesignPreview(settings.design, Modifier.padding(bottom = 10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ClusterDesign.entries.map { it to it.label }.chunked(3).forEach {
                     SelectorKeys(it, settings.design, onDesign, Modifier.edgeToEdge().fillMaxWidth())
                 }
             }
-            Caption(
-                when (settings.design) {
-                    ClusterDesign.W201 -> "Classic dials with a rolling odometer"
-                    ClusterDesign.W204 -> "Silver rings and a display"
-                    ClusterDesign.W206 -> "Digital dials over a blue horizon"
-                    ClusterDesign.W212 -> "Deep silver dials and silver keys"
-                    ClusterDesign.W220 -> "Segment dials and wood"
-                    ClusterDesign.R50 -> "Silver dials and toggle switches"
-                    ClusterDesign.LIGHT_BLUE -> "Modern and bright, with blue accents"
-                    ClusterDesign.DARK_GREEN -> "Modern and dark, with green accents"
-                    ClusterDesign.ONE_UI_DARK -> "Black, like the apps on a Samsung phone"
-                },
-                Modifier.padding(top = 8.dp),
-            )
             Group(Modifier.padding(top = 10.dp)) {
                 SwitchRow(
                     title = "App icon follows design",
@@ -495,6 +489,43 @@ private fun missingSummary(incomplete: Int?, lookup: TripLookup?, withoutWeather
     val rest = if (missing.isEmpty()) listOf("All trips are complete.") else missing + "Checked once a day."
     return (found + rest).joinToString(" ")
 }
+
+@Composable
+private fun DesignPreview(design: ClusterDesign, modifier: Modifier = Modifier) {
+    var previewNight by rememberSaveable { mutableStateOf(false) }
+    Row(
+        modifier.fillMaxWidth().card().padding(14.dp),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically,
+    ) {
+        CompositionLocalProvider(LocalBacklight provides if (previewNight) 1f else 0f) {
+            MapSpeedometer(speedKmh = 84.0, tripMeters = 12_400.0, modifier = Modifier.size(116.dp))
+        }
+        Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+            Text(design.label, style = WheelType.BodyBold)
+            Caption(design.summary)
+            SmallKey(
+                if (previewNight) "Night" else "Day",
+                { previewNight = !previewNight },
+                Modifier.padding(top = 4.dp),
+                icon = if (previewNight) WheelIcons.Moon else WheelIcons.Sun,
+            )
+        }
+    }
+}
+
+private val ClusterDesign.summary: String
+    get() = when (this) {
+        ClusterDesign.W201 -> "Classic dials with a rolling odometer"
+        ClusterDesign.W204 -> "Silver rings and a display"
+        ClusterDesign.W206 -> "Digital dials over a blue horizon"
+        ClusterDesign.W212 -> "Deep silver dials and silver keys"
+        ClusterDesign.W220 -> "Segment dials and wood"
+        ClusterDesign.R50 -> "Silver dials and toggle switches"
+        ClusterDesign.LIGHT_BLUE -> "Modern and bright, with blue accents"
+        ClusterDesign.DARK_GREEN -> "Modern and dark, with green accents"
+        ClusterDesign.ONE_UI_DARK -> "Black, like the apps on a Samsung phone"
+    }
 
 private val ClusterDesign.label: String
     get() = when (this) {

@@ -17,6 +17,7 @@ data class RecordingStatus(
     val isRecording: Boolean = false,
     val isFinalizing: Boolean = false,
     val startedAtUtcMs: Long? = null,
+    val discardUntilUtcMs: Long? = null,
     val triggerSource: TriggerSource? = null,
     val vehicleId: String? = null,
     val lastFixAtUtcMs: Long? = null,
@@ -70,6 +71,20 @@ object RecordingController {
         }
     }
 
+    /** Throws away an auto-started trip while its discard window is still open. */
+    fun discard(context: Context) {
+        val current = _status.value
+        if (!current.isRecording || current.isFinalizing) return
+        val appContext = context.applicationContext
+        try {
+            appContext.startService(
+                Intent(appContext, RecordingService::class.java).setAction(RecordingService.ACTION_DISCARD),
+            )
+        } catch (error: IllegalStateException) {
+            Log.w(TAG, "Could not discard the recording", error)
+        }
+    }
+
     /** Gives the running trip to another vehicle. */
     fun assignVehicle(context: Context, vehicleId: String) {
         val current = _status.value
@@ -90,7 +105,7 @@ object RecordingController {
         _status.update { if (it.isRecording) it.copy(vehicleId = vehicleId) else it }
     }
 
-    internal fun onStarted(source: TriggerSource, startUtcMs: Long, vehicleId: String?) {
+    internal fun onStarted(source: TriggerSource, startUtcMs: Long, vehicleId: String?, discardUntilUtcMs: Long? = null) {
         _status.update { current ->
             if (current.isRecording && !current.isFinalizing) {
                 current
@@ -98,6 +113,7 @@ object RecordingController {
                 RecordingStatus(
                     isRecording = true,
                     startedAtUtcMs = startUtcMs,
+                    discardUntilUtcMs = discardUntilUtcMs,
                     triggerSource = source,
                     vehicleId = vehicleId,
                 )

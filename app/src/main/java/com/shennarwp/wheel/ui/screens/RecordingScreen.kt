@@ -98,6 +98,7 @@ import com.shennarwp.wheel.ui.components.LocalNeedleSweep
 import com.shennarwp.wheel.ui.components.MapBar
 import com.shennarwp.wheel.ui.components.MapField
 import com.shennarwp.wheel.ui.components.NEEDLE_SWEEP_MS
+import com.shennarwp.wheel.ui.components.NoticeBar
 import com.shennarwp.wheel.ui.components.SPEEDOMETER_UNITS
 import com.shennarwp.wheel.ui.components.SideAction
 import com.shennarwp.wheel.ui.components.SmallKeyText
@@ -350,6 +351,7 @@ fun RecordingScreen(
         },
         onStart = { requestStart(TriggerSource.MANUAL) },
         onStop = { RecordingController.stop(context) },
+        onDiscard = { RecordingController.discard(context) },
         onBack = onClosed,
         isNight = isDark && setup.nightDimming,
         isDark = isDark,
@@ -370,10 +372,22 @@ internal fun RecordingContent(
     isDark: Boolean = isNight,
     limitKmh: Int? = null,
     startsWithMap: Boolean = false,
+    onDiscard: () -> Unit = {},
 ) {
     val ownBacklight by animateFloatAsState(if (isNight) 1f else 0f, tween(800))
     // Where all pages have lit dials, this is the light of them all.
     val backlight = if (ClusterStyle.hasLitDials) LocalBacklight.current else ownBacklight
+    val canDiscard by produceState(false, status.isRecording, status.isFinalizing, status.discardUntilUtcMs) {
+        val until = status.discardUntilUtcMs
+        val remaining = if (status.isRecording && !status.isFinalizing && until != null) until - System.currentTimeMillis() else 0L
+        if (remaining <= 0L) {
+            value = false
+        } else {
+            value = true
+            delay(remaining)
+            value = false
+        }
+    }
     CompositionLocalProvider(
         LocalBacklight provides backlight,
         LocalIsDark provides isDark,
@@ -389,6 +403,15 @@ internal fun RecordingContent(
                 },
         ) {
             RecordingPage(status, setup, limitKmh, message, onStart, onStop, onBack, startsWithMap)
+            if (canDiscard) {
+                NoticeBar(
+                    "Started automatically",
+                    "Discard",
+                    WheelIcons.Trash,
+                    onDiscard,
+                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
         }
     }
 }

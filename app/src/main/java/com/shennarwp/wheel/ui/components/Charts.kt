@@ -1,6 +1,8 @@
 package com.shennarwp.wheel.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -10,8 +12,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -37,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -520,25 +526,46 @@ fun elevationChartSeries(
  * flat blocks, and the modern designs plain bars.
  */
 @Composable
-fun SpeedBuckets(histogram: SpeedBucketHistogram, modifier: Modifier = Modifier) {
+fun SpeedBuckets(
+    histogram: SpeedBucketHistogram,
+    modifier: Modifier = Modifier,
+    selectedBucket: Int? = null,
+    onSelectBucket: ((Int?) -> Unit)? = null,
+) {
     val max = histogram.seconds.maxOrNull() ?: 0.0
     val busiest = if (max > 0.0) histogram.seconds.indexOf(max) else -1
     Column(modifier) {
         histogram.seconds.forEachIndexed { index, seconds ->
+            val isSelected = selectedBucket == index
+            val isAccent = if (selectedBucket != null) isSelected else index == busiest
+            val rowModifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (ClusterStyle.isModern) 34.dp else if (ClusterStyle.isW220) 32.dp else 46.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .then(if (isSelected) Modifier.background(WheelColors.Accent.copy(alpha = 0.14f)) else Modifier)
+                .then(
+                    if (onSelectBucket != null && seconds > 0.0) {
+                        Modifier.clickable(role = Role.Button) { onSelectBucket(if (isSelected) null else index) }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 4.dp)
+                .semantics(mergeDescendants = true) {}
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = if (ClusterStyle.isModern) 34.dp else if (ClusterStyle.isW220) 32.dp else 46.dp).semantics(mergeDescendants = true) {},
+                modifier = rowModifier,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     bucketLabel(histogram.thresholdsKmh, index),
-                    style = WheelType.Row.onSurface(),
-                    color = mutedInk(),
+                    style = if (isSelected) WheelType.RowBold.onSurface() else WheelType.Row.onSurface(),
+                    color = if (isSelected) WheelColors.Accent else mutedInk(),
                     maxLines = 1,
                     modifier = Modifier.widthIn(min = if (ClusterStyle.isModern) 70.dp else 64.dp),
                 )
                 val fraction = if (max > 0.0) (seconds / max).toFloat() else 0f
-                LevelBar(fraction, Modifier.weight(1f), if (index == busiest) WheelColors.Accent else WheelColors.Ink)
+                LevelBar(fraction, Modifier.weight(1f), if (isAccent) WheelColors.Accent else WheelColors.Ink)
                 Text(
                     formatDuration(seconds),
                     style = WheelType.RowBold.onSurface(),

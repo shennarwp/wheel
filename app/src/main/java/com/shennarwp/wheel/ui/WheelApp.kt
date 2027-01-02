@@ -7,6 +7,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,12 +25,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -41,9 +47,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,6 +71,8 @@ import com.shennarwp.wheel.core.model.TriggerSource
 import com.shennarwp.wheel.data.DeviceSync
 import com.shennarwp.wheel.data.SyncRole
 import com.shennarwp.wheel.data.WheelRepository
+import com.shennarwp.wheel.recording.RecordingController
+import com.shennarwp.wheel.recording.RecordingStatus
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LocalBacklight
 import com.shennarwp.wheel.ui.components.LocalIsViewer
@@ -70,6 +81,7 @@ import com.shennarwp.wheel.ui.components.LocalTripHighlight
 import com.shennarwp.wheel.ui.components.NoticeBar
 import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.SilverKeys
+import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.TabKey
 import com.shennarwp.wheel.ui.components.TripHighlight
 import com.shennarwp.wheel.ui.components.chromeBar
@@ -110,10 +122,12 @@ import com.shennarwp.wheel.ui.screens.VehicleEditScreen
 import com.shennarwp.wheel.ui.screens.VehicleScreen
 import com.shennarwp.wheel.ui.screens.VehiclesScreen
 import com.shennarwp.wheel.ui.screens.YearReviewScreen
+import com.shennarwp.wheel.ui.screens.rememberElapsedSeconds
 import com.shennarwp.wheel.ui.screens.rememberIsNight
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
+import com.shennarwp.wheel.ui.theme.WheelType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -283,6 +297,8 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
     }
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val recordingStatus by RecordingController.status.collectAsStateWithLifecycle()
     var deletion by rememberSaveable { mutableStateOf<Long?>(null) }
     fun undoDeletion(change: Long) {
         deletion = null
@@ -313,7 +329,17 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                 contentWindowInsets = WindowInsets(0),
                 bottomBar = {
                     val hasTabs = showTabs && !hasRail
+                    val showsRecording = recordingStatus.isRecording && currentRoute != Routes.RECORD && !isViewer
+                    val barInsets = if (hasTabs || deletion != null) Modifier else Modifier.navigationBarsPadding()
                     Column {
+                        if (showsRecording) {
+                            RecordingBar(
+                                status = recordingStatus,
+                                onOpen = { navController.navigate(Routes.record()) { launchSingleTop = true } },
+                                onStop = { RecordingController.stop(context) },
+                                modifier = barInsets,
+                            )
+                        }
                         deletion?.let { change ->
                             DeletionNotice(
                                 change,
@@ -584,6 +610,43 @@ private fun DeletionNotice(change: Long, onUndo: () -> Unit, onTimeout: () -> Un
         onTimeout()
     }
     NoticeBar("Trip deleted", "Undo", WheelIcons.Undo, onUndo, modifier.padding(horizontal = 20.dp, vertical = if (isLandscape()) 3.dp else 8.dp))
+}
+
+/** Keeps live trip status and a Stop key within reach while browsing other pages. */
+@Composable
+private fun RecordingBar(
+    status: RecordingStatus,
+    onOpen: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val elapsed = rememberElapsedSeconds(status)
+    val shape = RoundedCornerShape(if (ClusterStyle.isModern) 28.dp else 18.dp)
+    val border = if (ClusterStyle.isModern) WheelColors.PanelBorder else WheelColors.WellBorder
+    val label = if (status.isFinalizing) {
+        "Saving trip…"
+    } else {
+        "Recording · ${formatDistance(status.liveTrack.meters)} · ${formatDuration(elapsed.toDouble())}"
+    }
+    Row(
+        modifier
+            .padding(horizontal = 20.dp, vertical = if (isLandscape()) 3.dp else 6.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (ClusterStyle.isOneUi) WheelColors.Well else WheelColors.Panel)
+            .border(1.dp, border, shape)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .padding(start = 16.dp, end = 10.dp)
+            .padding(vertical = if (isLandscape()) 2.dp else 8.dp),
+        Arrangement.spacedBy(10.dp),
+        Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).background(WheelColors.Accent, CircleShape))
+        Text(label, Modifier.weight(1f), style = WheelType.BodyBold, maxLines = 1)
+        if (!status.isFinalizing) {
+            SmallKey("Stop", onStop, icon = WheelIcons.Stop)
+        }
+    }
 }
 
 /** Whether the tabs are a row in the middle of the bottom. The keys of the W201, W204 and W212 designs and the switches of the R50 belong side by side, and a tablet has the height for it. */
