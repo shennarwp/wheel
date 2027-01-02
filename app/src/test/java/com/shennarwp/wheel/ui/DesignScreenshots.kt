@@ -18,12 +18,14 @@ import com.shennarwp.wheel.core.model.TrackPoint
 import com.shennarwp.wheel.core.model.TrackSegment
 import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
+import com.shennarwp.wheel.recording.RecordingStatus
 import com.shennarwp.wheel.ui.components.ChartPoint
 import com.shennarwp.wheel.ui.components.FullMapSpeedometer
 import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.MapDrive
 import com.shennarwp.wheel.ui.components.MapSpeedometer
+import com.shennarwp.wheel.ui.components.RecordingBar
 import com.shennarwp.wheel.ui.components.Section
 import com.shennarwp.wheel.ui.components.TimeChart
 import com.shennarwp.wheel.ui.components.TripRow
@@ -92,6 +94,11 @@ class DesignScreenshots(private val design: ClusterDesign) {
                 TimeChart(speeds, "Speed over trip time", fixedMinY = 0.0, average = 62.0, unitName = "km/h", cursorX = { 600.0 })
             }
         }
+    }
+
+    @Test
+    fun recordingBar() = compare("recording_bar") {
+        RecordingBar(RecordingStatus(isRecording = true), {}, {})
     }
 
     @OptIn(ExperimentalRoborazziApi::class)

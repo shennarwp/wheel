@@ -58,6 +58,9 @@ object ClusterStyle {
     /** Whether the dials of all pages are lit after sunset, and not only those of a recording. */
     val hasLitDials: Boolean get() = isR50 || isW212
 
+    /** Whether the speedometer itself clearly looks different at night. In the other designs, only the recording page gets dimmer. */
+    val hasNightDial: Boolean get() = isW201 || hasLitDials
+
     /** True for dark text on a light page. */
     val isLight: Boolean get() = design == ClusterDesign.LIGHT_BLUE
 }
