@@ -73,6 +73,8 @@ import com.shennarwp.wheel.data.SyncRole
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.recording.RecordingController
 import com.shennarwp.wheel.recording.RecordingStatus
+import com.shennarwp.wheel.ui.components.IconKey
+import com.shennarwp.wheel.ui.components.KeyTone
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LocalBacklight
 import com.shennarwp.wheel.ui.components.LocalIsViewer
@@ -81,7 +83,6 @@ import com.shennarwp.wheel.ui.components.LocalTripHighlight
 import com.shennarwp.wheel.ui.components.NoticeBar
 import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.SilverKeys
-import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.TabKey
 import com.shennarwp.wheel.ui.components.TripHighlight
 import com.shennarwp.wheel.ui.components.chromeBar
@@ -329,7 +330,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                 contentWindowInsets = WindowInsets(0),
                 bottomBar = {
                     val hasTabs = showTabs && !hasRail
-                    val showsRecording = recordingStatus.isRecording && currentRoute != Routes.RECORD && !isViewer
+                    val showsRecording = recordingStatus.isRecording && currentRoute != Routes.RECORD && currentRoute != Routes.DASHBOARD && !isViewer
                     val barInsets = if (hasTabs || deletion != null) Modifier else Modifier.navigationBarsPadding()
                     Column {
                         if (showsRecording) {
@@ -644,7 +645,14 @@ private fun RecordingBar(
         Box(Modifier.size(8.dp).background(WheelColors.Accent, CircleShape))
         Text(label, Modifier.weight(1f), style = WheelType.BodyBold, maxLines = 1)
         if (!status.isFinalizing) {
-            SmallKey("Stop", onStop, icon = WheelIcons.Stop)
+            IconKey(
+                WheelIcons.Stop,
+                "Stop trip",
+                onStop,
+                width = 60.dp,
+                height = 46.dp,
+                tone = KeyTone.Danger,
+            )
         }
     }
 }

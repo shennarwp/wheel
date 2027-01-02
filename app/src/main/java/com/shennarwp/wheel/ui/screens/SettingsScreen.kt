@@ -492,24 +492,27 @@ private fun missingSummary(incomplete: Int?, lookup: TripLookup?, withoutWeather
 
 @Composable
 private fun DesignPreview(design: ClusterDesign, modifier: Modifier = Modifier) {
+    val hasDayNight = !ClusterStyle.isModern || ClusterStyle.hasRaisedKeys
     var previewNight by rememberSaveable { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().card().padding(14.dp),
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically,
     ) {
-        CompositionLocalProvider(LocalBacklight provides if (previewNight) 1f else 0f) {
+        CompositionLocalProvider(LocalBacklight provides if (hasDayNight && previewNight) 1f else 0f) {
             MapSpeedometer(speedKmh = 84.0, tripMeters = 12_400.0, modifier = Modifier.size(116.dp))
         }
         Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
             Text(design.label, style = WheelType.BodyBold)
             Caption(design.summary)
-            SmallKey(
-                if (previewNight) "Night" else "Day",
-                { previewNight = !previewNight },
-                Modifier.padding(top = 4.dp),
-                icon = if (previewNight) WheelIcons.Moon else WheelIcons.Sun,
-            )
+            if (hasDayNight) {
+                SmallKey(
+                    if (previewNight) "Night" else "Day",
+                    { previewNight = !previewNight },
+                    Modifier.padding(top = 4.dp),
+                    icon = if (previewNight) WheelIcons.Moon else WheelIcons.Sun,
+                )
+            }
         }
     }
 }
