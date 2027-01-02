@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -120,21 +121,52 @@ internal fun routeLabels(start: LatLng?, startText: String, end: LatLng?, endTex
     }
 }
 
-/** What the ends of a route and the [weather] along it cover. */
+/** What the ends of a route cover. */
 @Composable
-internal fun takenByMarkers(start: LatLng, end: LatLng, weather: List<MapWeather>): List<MapLabel> {
-    val measurer = rememberTextMeasurer()
-    val style = mapTextStyle()
+internal fun takenByEnds(start: LatLng, end: LatLng): List<MapLabel> {
     val density = LocalDensity.current
     val hasPin = ClusterStyle.isModern && !ClusterStyle.isOneUi
-    return remember(start, end, weather, style, density, hasPin) {
+    return remember(start, end, density, hasPin) {
         with(density) {
             val dot = anchoredBox(Size(18.dp.toPx(), 18.dp.toPx()), Offset(0.5f, 0.5f))
             val pin = anchoredBox(Size(26.dp.toPx(), 34.dp.toPx()), Offset(0.5f, 1f))
-            listOf(MapLabel(start, listOf(dot)), MapLabel(end, listOf(if (hasPin) pin else dot))) + weather.mapIndexed { index, it ->
+            listOf(MapLabel(start, listOf(dot)), MapLabel(end, listOf(if (hasPin) pin else dot)))
+        }
+    }
+}
+
+/** Where weather can be: the [spot] at its point, and how far away from it. */
+internal data class WeatherPlace(val spot: LabelSpot, val distance: Dp) {
+    companion object {
+        private val spots = listOf(
+            LabelSpot.Above,
+            LabelSpot.Below,
+            LabelSpot.RightAbove,
+            LabelSpot.LeftAbove,
+            LabelSpot.RightBelow,
+            LabelSpot.LeftBelow,
+            LabelSpot.Right,
+            LabelSpot.Left,
+        )
+
+        /** From the best to the worst. The ones further away are clear of the pin at the end, and of the edge of the screen. */
+        val all = listOf(14.dp, 40.dp).flatMap { distance -> spots.map { WeatherPlace(it, distance) } }
+    }
+}
+
+/** The [weather] along a route, with a box for each [WeatherPlace]. */
+@Composable
+internal fun weatherLabels(weather: List<MapWeather>): List<MapLabel> {
+    val measurer = rememberTextMeasurer()
+    val style = mapTextStyle()
+    val density = LocalDensity.current
+    return remember(weather, style, density) {
+        with(density) {
+            weather.map {
                 val text = measurer.measure(it.temperature, style, maxLines = 1).size
                 val size = Size(text.width + 45.dp.toPx(), maxOf(text.height.toFloat(), 22.dp.toPx()) + 8.dp.toPx())
-                MapLabel(it.position, listOf(anchoredBox(size, Offset(0.5f, if (isWeatherBelow(index, weather)) 0f else 1f), Size(0f, 14.dp.toPx()))))
+                val boxes = WeatherPlace.all.map { place -> anchoredBox(size, place.spot.anchor, Size(place.distance.toPx(), place.distance.toPx())) }
+                MapLabel(it.position, boxes, avoidsRoute = true)
             }
         }
     }

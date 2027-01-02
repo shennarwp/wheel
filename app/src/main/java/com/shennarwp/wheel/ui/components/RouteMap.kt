@@ -198,7 +198,7 @@ internal fun SpeedLegend(thresholdsKmh: List<Double>, driven: Set<Int>, selected
  * With [speeds], a key colours the route by them, as long as [showSpeeds] is on. A tap on their legend leaves only the [highlightedSpeedRange] in colour. [weather] is in the order of the route.
  * While the replay [isPlaying], a map that shows only a part of the route follows the marker, until it is dragged away from it. Without a value, it never does.
  * With a [chaseView], a key tilts the map and lets it drive along behind the marker.
- * A route that [drawsIn] draws itself once, and then does [onDrawn]. Names without room are hidden until the map is closer.
+ * A route that [drawsIn] draws itself once, and then does [onDrawn]. Names and weather without room are hidden until the map is closer.
  */
 @Composable
 internal fun RouteMap(
@@ -293,7 +293,11 @@ internal fun RouteMap(
     val density = LocalDensity.current
     val covered = free
     val labels = routeLabels(start.takeIf { startLabel != null }, startLabel.orEmpty(), end.takeIf { endLabel != null }, endLabel.orEmpty(), fastest, fastestLabel, bounds)
-    val places = rememberLabelPlaces(camera, labels.map { it.label }, takenByMarkers(start, end, weather)) {
+    // Names give way to the weather, since the title has them as well.
+    val (speedLabels, nameLabels) = labels.partition { it.kind == LabelKind.Fastest }
+    val allLabels = speedLabels.map { it.label } + weatherLabels(weather) + nameLabels.map { it.label }
+    val route = remember(segments) { segments.map { segment -> segment.points.map { LatLng(it.lat, it.lng) } } }
+    val places = rememberLabelPlaces(camera, allLabels, takenByEnds(start, end), route) {
         if (mapSize == IntSize.Zero) null else with(density) {
             val visible = ScreenBox(
                 covered.calculateLeftPadding(LayoutDirection.Ltr).toPx(),
@@ -350,11 +354,20 @@ internal fun RouteMap(
                         Box(Modifier.size(14.dp).background(WheelColors.Ink, CircleShape))
                     }
                 }
-                if (isDrawn) labels.forEachIndexed { index, label ->
-                    val place = places.getOrNull(index) ?: return@forEachIndexed
-                    key(label.kind) { if (label.kind == LabelKind.Fastest) FastestMarker(label, isBelow = place == 1, onClick) else PlaceLabel(label, place, onClick) }
+                if (isDrawn) {
+                    speedLabels.forEachIndexed { index, label ->
+                        val place = places.getOrNull(index) ?: return@forEachIndexed
+                        key(label.kind) { FastestMarker(label, isBelow = place == 1, onClick) }
+                    }
+                    weather.forEachIndexed { index, it ->
+                        val place = places.getOrNull(speedLabels.size + index) ?: return@forEachIndexed
+                        key(index) { WeatherMarker(it, WeatherPlace.all[place], onClick) }
+                    }
+                    nameLabels.forEachIndexed { index, label ->
+                        val place = places.getOrNull(speedLabels.size + weather.size + index) ?: return@forEachIndexed
+                        key(label.kind) { PlaceLabel(label, place, onClick) }
+                    }
                 }
-                weather.forEachIndexed { index, it -> key(index) { WeatherMarker(it, below = isWeatherBelow(index, weather), onClick) } }
                 ReplayMarker(replayPosition, onClick, heading = if (chase.isOn) ({ chase.heading }) else null)
             }
         }
@@ -520,15 +533,15 @@ private fun ReplayMarker(position: () -> LatLng?, onClick: (() -> Unit)?, headin
 /** The weather at a point of the route: its [icon] and [temperature], and a [description] that a tap shows. */
 internal data class MapWeather(val position: LatLng, val icon: ImageVector, val temperature: String, val description: String)
 
-/** Weather above its point, or [below] it. */
+/** Weather at its [place] beside the route. */
 @Composable
 @GoogleMapComposable
-private fun WeatherMarker(weather: MapWeather, below: Boolean, onClick: (() -> Unit)?) {
+private fun WeatherMarker(weather: MapWeather, place: WeatherPlace, onClick: (() -> Unit)?) {
     MarkerComposable(
         weather,
-        below,
+        place,
         state = rememberUpdatedMarkerState(weather.position),
-        anchor = Offset(0.5f, if (below) 0f else 1f),
+        anchor = place.spot.anchor,
         title = weather.description,
         onClick = markerClick(onClick),
         zIndex = 0.25f,
@@ -536,7 +549,7 @@ private fun WeatherMarker(weather: MapWeather, below: Boolean, onClick: (() -> U
         // Clear of the dot on the route.
         Row(
             Modifier
-                .padding(top = if (below) 14.dp else 0.dp, bottom = if (below) 0.dp else 14.dp)
+                .padding(place.distance)
                 .background(WheelColors.Panel, CircleShape)
                 .border(1.dp, WheelColors.Muted, CircleShape)
                 .padding(start = 7.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
@@ -548,9 +561,6 @@ private fun WeatherMarker(weather: MapWeather, below: Boolean, onClick: (() -> U
         }
     }
 }
-
-/** The last one is below its point, since a round trip ends where it started. */
-internal fun isWeatherBelow(index: Int, weather: List<MapWeather>) = index > 0 && index == weather.lastIndex
 
 /** The part of a route that is [drawn] so far. Only these lines are made again while it grows. */
 @Composable

@@ -37,3 +37,9 @@ fun Trip.weatherAlongRoute(): List<Pair<TrackPoint, WeatherReading>> {
     // The service had no weather for some of them.
     return readings.mapNotNull { reading -> stops.singleOrNull { it.hourUtcMs == reading.atUtcMs }?.let { it.point to reading } }
 }
+
+/** The weather at the start of the route, and where another kind of weather follows. */
+fun Trip.weatherChanges(): List<Pair<TrackPoint, WeatherReading>> {
+    val all = weatherAlongRoute()
+    return all.filterIndexed { index, (_, reading) -> index == 0 || reading.kind != all[index - 1].second.kind }
+}

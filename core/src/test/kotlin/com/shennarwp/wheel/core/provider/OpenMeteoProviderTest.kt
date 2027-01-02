@@ -81,6 +81,10 @@ class OpenMeteoProviderTest {
         val all = listOf(reading("2024-01-15T08:00:00Z", 0), reading("2024-01-15T09:00:00Z", 61), reading("2024-01-15T10:00:00Z", 73))
         assertEquals(listOf(52.51 to 0, 51.33 to 61, 50.12 to 73), found(long.copy(weather = TripWeather(all))))
         assertEquals(listOf(52.51 to 0, 50.12 to 73), found(long.copy(weather = TripWeather(all - all[1]))))
+        fun changes(vararg codes: Int) = long.copy(weather = TripWeather(all.zip(codes.toList()) { reading, code -> reading.copy(code = code) })).weatherChanges().map { it.first.lat }
+        assertEquals(listOf(52.51, 51.33, 50.12), changes(0, 61, 73))
+        assertEquals(listOf(52.51, 50.12), changes(61, 63, 3))
+        assertEquals(listOf(52.51), changes(3, 3, 3))
         // The middle and the end are one place, so one reading stands for both.
         val short = trip(Triple("2024-01-15T08:00:00Z", 52.51, 13.4), Triple("2024-01-15T08:10:00Z", 52.41, 13.4), Triple("2024-01-15T08:20:00Z", 52.42, 13.4))
         assertEquals(listOf(52.51 to 0, 52.41 to 61), found(short.copy(weather = TripWeather(listOf(all[0], all[0].copy(code = 61))))))

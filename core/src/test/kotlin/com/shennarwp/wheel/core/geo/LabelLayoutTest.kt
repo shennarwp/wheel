@@ -1,6 +1,8 @@
 package com.shennarwp.wheel.core.geo
 
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.junit.Test
 
 class LabelLayoutTest {
@@ -40,5 +42,24 @@ class LabelLayoutTest {
     fun `a label stays where it is`() {
         val places = listOf(listOf(box(0, 0), box(0, 50)))
         assertEquals(listOf<Int?>(1), LabelLayout.choose(places, emptyList(), area, current = listOf(1)))
+    }
+
+    @Test
+    fun `a place that is null is not used`() {
+        assertEquals(listOf(1, null), LabelLayout.choose(listOf(listOf(null, box(0, 50)), listOf(null, null)), emptyList(), area))
+    }
+
+    @Test
+    fun `a box knows the lines that cross it`() {
+        val box = box(40, 40)
+        assertTrue(box.isCrossedBy(0f, 45f, 100f, 45f))
+        assertTrue(box.isCrossedBy(50f, 100f, 50f, 0f))
+        assertTrue(box.isCrossedBy(45f, 45f, 45f, 45f))
+        assertTrue(box.isCrossedBy(0f, 0f, 100f, 90f))
+        // Past a corner, before the box and beside it.
+        assertFalse(box.isCrossedBy(0f, 60f, 60f, 0f))
+        assertFalse(box.isCrossedBy(0f, 45f, 30f, 45f))
+        assertFalse(box.isCrossedBy(0f, 55f, 100f, 55f))
+        assertTrue(box.isCrossedBy(0f, 55f, 100f, 55f, margin = 6f))
     }
 }

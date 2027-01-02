@@ -65,7 +65,7 @@ import com.shennarwp.wheel.core.model.Trip
 import com.shennarwp.wheel.core.model.TripStats
 import com.shennarwp.wheel.core.model.Vehicle
 import com.shennarwp.wheel.core.model.at
-import com.shennarwp.wheel.core.provider.weatherAlongRoute
+import com.shennarwp.wheel.core.provider.weatherChanges
 import com.shennarwp.wheel.core.stats.FuelLog
 import com.shennarwp.wheel.core.stats.StatsCalculator
 import com.shennarwp.wheel.core.storage.GpxCodec
@@ -423,7 +423,7 @@ internal fun TripDetailContent(
     var showSpeeds by rememberSaveable(trip.id) { mutableStateOf(false) }
     var selectedSpeedBucket by rememberSaveable(trip.id) { mutableStateOf<Int?>(null) }
     val weather = remember(trip) {
-        trip.weatherAlongRoute().map { (point, reading) ->
+        trip.weatherChanges().map { (point, reading) ->
             val temperature = formatTemperature(reading.temperatureC)
             val icon = weatherIcon(reading.kind, Sun.isDown(point.timestampMs, point.geoPoint))
             MapWeather(LatLng(point.lat, point.lng), icon, temperature, "${reading.kind.label}, $temperature")
