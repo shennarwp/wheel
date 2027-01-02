@@ -12,19 +12,19 @@ Home and recording screens of the designs. Recording is shown by day and by nigh
 
 **W201**
 
-<sub>Home &nbsp;·&nbsp; Recording by day &nbsp;·&nbsp; Recording by night</sub>
+<sub>Home &nbsp;Â·&nbsp; Recording by day &nbsp;Â·&nbsp; Recording by night</sub>
 
 <p align="center"><img src="docs/screenshots/w201-home.png" width="170" alt="W201 home screen"> <img src="docs/screenshots/w201-recording-day.png" width="170" alt="W201 recording screen by day"> <img src="docs/screenshots/w201-recording-night.png" width="170" alt="W201 recording screen by night"></p>
 
 **W204**
 
-<sub>Home &nbsp;·&nbsp; Recording by day &nbsp;·&nbsp; Recording by night</sub>
+<sub>Home &nbsp;Â·&nbsp; Recording by day &nbsp;Â·&nbsp; Recording by night</sub>
 
 <p align="center"><img src="docs/screenshots/w204-home.png" width="170" alt="W204 home screen"> <img src="docs/screenshots/w204-recording-day.png" width="170" alt="W204 recording screen by day"> <img src="docs/screenshots/w204-recording-night.png" width="170" alt="W204 recording screen by night"></p>
 
 **W206**
 
-<sub>Home &nbsp;·&nbsp; Recording by day &nbsp;·&nbsp; Recording by night</sub>
+<sub>Home &nbsp;Â·&nbsp; Recording by day &nbsp;Â·&nbsp; Recording by night</sub>
 
 <p align="center"><img src="docs/screenshots/w206-home.png" width="170" alt="W206 home screen"> <img src="docs/screenshots/w206-recording-day.png" width="170" alt="W206 recording screen by day"> <img src="docs/screenshots/w206-recording-night.png" width="170" alt="W206 recording screen by night"></p>
 
@@ -33,39 +33,84 @@ Home and recording screens of the designs. Recording is shown by day and by nigh
 
 **W212**
 
-<sub>Home &nbsp;·&nbsp; Recording by day &nbsp;·&nbsp; Recording by night</sub>
+<sub>Home &nbsp;Â·&nbsp; Recording by day &nbsp;Â·&nbsp; Recording by night</sub>
 
 <p align="center"><img src="docs/screenshots/w212-home.png" width="170" alt="W212 home screen"> <img src="docs/screenshots/w212-recording-day.png" width="170" alt="W212 recording screen by day"> <img src="docs/screenshots/w212-recording-night.png" width="170" alt="W212 recording screen by night"></p>
 
 **W220**
 
-<sub>Home &nbsp;·&nbsp; Recording by day &nbsp;·&nbsp; Recording by night</sub>
+<sub>Home &nbsp;Â·&nbsp; Recording by day &nbsp;Â·&nbsp; Recording by night</sub>
 
 <p align="center"><img src="docs/screenshots/w220-home.png" width="170" alt="W220 home screen"> <img src="docs/screenshots/w220-recording-day.png" width="170" alt="W220 recording screen by day"> <img src="docs/screenshots/w220-recording-night.png" width="170" alt="W220 recording screen by night"></p>
 
 **Mini R50**
 
-<sub>Home &nbsp;·&nbsp; Recording by day &nbsp;·&nbsp; Recording by night</sub>
+<sub>Home &nbsp;Â·&nbsp; Recording by day &nbsp;Â·&nbsp; Recording by night</sub>
 
 <p align="center"><img src="docs/screenshots/r50-home.png" width="170" alt="Mini R50 home screen"> <img src="docs/screenshots/r50-recording-day.png" width="170" alt="Mini R50 recording screen by day"> <img src="docs/screenshots/r50-recording-night.png" width="170" alt="Mini R50 recording screen by night"></p>
 
 **Dark green**
 
-<sub>Home &nbsp;·&nbsp; Recording by day &nbsp;·&nbsp; Recording by night</sub>
+<sub>Home &nbsp;Â·&nbsp; Recording by day &nbsp;Â·&nbsp; Recording by night</sub>
 
 <p align="center"><img src="docs/screenshots/dark-green-home.png" width="170" alt="Dark green home screen"> <img src="docs/screenshots/dark-green-recording-day.png" width="170" alt="Dark green recording screen by day"> <img src="docs/screenshots/dark-green-recording-night.png" width="170" alt="Dark green recording screen by night"></p>
 
 **Light blue**
 
-<sub>Home &nbsp;·&nbsp; Recording by day &nbsp;·&nbsp; Recording by night</sub>
+<sub>Home &nbsp;Â·&nbsp; Recording by day &nbsp;Â·&nbsp; Recording by night</sub>
 
 <p align="center"><img src="docs/screenshots/light-blue-home.png" width="170" alt="Light blue home screen"> <img src="docs/screenshots/light-blue-recording-day.png" width="170" alt="Light blue recording screen by day"> <img src="docs/screenshots/light-blue-recording-night.png" width="170" alt="Light blue recording screen by night"></p>
 
 **One UI Dark**
 
-<sub>Home &nbsp;·&nbsp; Recording by day &nbsp;·&nbsp; Recording by night</sub>
+<sub>Home &nbsp;Â·&nbsp; Recording by day &nbsp;Â·&nbsp; Recording by night</sub>
 
 <p align="center"><img src="docs/screenshots/one-ui-dark-home.png" width="170" alt="One UI Dark home screen"> <img src="docs/screenshots/one-ui-dark-recording-day.png" width="170" alt="One UI Dark recording screen by day"> <img src="docs/screenshots/one-ui-dark-recording-night.png" width="170" alt="One UI Dark recording screen by night"></p>
+
+</details>
+
+## Trip pages
+
+The trip page of one drive in each design.
+
+**W201**
+
+<p align="center"><img src="docs/screenshots/w201-trip.png" width="170" alt="W201 trip page"></p>
+
+**W204**
+
+<p align="center"><img src="docs/screenshots/w204-trip.png" width="170" alt="W204 trip page"></p>
+
+**W206**
+
+<p align="center"><img src="docs/screenshots/w206-trip.png" width="170" alt="W206 trip page"></p>
+
+<details>
+<summary>More designs: W212, W220, Mini R50, Dark green, Light blue, One UI Dark</summary>
+
+**W212**
+
+<p align="center"><img src="docs/screenshots/w212-trip.png" width="170" alt="W212 trip page"></p>
+
+**W220**
+
+<p align="center"><img src="docs/screenshots/w220-trip.png" width="170" alt="W220 trip page"></p>
+
+**Mini R50**
+
+<p align="center"><img src="docs/screenshots/r50-trip.png" width="170" alt="Mini R50 trip page"></p>
+
+**Dark green**
+
+<p align="center"><img src="docs/screenshots/dark-green-trip.png" width="170" alt="Dark green trip page"></p>
+
+**Light blue**
+
+<p align="center"><img src="docs/screenshots/light-blue-trip.png" width="170" alt="Light blue trip page"></p>
+
+**One UI Dark**
+
+<p align="center"><img src="docs/screenshots/one-ui-dark-trip.png" width="170" alt="One UI Dark trip page"></p>
 
 </details>
 
