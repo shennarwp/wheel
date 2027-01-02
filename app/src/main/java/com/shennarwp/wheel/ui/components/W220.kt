@@ -1081,11 +1081,7 @@ internal fun FrameKeys(main: KnobAction, modifier: Modifier, left: SideAction?, 
         left?.let { side(it) }
         FrameKey(main.onClick, Modifier.weight(if (left != null && right != null) 1.8f else 1.3f).height(height), main.description, main.enabled) {
             if (main.icon == WheelIcons.Stop) {
-                Canvas(Modifier.size(42.dp, 32.dp)) {
-                    drawStopTriangle()
-                    val sign = size.width * 0.38f
-                    drawTriangleSign(Offset((size.width - sign) / 2f, size.height * 0.36f), sign)
-                }
+                Canvas(Modifier.size(42.dp, 32.dp)) { drawStopKeySymbol() }
             } else {
                 Icon(main.icon, contentDescription = null, Modifier.size(20.dp), main.color)
             }
@@ -1099,6 +1095,13 @@ internal fun FrameKeys(main: KnobAction, modifier: Modifier, left: SideAction?, 
         }
         right?.let { side(it) }
     }
+}
+
+/** The red triangle of the key for stopping, with the white sign on it. */
+internal fun DrawScope.drawStopKeySymbol() {
+    drawStopTriangle()
+    val sign = size.width * 0.38f
+    drawTriangleSign(Offset((size.width - sign) / 2f, size.height * 0.36f), sign)
 }
 
 /** The round lamp on a key. */

@@ -1112,9 +1112,8 @@ internal fun DrawScope.drawRedTriangle(at: Offset, side: Float, alpha: Float = 1
     }
 }
 
-/** The label is left out of a small one. */
 @Composable
-internal fun Knob(action: KnobAction, size: Dp, showsLabel: Boolean = true) {
+private fun Knob(action: KnobAction, size: Dp) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
@@ -1136,11 +1135,11 @@ internal fun Knob(action: KnobAction, size: Dp, showsLabel: Boolean = true) {
         ) {
             if (action.icon == WheelIcons.Stop) {
                 val night = LocalBacklight.current
-                Canvas(Modifier.size(size * if (showsLabel) HAZARD_SHARE else 0.48f)) { drawRedTriangle(Offset.Zero, this.size.width, night = night) }
+                Canvas(Modifier.size(size * HAZARD_SHARE)) { drawRedTriangle(Offset.Zero, this.size.width, night = night) }
             } else {
                 Icon(action.icon, contentDescription = null, Modifier.size(size * 0.21f), action.color)
             }
-            if (showsLabel) Text(action.label, Modifier.clearAndSetSemantics {}, style = WheelType.Section.copy(lineHeight = 20.sp), maxLines = 1)
+            Text(action.label, Modifier.clearAndSetSemantics {}, style = WheelType.Section.copy(lineHeight = 20.sp), maxLines = 1)
         }
     }
 }

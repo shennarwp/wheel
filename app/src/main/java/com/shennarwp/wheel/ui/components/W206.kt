@@ -827,14 +827,14 @@ internal fun Modifier.outlinedFace(shape: androidx.compose.ui.graphics.Shape, pr
 
 /** The W206 look of a [ControlBar]: three keys in one glass bar, the main one in the middle. */
 @Composable
-internal fun GlassControlBar(main: KnobAction, modifier: Modifier, left: SideAction?, right: SideAction?) {
+internal fun GlassControlBar(main: KnobAction, modifier: Modifier, left: SideAction?, right: SideAction?, height: Dp = 62.dp) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        GlassKeys(main, left, right, narrow = maxWidth < 300.dp && (left != null || right != null))
+        GlassKeys(main, left, right, narrow = maxWidth < 300.dp && (left != null || right != null), height)
     }
 }
 
 @Composable
-private fun GlassKeys(main: KnobAction, left: SideAction?, right: SideAction?, narrow: Boolean) {
+private fun GlassKeys(main: KnobAction, left: SideAction?, right: SideAction?, narrow: Boolean, height: Dp) {
     Row(Modifier.fillMaxWidth().glassBar(), Arrangement.spacedBy(1.dp)) {
         if (left != null) GlassSideKey(left, narrow)
         val interaction = remember { MutableInteractionSource() }
@@ -842,7 +842,7 @@ private fun GlassKeys(main: KnobAction, left: SideAction?, right: SideAction?, n
         Row(
             Modifier
                 .weight(1.55f)
-                .height(62.dp)
+                .height(height)
                 .keyFace(KeyTone.Neutral, press)
                 .clickable(interaction, ripple(), enabled = main.enabled, role = Role.Button, onClick = main.onClick)
                 .clearAndSetSemantics { contentDescription = main.description }
@@ -856,7 +856,8 @@ private fun GlassKeys(main: KnobAction, left: SideAction?, right: SideAction?, n
             } else {
                 Icon(if (main.icon == WheelIcons.Play) WheelIcons.PlayOutlined else main.icon, contentDescription = null, Modifier.size(26.dp), NeedleRed)
             }
-            Text(if (narrow) main.label else main.longLabel, style = WheelType.BodyBold.copy(fontSize = 18.sp), maxLines = 1)
+            val label = if (narrow) main.label else main.longLabel
+            if (label.isNotEmpty()) Text(label, style = WheelType.BodyBold.copy(fontSize = 18.sp), maxLines = 1)
         }
         if (right != null) GlassSideKey(right, narrow)
     }
