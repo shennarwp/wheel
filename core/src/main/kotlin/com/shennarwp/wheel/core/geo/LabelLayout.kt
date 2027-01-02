@@ -28,20 +28,22 @@ data class ScreenBox(val left: Float, val top: Float, val right: Float, val bott
 object LabelLayout {
     private const val HIDDEN = 100f
     private const val CUT_OFF = 20f
-    private const val MOVED = 0.5f
+
+    /** More than the difference between the best and the worst place, so that a label moves only if it has to. */
+    private const val MOVED = 5f
 
     /**
      * For each label the index of one of its [places], or null if it has no room. Earlier labels and earlier places are preferred. A place that is null can't be used.
-     * No label covers the [taken] boxes, and places that are not in the [area] are the last choice.
-     * Labels stay at their [current] places unless others are clearly better, so that they do not jump while the map moves.
+     * No label covers the [taken] boxes, and places that are not in the [area], if there is one, are the last choice.
+     * Labels stay at their [current] places as long as these are free, so that they do not jump while the map moves.
      */
-    fun choose(places: List<List<ScreenBox?>>, taken: List<ScreenBox>, area: ScreenBox, current: List<Int?>? = null): List<Int?> {
+    fun choose(places: List<List<ScreenBox?>>, taken: List<ScreenBox>, area: ScreenBox?, current: List<Int?>? = null): List<Int?> {
         // What each place costs by itself, or null if it is not free.
         val costs = places.mapIndexed { label, boxes ->
             boxes.mapIndexed { index, box ->
                 if (box == null || taken.any { it.overlaps(box) }) return@mapIndexed null
                 val moved = if (current != null && current.getOrNull(label) != index) MOVED else 0f
-                index * 0.2f + moved + if (box in area) 0f else CUT_OFF
+                index * 0.2f + moved + if (area == null || box in area) 0f else CUT_OFF
             }
         }
         // The first label is the last one to go.

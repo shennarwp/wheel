@@ -40,8 +40,14 @@ class LabelLayoutTest {
 
     @Test
     fun `a label stays where it is`() {
-        val places = listOf(listOf(box(0, 0), box(0, 50)))
-        assertEquals(listOf<Int?>(1), LabelLayout.choose(places, emptyList(), area, current = listOf(1)))
+        val places = listOf(List(16) { box(0, it * 5) })
+        assertEquals(listOf<Int?>(15), LabelLayout.choose(places, emptyList(), area, current = listOf(15)))
+        assertEquals(listOf<Int?>(0), LabelLayout.choose(places, listOf(box(0, 80)), area, current = listOf(15)))
+    }
+
+    @Test
+    fun `without an area a label can be anywhere`() {
+        assertEquals(listOf<Int?>(0), LabelLayout.choose(listOf(listOf(box(90, 0), box(50, 0))), emptyList(), area = null))
     }
 
     @Test
