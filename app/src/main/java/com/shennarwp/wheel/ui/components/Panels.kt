@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -178,13 +180,17 @@ fun WheelPage(
     val contentScroll = rememberScrollState()
     val columns = rememberColumnScroll(scrollState)
     val shownHero = hero.takeIf { !isLandscape() }
+    // A footer stays above a floating bar. Without one, the page scrolls behind it.
+    val floatingBar = LocalFloatingBar.current
+    val endsAbove = footer != null || !scrolls
+    val covered = if (endsAbove) 0.dp else floatingBar
 
     fun Modifier.scrolling(column: Int = 0) = when {
         !scrolls -> this
-        twoColumns && holdsContent -> if (column == 0) padding(bottom = 8.dp) else verticalScroll(scrollState).padding(bottom = 20.dp)
-        twoColumns && scrollsApart -> verticalScroll(if (column == 0) contentScroll else scrollState).padding(bottom = 20.dp)
-        twoColumns -> scrollsWith(columns, column).padding(bottom = 20.dp)
-        else -> verticalScroll(scrollState).padding(bottom = 20.dp)
+        twoColumns && holdsContent -> if (column == 0) padding(bottom = 8.dp + covered) else verticalScroll(scrollState).padding(bottom = 20.dp + covered)
+        twoColumns && scrollsApart -> verticalScroll(if (column == 0) contentScroll else scrollState).padding(bottom = 20.dp + covered)
+        twoColumns -> scrollsWith(columns, column).padding(bottom = 20.dp + covered)
+        else -> verticalScroll(scrollState).padding(bottom = 20.dp + covered)
     }
     // The horizon behind a W206 dial reaches up under the header.
     val topHeader = @Composable { Box(Modifier.zIndex(if (ClusterStyle.isW206) 1f else 0f).padding(top = 8.dp)) { header() } }
@@ -236,6 +242,7 @@ fun WheelPage(
             .pageBackground()
             .then(if (shownHero == null) Modifier.statusBarsPadding() else Modifier)
             .navigationBarsPadding()
+            .then(if (endsAbove) Modifier.padding(bottom = floatingBar).consumeWindowInsets(PaddingValues(bottom = floatingBar)) else Modifier)
             .imePadding()
             .padding(horizontal = 20.dp),
     ) {

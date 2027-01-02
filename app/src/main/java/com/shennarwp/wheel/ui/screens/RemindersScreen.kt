@@ -40,6 +40,7 @@ import com.shennarwp.wheel.ui.components.MonthHeading
 import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.SmallKey
 import com.shennarwp.wheel.ui.components.SwipeKeys
+import com.shennarwp.wheel.ui.components.aroundMonthList
 import com.shennarwp.wheel.ui.components.monthListColumns
 import com.shennarwp.wheel.ui.components.monthRows
 import com.shennarwp.wheel.ui.components.rowBackground
@@ -108,7 +109,7 @@ internal fun RemindersContent(
     val (due, later) = remember(reminders, today, km) { ReminderStatus.of(reminders, today, km).partition { it.isDue } }
     val done = remember(reminders) { reminders.filter { it.isDone }.sortedByDescending { it.doneEpochDay } }
 
-    Column(Modifier.fillMaxSize().then(rowBackground()).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxSize().then(rowBackground()).statusBarsPadding().navigationBarsPadding().aroundMonthList().padding(horizontal = 20.dp)) {
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
             BackHeader("Reminders", onBack) {
                 if (!isViewer) IconKeyTray { IconKey(WheelIcons.Plus, "Add a reminder", onAdd) }

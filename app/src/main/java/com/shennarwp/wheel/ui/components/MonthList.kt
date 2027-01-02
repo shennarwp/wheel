@@ -59,7 +59,7 @@ internal fun ColumnScope.MonthList(state: LazyGridState, isEmpty: Boolean, conte
         LazyVerticalGrid(
             GridCells.Fixed(1),
             state = state,
-            contentPadding = PaddingValues(bottom = if (ClusterStyle.isW220) 0.dp else 20.dp),
+            contentPadding = PaddingValues(bottom = if (ClusterStyle.isW220) 0.dp else endSpace()),
             verticalArrangement = Arrangement.spacedBy(if (ClusterStyle.isModern && !ClusterStyle.sharesCards) 8.dp else 0.dp),
             content = content,
         )
@@ -70,6 +70,10 @@ internal fun ColumnScope.MonthList(state: LazyGridState, isEmpty: Boolean, conte
         list()
     }
 }
+
+/** For the page around a [MonthList]: the list scrolls behind a floating bar, but the screen of the W220 design ends above it. */
+@Composable
+internal fun Modifier.aroundMonthList(): Modifier = if (ClusterStyle.isW220) padding(bottom = LocalFloatingBar.current) else this
 
 /** How many lines of a [MonthList] this many rows take. */
 internal fun monthLines(rows: Int, columns: Int): Int = (rows + columns - 1) / columns

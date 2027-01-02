@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,8 +28,10 @@ import com.shennarwp.wheel.ui.components.MapDrive
 import com.shennarwp.wheel.ui.components.MapSpeedometer
 import com.shennarwp.wheel.ui.components.RecordingBar
 import com.shennarwp.wheel.ui.components.Section
+import com.shennarwp.wheel.ui.components.SpeedLegend
 import com.shennarwp.wheel.ui.components.TimeChart
 import com.shennarwp.wheel.ui.components.TripRow
+import com.shennarwp.wheel.ui.components.WithFloatingBar
 import com.shennarwp.wheel.ui.components.pageBackground
 import com.shennarwp.wheel.ui.theme.ClusterStyle
 import com.shennarwp.wheel.ui.theme.WheelIcons
@@ -98,7 +101,22 @@ class DesignScreenshots(private val design: ClusterDesign) {
 
     @Test
     fun recordingBar() = compare("recording_bar") {
-        RecordingBar(RecordingStatus(isRecording = true), {}, {})
+        // It floats over the page.
+        WithFloatingBar(Modifier, bar = { RecordingBar(RecordingStatus(isRecording = true), {}, {}) }) {
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                TripRow(trip, "Thu 1 Jan, 10:00", { trip.segments }, {}, isFirst = true)
+                TripRow(trip.copy(id = "2"), "Wed 31 Dec, 18:30", { trip.segments }, {}, divider = false)
+            }
+        }
+    }
+
+    @Test
+    fun speedLegend() = compare("speed_legend") {
+        Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp)) {
+            val thresholds = listOf(30.0, 50.0, 80.0, 120.0)
+            SpeedLegend(thresholds, setOf(0, 1, 2, 3), selected = null, onSelect = {})
+            SpeedLegend(thresholds, setOf(0, 1, 2, 3), selected = 2, onSelect = {}, Modifier.width(248.dp))
+        }
     }
 
     @OptIn(ExperimentalRoborazziApi::class)

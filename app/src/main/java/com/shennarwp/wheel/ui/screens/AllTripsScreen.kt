@@ -63,6 +63,7 @@ import com.shennarwp.wheel.ui.components.SelectorKeys
 import com.shennarwp.wheel.ui.components.SwipeKeys
 import com.shennarwp.wheel.ui.components.TripRow
 import com.shennarwp.wheel.ui.components.WheelPopup
+import com.shennarwp.wheel.ui.components.aroundMonthList
 import com.shennarwp.wheel.ui.components.edgeToEdge
 import com.shennarwp.wheel.ui.components.hasNarrowColumns
 import com.shennarwp.wheel.ui.components.isLandscape
@@ -271,6 +272,7 @@ internal fun AllTripsContent(
             .then(rowBackground())
             .statusBarsPadding()
             .navigationBarsPadding()
+            .aroundMonthList()
             .padding(horizontal = 20.dp),
     ) {
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {

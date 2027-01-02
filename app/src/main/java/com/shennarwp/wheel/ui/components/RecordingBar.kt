@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -38,7 +39,7 @@ import com.shennarwp.wheel.ui.theme.WheelColors
 import com.shennarwp.wheel.ui.theme.WheelIcons
 import com.shennarwp.wheel.ui.theme.WheelType
 
-/** The recording in progress, on the pages without keys for it. */
+/** The recording in progress, on the pages without keys for it. It floats over them. */
 @Composable
 internal fun RecordingBar(
     status: RecordingStatus,
@@ -51,8 +52,10 @@ internal fun RecordingBar(
     val border = if (ClusterStyle.isModern) WheelColors.PanelBorder else WheelColors.WellBorder
     Row(
         modifier
-            .padding(horizontal = 20.dp, vertical = if (isLandscape()) 2.dp else 4.dp)
+            .padding(horizontal = 20.dp, vertical = if (isLandscape()) 4.dp else 8.dp)
             .fillMaxWidth()
+            // Where the keys are flat, only a shadow lifts it off the page.
+            .then(if (ClusterStyle.isModern && !ClusterStyle.hasRaisedKeys) Modifier.shadow(10.dp, shape) else Modifier)
             .clip(shape)
             .background(if (ClusterStyle.isOneUi) WheelColors.Well else WheelColors.Panel)
             .border(1.dp, border, shape)

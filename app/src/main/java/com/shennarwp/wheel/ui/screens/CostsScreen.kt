@@ -41,6 +41,7 @@ import com.shennarwp.wheel.ui.components.MonthHeading
 import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.SearchBar
 import com.shennarwp.wheel.ui.components.SwipeKeys
+import com.shennarwp.wheel.ui.components.aroundMonthList
 import com.shennarwp.wheel.ui.components.monthListColumns
 import com.shennarwp.wheel.ui.components.monthRows
 import com.shennarwp.wheel.ui.components.onSurface
@@ -112,7 +113,7 @@ internal fun CostsContent(
     val shown = remember(search, query) { if (isSearching) search.find(query.orEmpty()).map { it.item } else sorted }
     val months = remember(shown) { shown.groupBy { YearMonth.from(it.date) } }
 
-    Column(Modifier.fillMaxSize().then(rowBackground()).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxSize().then(rowBackground()).statusBarsPadding().navigationBarsPadding().aroundMonthList().padding(horizontal = 20.dp)) {
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
             val text = query
             if (text != null) {

@@ -43,6 +43,7 @@ import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.MonthHeading
 import com.shennarwp.wheel.ui.components.MonthList
 import com.shennarwp.wheel.ui.components.SwipeKeys
+import com.shennarwp.wheel.ui.components.aroundMonthList
 import com.shennarwp.wheel.ui.components.monthListColumns
 import com.shennarwp.wheel.ui.components.monthRows
 import com.shennarwp.wheel.ui.components.onSurface
@@ -100,7 +101,7 @@ internal fun FuelLogContent(
     var deleting by remember { mutableStateOf<Fueling?>(null) }
     val months = remember(log) { log.entries.asReversed().groupBy { YearMonth.from(it.fueling.date) } }
     val average = log.litersPer100Km
-    Column(Modifier.fillMaxSize().then(rowBackground()).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxSize().then(rowBackground()).statusBarsPadding().navigationBarsPadding().aroundMonthList().padding(horizontal = 20.dp)) {
         Box(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
             BackHeader("Fuel", onBack) {
                 IconKeyTray {

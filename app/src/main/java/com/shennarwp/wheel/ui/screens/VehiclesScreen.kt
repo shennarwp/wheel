@@ -80,6 +80,7 @@ import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LabelKey
 import com.shennarwp.wheel.ui.components.LabeledFigure
 import com.shennarwp.wheel.ui.components.LinkRow
+import com.shennarwp.wheel.ui.components.LocalFloatingBar
 import com.shennarwp.wheel.ui.components.LocalIsViewer
 import com.shennarwp.wheel.ui.components.LocalKeysOnPicture
 import com.shennarwp.wheel.ui.components.MeterRow
@@ -679,6 +680,7 @@ internal fun VehicleContent(
         KeyTray(
             console
                 .navigationBarsPadding()
+                .padding(bottom = LocalFloatingBar.current)
                 .padding(horizontal = if (ClusterStyle.isW204) 0.dp else 20.dp)
                 .padding(top = 8.dp, bottom = 12.dp)
                 .fillMaxWidth(),
@@ -705,7 +707,7 @@ internal fun VehicleContent(
                 }
                 showTrips()
             }
-            Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) { details() }
+            Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = LocalFloatingBar.current)) { details() }
         }
     } else {
         Column(Modifier.fillMaxSize().pageBackground()) {

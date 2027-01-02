@@ -446,8 +446,12 @@ internal fun TripDetailContent(
             fastestLabel = formatSpeed(trip.stats?.maxSpeedKmh ?: 0.0),
             speeds = speeds,
             showSpeeds = showSpeeds,
-            onShowSpeeds = { showSpeeds = it },
+            onShowSpeeds = {
+                showSpeeds = it
+                selectedSpeedBucket = null
+            },
             highlightedSpeedRange = selectedSpeedBucket,
+            onHighlightSpeedRange = { selectedSpeedBucket = it },
             weather = if (keysModifier == null) emptyList() else weather,
             isPlaying = playing,
             chaseView = if (keysModifier == null || totalReplaySeconds <= 0.0) null else ({ chaseView(timeline, replaySeconds, replayRate) }),
@@ -536,7 +540,10 @@ internal fun TripDetailContent(
                     stats.timeInSpeedBuckets,
                     Modifier.padding(top = 4.dp),
                     selectedBucket = selectedSpeedBucket,
-                    onSelectBucket = { selectedSpeedBucket = it },
+                    onSelectBucket = {
+                        selectedSpeedBucket = it
+                        showSpeeds = it != null
+                    },
                 )
             }
             stats.drive?.standingSeconds?.let { standing ->

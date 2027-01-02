@@ -65,6 +65,7 @@ import com.shennarwp.wheel.data.DeviceSync
 import com.shennarwp.wheel.data.SyncRole
 import com.shennarwp.wheel.data.WheelRepository
 import com.shennarwp.wheel.recording.RecordingController
+import com.shennarwp.wheel.ui.components.AboveFloatingBar
 import com.shennarwp.wheel.ui.components.KeyTray
 import com.shennarwp.wheel.ui.components.LocalBacklight
 import com.shennarwp.wheel.ui.components.LocalIsViewer
@@ -76,6 +77,7 @@ import com.shennarwp.wheel.ui.components.RowDivider
 import com.shennarwp.wheel.ui.components.SilverKeys
 import com.shennarwp.wheel.ui.components.TabKey
 import com.shennarwp.wheel.ui.components.TripHighlight
+import com.shennarwp.wheel.ui.components.WithFloatingBar
 import com.shennarwp.wheel.ui.components.chromeBar
 import com.shennarwp.wheel.ui.components.fadedEnds
 import com.shennarwp.wheel.ui.components.isLandscape
@@ -289,6 +291,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val recordingStatus by RecordingController.status.collectAsStateWithLifecycle()
+    val showsRecording = recordingStatus.isRecording && currentRoute != null && currentRoute !in setOf(Routes.RECORD, Routes.DASHBOARD) && !isViewer
     var deletion by rememberSaveable { mutableStateOf<Long?>(null) }
     fun undoDeletion(change: Long) {
         deletion = null
@@ -319,17 +322,7 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                 contentWindowInsets = WindowInsets(0),
                 bottomBar = {
                     val hasTabs = showTabs && !hasRail
-                    val showsRecording = recordingStatus.isRecording && currentRoute != null && currentRoute !in setOf(Routes.RECORD, Routes.DASHBOARD) && !isViewer
-                    val barInsets = if (hasTabs || deletion != null) Modifier else Modifier.navigationBarsPadding()
                     Column {
-                        if (showsRecording) {
-                            RecordingBar(
-                                status = recordingStatus,
-                                onOpen = { navController.navigate(Routes.record()) { launchSingleTop = true } },
-                                onStop = { RecordingController.stop(context) },
-                                modifier = barInsets,
-                            )
-                        }
                         deletion?.let { change ->
                             DeletionNotice(
                                 change,
@@ -342,245 +335,260 @@ fun WheelApp(repository: WheelRepository, initialAction: String? = null, initial
                     }
                 },
             ) { padding ->
-                NavHost(
-                    navController = navController,
-                    startDestination = if (startFromShortcut) Routes.RECORD else Routes.DASHBOARD,
-                    modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-                    enterTransition = { EnterTransition.None },
-                    exitTransition = { ExitTransition.None },
-                    popEnterTransition = { EnterTransition.None },
-                    popExitTransition = { ExitTransition.None },
-                    predictivePopEnterTransition = { _ -> EnterTransition.None },
-                    predictivePopExitTransition = { _ -> ExitTransition.None },
-                    sizeTransform = null,
+                WithFloatingBar(
+                    Modifier.padding(padding).consumeWindowInsets(padding),
+                    bar = if (!showsRecording) null else {
+                        {
+                            RecordingBar(
+                                status = recordingStatus,
+                                onOpen = { navController.navigate(Routes.record()) { launchSingleTop = true } },
+                                onStop = { RecordingController.stop(context) },
+                            )
+                        }
+                    },
                 ) {
-                    composable(Routes.DASHBOARD) { entry ->
-                        WithTripHighlight(entry) {
-                            DashboardScreen(
+                    NavHost(
+                        navController = navController,
+                        startDestination = if (startFromShortcut) Routes.RECORD else Routes.DASHBOARD,
+                        modifier = Modifier.fillMaxSize(),
+                        enterTransition = { EnterTransition.None },
+                        exitTransition = { ExitTransition.None },
+                        popEnterTransition = { EnterTransition.None },
+                        popExitTransition = { ExitTransition.None },
+                        predictivePopEnterTransition = { _ -> EnterTransition.None },
+                        predictivePopExitTransition = { _ -> ExitTransition.None },
+                        sizeTransform = null,
+                    ) {
+                        composable(Routes.DASHBOARD) { entry ->
+                            WithTripHighlight(entry) {
+                                DashboardScreen(
+                                    repository = repository,
+                                    onStartTrip = { navController.navigate(Routes.record(TriggerSource.MANUAL)) { launchSingleTop = true } },
+                                    onOpenRecording = { navController.navigate(Routes.record()) { launchSingleTop = true } },
+                                    onSpeedLimits = { navController.navigate(Routes.SETTINGS_GPS) },
+                                    onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                                    onParkedCar = { navController.navigate(Routes.PARKED_CAR) { launchSingleTop = true } },
+                                    onFuelPrices = { navController.navigate(Routes.FUEL_PRICES) { launchSingleTop = true } },
+                                    // Small phones have no room for both.
+                                    showsHints = deletion == null && !isViewer,
+                                )
+                            }
+                        }
+                        composable(Routes.PARKED_CAR) {
+                            AboveFloatingBar { ParkedCarScreen(repository, onBack = { navController.popBackStack(Routes.PARKED_CAR, inclusive = true) }) }
+                        }
+                        composable(Routes.FUEL_PRICES) {
+                            AboveFloatingBar {
+                                FuelPricesScreen(
+                                    repository,
+                                    onFuelUp = { vehicleId, stop -> navController.navigate(Routes.fueling(vehicleId, stop)) { launchSingleTop = true } },
+                                    onBack = { navController.popBackStack(Routes.FUEL_PRICES, inclusive = true) },
+                                )
+                            }
+                        }
+                        composable(Routes.RECORD, listOf(optionalArgument("start"), optionalArgument("map"))) { entry ->
+                            fun leaveTo(route: String) = navController.navigate(route) {
+                                popUpTo(Routes.RECORD) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                            RecordingScreen(
                                 repository = repository,
-                                onStartTrip = { navController.navigate(Routes.record(TriggerSource.MANUAL)) { launchSingleTop = true } },
-                                onOpenRecording = { navController.navigate(Routes.record()) { launchSingleTop = true } },
-                                onSpeedLimits = { navController.navigate(Routes.SETTINGS_GPS) },
-                                onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
-                                onParkedCar = { navController.navigate(Routes.PARKED_CAR) { launchSingleTop = true } },
-                                onFuelPrices = { navController.navigate(Routes.FUEL_PRICES) { launchSingleTop = true } },
-                                // Small phones have no room for both.
-                                showsHints = deletion == null && !isViewer,
-                            )
-                        }
-                    }
-                    composable(Routes.PARKED_CAR) {
-                        ParkedCarScreen(repository, onBack = { navController.popBackStack(Routes.PARKED_CAR, inclusive = true) })
-                    }
-                    composable(Routes.FUEL_PRICES) {
-                        FuelPricesScreen(
-                            repository,
-                            onFuelUp = { vehicleId, stop -> navController.navigate(Routes.fueling(vehicleId, stop)) { launchSingleTop = true } },
-                            onBack = { navController.popBackStack(Routes.FUEL_PRICES, inclusive = true) },
-                        )
-                    }
-                    composable(Routes.RECORD, listOf(optionalArgument("start"), optionalArgument("map"))) { entry ->
-                        fun leaveTo(route: String) = navController.navigate(route) {
-                            popUpTo(Routes.RECORD) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                        RecordingScreen(
-                            repository = repository,
-                            startSource = entry.argument("start")
-                                ?.let { name -> TriggerSource.entries.firstOrNull { it.name == name } }
-                                ?: if (startFromShortcut && navController.previousBackStackEntry == null) {
-                                    TriggerSource.APP_SHORTCUT
-                                } else {
-                                    null
+                                startSource = entry.argument("start")
+                                    ?.let { name -> TriggerSource.entries.firstOrNull { it.name == name } }
+                                    ?: if (startFromShortcut && navController.previousBackStackEntry == null) {
+                                        TriggerSource.APP_SHORTCUT
+                                    } else {
+                                        null
+                                    },
+                                onSaved = { tripId ->
+                                    leaveTo(Routes.DASHBOARD)
+                                    navController.navigate(Routes.tripDetail(tripId))
                                 },
-                            onSaved = { tripId ->
-                                leaveTo(Routes.DASHBOARD)
-                                navController.navigate(Routes.tripDetail(tripId))
-                            },
-                            onClosed = { leaveTo(Routes.DASHBOARD) },
-                            startsWithMap = entry.argument("map") != null,
-                        )
-                    }
-                    composable(Routes.ALL_TRIPS) { entry ->
-                        WithTripHighlight(entry) {
-                            AllTripsScreen(
-                                repository = repository,
-                                vehicleId = null,
-                                onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
-                                onDeleted = { deletion = it },
-                                onRestore = { navController.navigate(Routes.RESTORE) },
-                                onBack = null,
-                                onYearReview = { navController.navigate(Routes.yearReview(it)) },
+                                onClosed = { leaveTo(Routes.DASHBOARD) },
+                                startsWithMap = entry.argument("map") != null,
                             )
                         }
-                    }
-                    composable(Routes.VEHICLE_TRIPS) { entry ->
-                        WithTripHighlight(entry) {
-                            AllTripsScreen(
+                        composable(Routes.ALL_TRIPS) { entry ->
+                            WithTripHighlight(entry) {
+                                AllTripsScreen(
+                                    repository = repository,
+                                    vehicleId = null,
+                                    onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                                    onDeleted = { deletion = it },
+                                    onRestore = { navController.navigate(Routes.RESTORE) },
+                                    onBack = null,
+                                    onYearReview = { navController.navigate(Routes.yearReview(it)) },
+                                )
+                            }
+                        }
+                        composable(Routes.VEHICLE_TRIPS) { entry ->
+                            WithTripHighlight(entry) {
+                                AllTripsScreen(
+                                    repository = repository,
+                                    vehicleId = entry.argument("vehicleId"),
+                                    onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                                    onDeleted = { deletion = it },
+                                    onRestore = { navController.navigate(Routes.RESTORE) },
+                                    onBack = { navController.popBackStack() },
+                                )
+                            }
+                        }
+                        composable(Routes.RESTORE) {
+                            RestoreScreen(
                                 repository = repository,
-                                vehicleId = entry.argument("vehicleId"),
-                                onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
-                                onDeleted = { deletion = it },
-                                onRestore = { navController.navigate(Routes.RESTORE) },
+                                onOpenTrip = {
+                                    navController.navigate(Routes.tripDetail(it)) { popUpTo(Routes.RESTORE) { inclusive = true } }
+                                },
                                 onBack = { navController.popBackStack() },
                             )
                         }
-                    }
-                    composable(Routes.RESTORE) {
-                        RestoreScreen(
-                            repository = repository,
-                            onOpenTrip = {
-                                navController.navigate(Routes.tripDetail(it)) { popUpTo(Routes.RESTORE) { inclusive = true } }
-                            },
-                            onBack = { navController.popBackStack() },
-                        )
-                    }
-                    composable(Routes.TRIP_DETAIL) { entry ->
-                        // The list below, if it is one, highlights this trip once it is back.
-                        LaunchedEffect(entry) {
-                            navController.previousBackStackEntry?.savedStateHandle?.set(OPENED_TRIP, entry.argument("tripId"))
+                        composable(Routes.TRIP_DETAIL) { entry ->
+                            // The list below, if it is one, highlights this trip once it is back.
+                            LaunchedEffect(entry) {
+                                navController.previousBackStackEntry?.savedStateHandle?.set(OPENED_TRIP, entry.argument("tripId"))
+                            }
+                            TripDetailScreen(
+                                repository = repository,
+                                tripId = entry.argument("tripId").orEmpty(),
+                                onDeleted = { deletion = it },
+                                onBack = { navController.popBackStack() },
+                            )
                         }
-                        TripDetailScreen(
-                            repository = repository,
-                            tripId = entry.argument("tripId").orEmpty(),
-                            onDeleted = { deletion = it },
-                            onBack = { navController.popBackStack() },
-                        )
-                    }
-                    composable(Routes.STATS) {
-                        StatsScreen(
-                            repository,
-                            onYearReview = { navController.navigate(Routes.yearReview()) },
-                            onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
-                        )
-                    }
-                    composable(Routes.YEAR_REVIEW, listOf(optionalArgument("year"))) { entry ->
-                        YearReviewScreen(
-                            repository = repository,
-                            year = entry.argument("year")?.toIntOrNull(),
-                            onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
-                            onBack = { navController.popBackStack() },
-                        )
-                    }
-                    composable(Routes.VEHICLES) {
-                        VehiclesScreen(
-                            repository = repository,
-                            onAdd = { navController.navigate(Routes.vehicleEdit()) },
-                            onOpen = { navController.navigate(Routes.vehicle(it)) },
-                            onReminders = { navController.navigate(Routes.reminders(it)) { launchSingleTop = true } },
-                        )
-                    }
-                    composable(Routes.VEHICLE) { entry ->
-                        val vehicleId = entry.argument("vehicleId").orEmpty()
-                        VehicleScreen(
-                            repository = repository,
-                            vehicleId = vehicleId,
-                            onEdit = { navController.navigate(Routes.vehicleEdit(vehicleId)) },
-                            onShowTrips = { navController.navigate(Routes.vehicleTrips(vehicleId)) },
-                            onFuelLog = { navController.navigate(Routes.fuelLog(vehicleId)) },
-                            onCosts = { navController.navigate(Routes.costs(vehicleId)) },
-                            onReminders = { navController.navigate(Routes.reminders(vehicleId)) },
-                            onStats = { navController.navigate(Routes.fuelStats(vehicleId)) },
-                            onFuelPrices = { navController.navigate(Routes.FUEL_PRICES) { launchSingleTop = true } },
-                            onBack = { navController.popBackStack() },
-                        )
-                    }
-                    composable(Routes.FUEL_LOG) { entry ->
-                        val vehicleId = entry.argument("vehicleId").orEmpty()
-                        FuelLogScreen(
-                            repository = repository,
-                            vehicleId = vehicleId,
-                            onOpen = { navController.navigate(Routes.fueling(vehicleId, it)) { launchSingleTop = true } },
-                            onStats = { navController.navigate(Routes.fuelStats(vehicleId)) { launchSingleTop = true } },
-                            onBack = { navController.popBackStack() },
-                        )
-                    }
-                    composable(Routes.FUELING, listOf("id", "station", "fuel", "price").map(::optionalArgument)) { entry ->
-                        val fuel = FuelGrade.entries.firstOrNull { it.name == entry.argument("fuel") }
-                        val price = entry.argument("price")?.toDoubleOrNull()
-                        FuelingScreen(
-                            repository = repository,
-                            vehicleId = entry.argument("vehicleId").orEmpty(),
-                            fuelingId = entry.argument("id"),
-                            onBack = { navController.popBackStack(Routes.FUELING, inclusive = true) },
-                            stop = if (fuel != null && price != null) FuelStop(entry.argument("station").orEmpty(), fuel, price) else null,
-                        )
-                    }
-                    composable(Routes.FUEL_STATS) { entry ->
-                        FuelStatsScreen(repository, entry.argument("vehicleId").orEmpty(), onBack = { navController.popBackStack(Routes.FUEL_STATS, inclusive = true) })
-                    }
-                    composable(Routes.COSTS) { entry ->
-                        val vehicleId = entry.argument("vehicleId").orEmpty()
-                        CostsScreen(
-                            repository = repository,
-                            vehicleId = vehicleId,
-                            onOpen = { navController.navigate(Routes.cost(vehicleId, it)) { launchSingleTop = true } },
-                            onBack = { navController.popBackStack() },
-                        )
-                    }
-                    composable(Routes.COST, listOf(optionalArgument("id"))) { entry ->
-                        CostScreen(
-                            repository = repository,
-                            vehicleId = entry.argument("vehicleId").orEmpty(),
-                            costId = entry.argument("id"),
-                            onBack = { navController.popBackStack(Routes.COST, inclusive = true) },
-                        )
-                    }
-                    composable(Routes.REMINDERS) { entry ->
-                        val vehicleId = entry.argument("vehicleId").orEmpty()
-                        RemindersScreen(
-                            repository = repository,
-                            vehicleId = vehicleId,
-                            onOpen = { navController.navigate(Routes.reminder(vehicleId, it)) { launchSingleTop = true } },
-                            onBack = { navController.popBackStack(Routes.REMINDERS, inclusive = true) },
-                        )
-                    }
-                    composable(Routes.REMINDER, listOf(optionalArgument("id"))) { entry ->
-                        ReminderScreen(
-                            repository = repository,
-                            vehicleId = entry.argument("vehicleId").orEmpty(),
-                            reminderId = entry.argument("id"),
-                            onBack = { navController.popBackStack(Routes.REMINDER, inclusive = true) },
-                        )
-                    }
-                    composable(Routes.VEHICLE_EDIT, listOf(optionalArgument("vehicleId"))) { entry ->
-                        VehicleEditScreen(
-                            repository = repository,
-                            vehicleId = entry.argument("vehicleId"),
-                            onBack = { navController.popBackStack() },
-                        )
-                    }
-                    composable(Routes.SETTINGS) {
-                        SettingsScreen(
-                            repository = repository,
-                            onAutomatic = { navController.navigate(Routes.SETTINGS_AUTOMATIC) },
-                            onGps = { navController.navigate(Routes.SETTINGS_GPS) },
-                            onBackup = { navController.navigate(Routes.SETTINGS_BACKUP) },
-                            onPlaces = { navController.navigate(Routes.SETTINGS_PLACES) },
-                            onSync = { navController.navigate(Routes.SETTINGS_SYNC) },
-                        )
-                    }
-                    composable(Routes.SETTINGS_AUTOMATIC) {
-                        AutomaticRecordingScreen(
-                            repository = repository,
-                            onSetupCheck = { navController.navigate(Routes.SETTINGS_CHECK) },
-                            onBack = { navController.popBackStack() },
-                        )
-                    }
-                    composable(Routes.SETTINGS_CHECK) {
-                        SetupCheckScreen(repository, onBack = { navController.popBackStack() })
-                    }
-                    composable(Routes.SETTINGS_GPS) {
-                        GpsScreen(repository, onBack = { navController.popBackStack() })
-                    }
-                    composable(Routes.SETTINGS_PLACES) {
-                        PlacesScreen(repository, onBack = { navController.popBackStack() })
-                    }
-                    composable(Routes.SETTINGS_BACKUP) {
-                        BackupScreen(repository, onBack = { navController.popBackStack() })
-                    }
-                    composable(Routes.SETTINGS_SYNC) {
-                        SyncScreen(repository, onBack = { navController.popBackStack() })
+                        composable(Routes.STATS) {
+                            StatsScreen(
+                                repository,
+                                onYearReview = { navController.navigate(Routes.yearReview()) },
+                                onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                            )
+                        }
+                        composable(Routes.YEAR_REVIEW, listOf(optionalArgument("year"))) { entry ->
+                            YearReviewScreen(
+                                repository = repository,
+                                year = entry.argument("year")?.toIntOrNull(),
+                                onOpenTrip = { navController.navigate(Routes.tripDetail(it)) },
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+                        composable(Routes.VEHICLES) {
+                            VehiclesScreen(
+                                repository = repository,
+                                onAdd = { navController.navigate(Routes.vehicleEdit()) },
+                                onOpen = { navController.navigate(Routes.vehicle(it)) },
+                                onReminders = { navController.navigate(Routes.reminders(it)) { launchSingleTop = true } },
+                            )
+                        }
+                        composable(Routes.VEHICLE) { entry ->
+                            val vehicleId = entry.argument("vehicleId").orEmpty()
+                            VehicleScreen(
+                                repository = repository,
+                                vehicleId = vehicleId,
+                                onEdit = { navController.navigate(Routes.vehicleEdit(vehicleId)) },
+                                onShowTrips = { navController.navigate(Routes.vehicleTrips(vehicleId)) },
+                                onFuelLog = { navController.navigate(Routes.fuelLog(vehicleId)) },
+                                onCosts = { navController.navigate(Routes.costs(vehicleId)) },
+                                onReminders = { navController.navigate(Routes.reminders(vehicleId)) },
+                                onStats = { navController.navigate(Routes.fuelStats(vehicleId)) },
+                                onFuelPrices = { navController.navigate(Routes.FUEL_PRICES) { launchSingleTop = true } },
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+                        composable(Routes.FUEL_LOG) { entry ->
+                            val vehicleId = entry.argument("vehicleId").orEmpty()
+                            FuelLogScreen(
+                                repository = repository,
+                                vehicleId = vehicleId,
+                                onOpen = { navController.navigate(Routes.fueling(vehicleId, it)) { launchSingleTop = true } },
+                                onStats = { navController.navigate(Routes.fuelStats(vehicleId)) { launchSingleTop = true } },
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+                        composable(Routes.FUELING, listOf("id", "station", "fuel", "price").map(::optionalArgument)) { entry ->
+                            val fuel = FuelGrade.entries.firstOrNull { it.name == entry.argument("fuel") }
+                            val price = entry.argument("price")?.toDoubleOrNull()
+                            FuelingScreen(
+                                repository = repository,
+                                vehicleId = entry.argument("vehicleId").orEmpty(),
+                                fuelingId = entry.argument("id"),
+                                onBack = { navController.popBackStack(Routes.FUELING, inclusive = true) },
+                                stop = if (fuel != null && price != null) FuelStop(entry.argument("station").orEmpty(), fuel, price) else null,
+                            )
+                        }
+                        composable(Routes.FUEL_STATS) { entry ->
+                            FuelStatsScreen(repository, entry.argument("vehicleId").orEmpty(), onBack = { navController.popBackStack(Routes.FUEL_STATS, inclusive = true) })
+                        }
+                        composable(Routes.COSTS) { entry ->
+                            val vehicleId = entry.argument("vehicleId").orEmpty()
+                            CostsScreen(
+                                repository = repository,
+                                vehicleId = vehicleId,
+                                onOpen = { navController.navigate(Routes.cost(vehicleId, it)) { launchSingleTop = true } },
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+                        composable(Routes.COST, listOf(optionalArgument("id"))) { entry ->
+                            CostScreen(
+                                repository = repository,
+                                vehicleId = entry.argument("vehicleId").orEmpty(),
+                                costId = entry.argument("id"),
+                                onBack = { navController.popBackStack(Routes.COST, inclusive = true) },
+                            )
+                        }
+                        composable(Routes.REMINDERS) { entry ->
+                            val vehicleId = entry.argument("vehicleId").orEmpty()
+                            RemindersScreen(
+                                repository = repository,
+                                vehicleId = vehicleId,
+                                onOpen = { navController.navigate(Routes.reminder(vehicleId, it)) { launchSingleTop = true } },
+                                onBack = { navController.popBackStack(Routes.REMINDERS, inclusive = true) },
+                            )
+                        }
+                        composable(Routes.REMINDER, listOf(optionalArgument("id"))) { entry ->
+                            ReminderScreen(
+                                repository = repository,
+                                vehicleId = entry.argument("vehicleId").orEmpty(),
+                                reminderId = entry.argument("id"),
+                                onBack = { navController.popBackStack(Routes.REMINDER, inclusive = true) },
+                            )
+                        }
+                        composable(Routes.VEHICLE_EDIT, listOf(optionalArgument("vehicleId"))) { entry ->
+                            VehicleEditScreen(
+                                repository = repository,
+                                vehicleId = entry.argument("vehicleId"),
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+                        composable(Routes.SETTINGS) {
+                            SettingsScreen(
+                                repository = repository,
+                                onAutomatic = { navController.navigate(Routes.SETTINGS_AUTOMATIC) },
+                                onGps = { navController.navigate(Routes.SETTINGS_GPS) },
+                                onBackup = { navController.navigate(Routes.SETTINGS_BACKUP) },
+                                onPlaces = { navController.navigate(Routes.SETTINGS_PLACES) },
+                                onSync = { navController.navigate(Routes.SETTINGS_SYNC) },
+                            )
+                        }
+                        composable(Routes.SETTINGS_AUTOMATIC) {
+                            AutomaticRecordingScreen(
+                                repository = repository,
+                                onSetupCheck = { navController.navigate(Routes.SETTINGS_CHECK) },
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+                        composable(Routes.SETTINGS_CHECK) {
+                            SetupCheckScreen(repository, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.SETTINGS_GPS) {
+                            GpsScreen(repository, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.SETTINGS_PLACES) {
+                            PlacesScreen(repository, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.SETTINGS_BACKUP) {
+                            BackupScreen(repository, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.SETTINGS_SYNC) {
+                            SyncScreen(repository, onBack = { navController.popBackStack() })
+                        }
                     }
                 }
             }

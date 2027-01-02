@@ -210,8 +210,7 @@ class RecordingServiceTest {
         start()
         assertTrue(RecordingController.status.value.isRecording)
         assertTrue(RecordingController.status.value.startedAtUtcMs != longAgo)
-        assertNotNull(checkpoints.load())
-        assertTrue(checkpoints.load()!!.tripId != "old")
+        waitUntil("the new trip is saved") { checkpoints.load()?.let { it.tripId != "old" } == true }
     }
 
     @Test

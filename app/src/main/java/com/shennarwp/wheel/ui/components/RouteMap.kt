@@ -14,12 +14,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -40,6 +45,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -49,9 +55,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -90,6 +99,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class RouteSpeeds(segments: List<TrackSegment>, val thresholdsKmh: List<Double>) {
     val runs: List<List<SpeedRun>> = segments.map { StatsCalculator.speedRuns(it, thresholdsKmh) }
     val isKnown: Boolean = runs.any { it.isNotEmpty() }
+    val driven: Set<Int> = runs.flatten().map { it.range }.toSet()
 }
 
 private val SpeedColors = listOf(Color(0xFFE5392E), Color(0xFFF58A1F), Color(0xFFFFD43B), Color(0xFF3DBB5C), Color(0xFF3B8CFF))
@@ -133,33 +143,59 @@ private fun SpeedLines(segments: List<TrackSegment>, speeds: RouteSpeeds, width:
     }
 }
 
-/** What the colours of [SpeedLines] mean: a bar for every range, with the speed it starts at. */
+private val LegendHeight = 48.dp
+
+/** Where the legend starts on a map with a title over it. */
+private val LegendBelowTitle = 88.dp
+
+/** What the colours of [SpeedLines] mean: a key for every range, with the speed it starts at. It shows only the [selected] range, or all of them again. Ranges that are not [driven] are pale. */
 @Composable
-internal fun SpeedLegend(thresholdsKmh: List<Double>, modifier: Modifier = Modifier) {
-    val starts = listOf(0.0) + thresholdsKmh
-    Column(
-        modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(WheelColors.Panel.copy(alpha = 0.92f))
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .clearAndSetSemantics { contentDescription = "Colors from slow in red to fast in blue, in km/h" },
+internal fun SpeedLegend(thresholdsKmh: List<Double>, driven: Set<Int>, selected: Int?, onSelect: (Int?) -> Unit, modifier: Modifier = Modifier) {
+    val starts = (listOf(0.0) + thresholdsKmh).map { it.roundToInt() }
+    Row(
+        modifier.clip(RoundedCornerShape(12.dp)).background(WheelColors.Panel.copy(alpha = 0.92f)).padding(start = 3.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            starts.forEachIndexed { index, start ->
-                Column {
-                    Box(Modifier.size(30.dp, 5.dp).background(speedColor(index, starts.size), RoundedCornerShape(2.dp)))
-                    Text(start.roundToInt().toString(), style = WheelType.Caption, color = WheelColors.Ink, maxLines = 1)
-                }
+        starts.forEachIndexed { index, start ->
+            val isSelected = index == selected
+            val range = starts.getOrNull(index + 1)?.let { "$start to $it km/h" } ?: "From $start km/h"
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .width(44.dp)
+                    .height(LegendHeight)
+                    .padding(vertical = 3.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (isSelected) WheelColors.Accent.copy(alpha = 0.22f) else Color.Transparent)
+                    .selectable(isSelected, enabled = index in driven, role = Role.Button) { onSelect(if (isSelected) null else index) }
+                    .clearAndSetSemantics {
+                        contentDescription = range
+                        this.selected = isSelected
+                        if (index in driven) {
+                            onClick("Show only this speed") {
+                                onSelect(if (isSelected) null else index)
+                                true
+                            }
+                        } else {
+                            disabled()
+                        }
+                    }
+                    .alpha(if (index !in driven) 0.35f else if (selected == null || isSelected) 1f else 0.6f)
+                    .padding(horizontal = 5.dp),
+                Arrangement.Center,
+            ) {
+                Box(Modifier.fillMaxWidth().height(5.dp).background(speedColor(index, starts.size), RoundedCornerShape(2.dp)))
+                Text(start.toString(), style = if (isSelected) WheelType.Caption.copy(fontWeight = FontWeight.Bold) else WheelType.Caption, color = WheelColors.Ink, maxLines = 1)
             }
-            Text("km/h", Modifier.align(Alignment.Bottom), style = WheelType.Caption, color = WheelColors.Muted, maxLines = 1)
         }
+        Text("km/h", Modifier.padding(start = 3.dp), style = WheelType.Caption, color = WheelColors.Muted, maxLines = 1)
     }
 }
 
 /**
  * The whole route of a saved trip. [replayPosition] adds the replay marker, which moves without redrawing the rest. With [kept], the rest of the route is grey.
  * With [keysModifier], there are keys to zoom and to show the whole route again. A pin with [fastestLabel] marks [fastest].
- * With [speeds], a key colours the route by them, as long as [showSpeeds] is on. [weather] is in the order of the route.
+ * With [speeds], a key colours the route by them, as long as [showSpeeds] is on. A tap on their legend leaves only the [highlightedSpeedRange] in colour. [weather] is in the order of the route.
  * While the replay [isPlaying], a map that shows only a part of the route follows the marker, until it is dragged away from it. Without a value, it never does.
  * With a [chaseView], a key tilts the map and lets it drive along behind the marker.
  * A route that [drawsIn] draws itself once, and then does [onDrawn]. Names without room are hidden until the map is closer.
@@ -181,6 +217,7 @@ internal fun RouteMap(
     showSpeeds: Boolean = false,
     onShowSpeeds: (Boolean) -> Unit = {},
     highlightedSpeedRange: Int? = null,
+    onHighlightSpeedRange: (Int?) -> Unit = {},
     weather: List<MapWeather> = emptyList(),
     isPlaying: Boolean? = null,
     chaseView: (() -> ChaseView?)? = null,
@@ -193,6 +230,23 @@ internal fun RouteMap(
         return
     }
     val context = LocalContext.current
+    // The route stays clear of the legend.
+    val space = LocalMapSpace.current
+    val showsLegend = showSpeeds && speeds != null
+    val free = (space?.free ?: padding).let { free ->
+        if (!showsLegend) return@let free
+        val above = when {
+            space == null -> free.calculateTopPadding()
+            else -> WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + if (isLandscape()) 0.dp else LegendBelowTitle
+        }
+        PaddingValues(
+            start = free.calculateLeftPadding(LayoutDirection.Ltr),
+            top = maxOf(free.calculateTopPadding(), above + 8.dp + LegendHeight),
+            end = free.calculateRightPadding(LayoutDirection.Ltr),
+            bottom = free.calculateBottomPadding(),
+        )
+    }
+    val mapSpace = space?.let { MapSpace(free, it.cornerBottom, it.showsKeys, it.onTap) }
     val shown = kept?.flatMap { it.points }?.takeIf { it.isNotEmpty() }
     val start = shown?.first()?.let { LatLng(it.lat, it.lng) } ?: points.first()
     val end = shown?.last()?.let { LatLng(it.lat, it.lng) } ?: points.last()
@@ -208,7 +262,7 @@ internal fun RouteMap(
     suspend fun showAll() = camera.animateTo(context) { wholeRoute() }
     val chase = remember(camera) { ChaseCamera(camera).apply { if (chaseView != null && isPlaying == true && MapTilt.isOn(context)) start() } }
     // The size of the system bars can be known a moment after the map opens, which changes its space.
-    LaunchedEffect(bounds, LocalMapSpace.current?.free) {
+    LaunchedEffect(bounds, space?.free, showsLegend) {
         if (!chase.isOn && camera.cameraMoveStartedReason != CameraMoveStartedReason.GESTURE) camera.openWith(context, { wholeRoute() }) { showAll() }
     }
     val scope = rememberCoroutineScope()
@@ -237,7 +291,7 @@ internal fun RouteMap(
     }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
-    val covered = LocalMapSpace.current?.free ?: padding
+    val covered = free
     val labels = routeLabels(start.takeIf { startLabel != null }, startLabel.orEmpty(), end.takeIf { endLabel != null }, endLabel.orEmpty(), fastest, fastestLabel, bounds)
     val places = rememberLabelPlaces(camera, labels.map { it.label }, takenByMarkers(start, end, weather)) {
         if (mapSize == IntSize.Zero) null else with(density) {
@@ -268,47 +322,57 @@ internal fun RouteMap(
         }
     }
     Box(modifier.then(expandable("Map of the trip", onClick))) {
-        val mapModifier = Modifier.matchParentSize().onSizeChanged { mapSize = it }.freeHeight(mapHeight, padding)
-        DarkMap(camera, mapModifier.then(if (isPlaying != null) follower.touches else Modifier), padding, onClick, onLoaded = { isLoaded = true }) {
-            if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
-            if (!isDrawn) {
-                GrowingLines(segments) { drawn.floatValue }
-            } else if ((showSpeeds || highlightedSpeedRange != null) && speeds != null) {
-                SpeedLines(segments, speeds, width = 12f, highlightedRange = highlightedSpeedRange)
-            } else {
-                RouteLines(kept ?: segments, width = 12f)
-            }
-            StartMarker(start, onClick)
-            if (isDrawn) MarkerComposable(
-                state = rememberUpdatedMarkerState(end),
-                anchor = Offset(0.5f, if (ClusterStyle.isModern && !ClusterStyle.isOneUi) 1f else 0.5f),
-                title = "End",
-                onClick = markerClick(onClick),
-            ) {
-                if (ClusterStyle.isOneUi) {
-                    RouteEnd(OneUiColors.Red)
-                } else if (ClusterStyle.isModern) {
-                    Canvas(Modifier.size(26.dp, 34.dp)) { drawPin(Offset(size.width / 2f, size.height - 1.dp.toPx()), 1.05f) }
-                } else if (ClusterStyle.isW220) {
-                    Box(Modifier.size(18.dp).background(WheelColors.Route, CircleShape).border(3.dp, Color.White, CircleShape))
+        CompositionLocalProvider(LocalMapSpace provides mapSpace) {
+            val mapModifier = Modifier.matchParentSize().onSizeChanged { mapSize = it }.freeHeight(mapHeight, free)
+            DarkMap(camera, mapModifier.then(if (isPlaying != null) follower.touches else Modifier), free, onClick, onLoaded = { isLoaded = true }) {
+                if (kept != null) RouteLines(segments, width = 8f, WheelColors.Muted)
+                if (!isDrawn) {
+                    GrowingLines(segments) { drawn.floatValue }
+                } else if (showSpeeds && speeds != null) {
+                    SpeedLines(segments, speeds, width = 12f, highlightedRange = highlightedSpeedRange)
                 } else {
-                    Box(Modifier.size(14.dp).background(WheelColors.Ink, CircleShape))
+                    RouteLines(kept ?: segments, width = 12f)
                 }
+                StartMarker(start, onClick)
+                if (isDrawn) MarkerComposable(
+                    state = rememberUpdatedMarkerState(end),
+                    anchor = Offset(0.5f, if (ClusterStyle.isModern && !ClusterStyle.isOneUi) 1f else 0.5f),
+                    title = "End",
+                    onClick = markerClick(onClick),
+                ) {
+                    if (ClusterStyle.isOneUi) {
+                        RouteEnd(OneUiColors.Red)
+                    } else if (ClusterStyle.isModern) {
+                        Canvas(Modifier.size(26.dp, 34.dp)) { drawPin(Offset(size.width / 2f, size.height - 1.dp.toPx()), 1.05f) }
+                    } else if (ClusterStyle.isW220) {
+                        Box(Modifier.size(18.dp).background(WheelColors.Route, CircleShape).border(3.dp, Color.White, CircleShape))
+                    } else {
+                        Box(Modifier.size(14.dp).background(WheelColors.Ink, CircleShape))
+                    }
+                }
+                if (isDrawn) labels.forEachIndexed { index, label ->
+                    val place = places.getOrNull(index) ?: return@forEachIndexed
+                    key(label.kind) { if (label.kind == LabelKind.Fastest) FastestMarker(label, isBelow = place == 1, onClick) else PlaceLabel(label, place, onClick) }
+                }
+                weather.forEachIndexed { index, it -> key(index) { WeatherMarker(it, below = isWeatherBelow(index, weather), onClick) } }
+                ReplayMarker(replayPosition, onClick, heading = if (chase.isOn) ({ chase.heading }) else null)
             }
-            if (isDrawn) labels.forEachIndexed { index, label ->
-                val place = places.getOrNull(index) ?: return@forEachIndexed
-                key(label.kind) { if (label.kind == LabelKind.Fastest) FastestMarker(label, isBelow = place == 1, onClick) else PlaceLabel(label, place, onClick) }
-            }
-            weather.forEachIndexed { index, it -> key(index) { WeatherMarker(it, below = isWeatherBelow(index, weather), onClick) } }
-            ReplayMarker(replayPosition, onClick, heading = if (chase.isOn) ({ chase.heading }) else null)
         }
         if (speeds != null) {
             // The expanded map can reach under the status bar and a camera hole.
             val edges = if (keysModifier == null) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
             Box(Modifier.matchParentSize().padding(padding).then(edges).padding(horizontal = if (keysModifier == null) 8.dp else 16.dp, vertical = 8.dp)) {
-                // Below the title, if that is over the map.
-                val top = if (LocalMapSpace.current == null) 0.dp else 88.dp
-                if (showSpeeds) SpeedLegend(speeds.thresholdsKmh, Modifier.align(Alignment.TopStart).padding(top = top))
+                if (showSpeeds) {
+                    val place = when {
+                        // Next to the key.
+                        LocalMapSpace.current == null -> Modifier.padding(end = 64.dp)
+                        // A dial takes the left side of a sideways map, so the legend is between the title and the key.
+                        isLandscape() -> Modifier.fillMaxWidth().padding(start = if (isLargeScreen()) 448.dp else 312.dp, end = 64.dp).wrapContentWidth(Alignment.End)
+                        // Below the title.
+                        else -> Modifier.padding(top = LegendBelowTitle)
+                    }
+                    SpeedLegend(speeds.thresholdsKmh, speeds.driven, highlightedSpeedRange, onHighlightSpeedRange, place)
+                }
                 if (LocalMapSpace.current?.showsKeys != false) CompositionLocalProvider(LocalKeysOnPicture provides true) {
                     IconKey(
                         WheelIcons.Dial,
